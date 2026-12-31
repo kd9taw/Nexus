@@ -2865,8 +2865,8 @@ function App() {
         // the call alone.
         const s = await withErrorToast(
           () =>
-            (skimmed || alert.keepTx) && !park
-              ? workSpot(section, target.freqMhz, target.band, target.call, tier, null, alert.keepTx, skimmed)
+            skimmed || alert.keepTx
+              ? workSpot(section, target.freqMhz, target.band, target.call, tier, fillsLogLine ? park : null, alert.keepTx, skimmed)
               : park && fillsLogLine
               ? workSpot(section, target.freqMhz, target.band, target.call, tier, park)
               // A HUNT that stays on the board leaves Enable TX as it is (the operator, 2026-12-22): the cockpit's own
@@ -2942,7 +2942,7 @@ function App() {
         headline: '',
         // Keep FT4/FT8 specific so the tier-switch guard fires (same as handleWorkSpot);
         // everything else collapses to its class for cockpit routing.
-        ...spotMode(spot.skimmed, spot.mode === 'FT4' || spot.mode === 'FT8' ? spot.mode : modeClassOf(spot.mode)),
+        ...spotMode(spot.skimmed, spot.mode === null || spot.mode === 'FT4' || spot.mode === 'FT8' ? spot.mode : modeClassOf(spot.mode)),
         freqMhz: spot.freqMhz,
       }
       // Tag the hunt target BEFORE the QSY — same order as the POTA/SOTA board's own

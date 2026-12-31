@@ -563,7 +563,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // A skimmer's word chooses the screen, as from the Spots board. Without one: the class below.
     if (spotMode(spot.skimmed, '').mode !== '') {
       const { call, band, freqMhz } = spot
-      const how = spotMode(spot.skimmed, spot.mode ?? '')
+      const how = spotMode(spot.skimmed, spot.mode)
       return workNeed({ call, band, freqMhz, entity: '', zone: 0, tags: [], priority: 0, headline: '', ...how })
     }
     const mode = modeClassOf(spot.mode).toLowerCase() as 'cw' | 'phone' | 'digital'
@@ -666,8 +666,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     const spotTier = target.view === 'js8' ? 'JS8' : target.view === 'operate' ? (workTier(a) ?? undefined) : undefined
     const skimmed = worksSkimmed(a, target.view)
     const work =
-      (skimmed || a.keepTx) && !a.park
-        ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, null, a.keepTx, skimmed)
+      skimmed || a.keepTx
+        ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, fillsLogLine ? a.park : null, a.keepTx, skimmed)
         : a.park && fillsLogLine
         ? workSpot(section, target.freqMhz, target.band, target.call, spotTier, a.park)
         : workSpot(section, target.freqMhz, target.band, target.call, spotTier)

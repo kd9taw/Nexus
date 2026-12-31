@@ -45,7 +45,10 @@ vi.mock('./api', async (importOriginal) => {
 
 import { DetachedPanel } from './DetachedPanel'
 import * as api from './api'
-import { NAMING, PLACES, SILENT, asked, landing, mapSpot, neededLanding, needRow, spotRow, type Place, type Word } from './skimmedSpots.testkit'
+import {
+  NAMING, PLACES, SILENT, asked, chaseLanding, chaseSpot, landing, mapSpot, neededLanding, needRow, parkOf, parkRow, spotRow,
+  type Place, type Word,
+} from './skimmedSpots.testkit'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -61,10 +64,10 @@ const dotTarget = (p: Place, w: Word) => {
   return { call: dot.call, band: dot.band, mode: dot.mode, skimmed: dot.skimmed, freqMhz: dot.freqMhz }
 }
 const SURFACES = [
-  ['spots', spotRow],
-  ['needed', needRow],
-  ['bandmapPhone', spotRow],
-  ['operatemap', dotTarget],
+  ['spots', spotRow, landing],
+  ['needed', needRow, neededLanding],
+  ['bandmapPhone', spotRow, landing],
+  ['operatemap', dotTarget, landing],
 ] as const
 
 const settled = () =>
@@ -78,13 +81,13 @@ async function click(target: unknown) {
   return vi.mocked(api.workSpot).mock.calls.map((c) => asked(c))
 }
 
-describe.each(SURFACES)('the %s window', (panel, target) => {
+describe.each(SURFACES)('the %s window', (panel, target, lands) => {
   it('works every spot at every place on the screen of its own mode', async () => {
     render(<DetachedPanel panel={panel} />)
     await waitFor(() => expect(given.work).toBeTruthy())
     for (const p of PLACES)
       for (const word of [...NAMING, ...SILENT]) {
-        const want = (panel === 'needed' ? neededLanding : landing)(p, word)
+        const want = lands(p, word)
         expect(await click(target(p, word)), `${p.call} ${p.freqMhz} ${word}`).toEqual([
           {
             section: want.section, freqMhz: p.freqMhz, band: p.band, call: p.call, tier: want.tier, park: null,
@@ -103,4 +106,24 @@ describe.each(SURFACES)('the %s window', (panel, target) => {
     expect(await click(target(PLACES[2], 'RTTY'))).toEqual([])
     expect(vi.mocked(api.setFrequency).mock.calls.map((c) => c[0])).toEqual([7.0898])
   })
+})
+
+// A park or summit on the feed: the row carries its park too, and the skimmer's word still counts. And the Chase boxes,
+// which hand up a word without a guess, through the handler the map is given.
+it.each([
+  ['a park on the Needed board', 'needed', parkRow, neededLanding, parkOf],
+  ['a Chase box', 'operatemap', chaseSpot, chaseLanding, () => null],
+] as const)('%s, in its own window, works every spot at every place on the screen of its own mode', async (_name, panel, target, lands, park) => {
+  render(<DetachedPanel panel={panel} />)
+  await waitFor(() => expect(given.work).toBeTruthy())
+  for (const p of PLACES)
+    for (const word of [...NAMING, ...SILENT]) {
+      const want = lands(p, word)
+      expect(await click(target(p, word)), `${p.call} ${p.freqMhz} ${word}`).toEqual([
+        {
+          section: want.section, freqMhz: p.freqMhz, band: p.band, call: p.call, tier: want.tier, park: park(want),
+          keepTx: want.keepTx, skimmed: want.skimmed,
+        },
+      ])
+    }
 })

@@ -56,12 +56,15 @@ describe('a Work button of Conditions', () => {
   it.each([['the Chase box', ChasePane], ['the Chase feed', ChaseFeedPane]] as const)(
     "%s hands up the word of a spot from the feed, and of no other source's row",
     (_name, Pane) => {
-      for (const over of [{}, { rule: 'nearRx' }, { mode: 'Digital', exactMode: null }]) {
+      for (const over of [{}, { mode: 'CW', exactMode: 'CW' }, { rule: 'nearRx' }, { mode: 'Digital', exactMode: null }]) {
         render(<Pane ctx={ctx({ needAlerts: [need(over)] })} />)
         fireEvent.click(document.querySelector('.chase-work')!)
         cleanup()
       }
-      expect(onWorkSpot.mock.calls.map(([w]) => w.skimmed ?? null)).toEqual(['RTTY', null, null])
+      // A CW row's mode IS the word, not what the frequency says: it goes without a guess, and the station decides.
+      expect(onWorkSpot.mock.calls.map(([w]) => [w.mode, w.skimmed ?? null])).toEqual([
+        ['RTTY', 'RTTY'], [null, 'CW'], ['RTTY', null], ['Digital', null],
+      ])
     },
   )
 })

@@ -96,7 +96,10 @@ vi.mock('./components/Waterfall', () => ({ Waterfall: () => null }))
 
 import App from './App'
 import * as api from './api'
-import { NAMING, PLACES, SILENT, asked, landing, mapSpot, neededLanding, needRow, spotRow, type Place, type Word } from './skimmedSpots.testkit'
+import {
+  NAMING, PARK, PLACES, SILENT, asked, chaseLanding, chaseSpot, landing, mapSpot, neededLanding, needRow, parkOf, parkRow, spotRow,
+  type Landing, type Place, type Word,
+} from './skimmedSpots.testkit'
 
 // Each case mounts the real App and opens up to nine cockpits: real work, which scales with the CPU it gets.
 vi.setConfig({ testTimeout: 90_000 })
@@ -116,13 +119,15 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const SURFACES = [
-  ['the Spots boards and the band map', 'spots', (p: Place, w: Word) => (given.board as unknown as (s: SpotRow) => void)(spotRow(p, w)), () => given.board],
-  ['the Needed board', 'needed', (p: Place, w: Word) => (given.need as unknown as (n: NeedAlert) => void)(needRow(p, w)), () => given.need],
+  ['the Spots boards and the band map', 'spots', (p: Place, w: Word) => (given.board as unknown as (s: SpotRow) => void)(spotRow(p, w)), () => given.board, landing],
+  ['the Needed board', 'needed', (p: Place, w: Word) => (given.need as unknown as (n: NeedAlert) => void)(needRow(p, w)), () => given.need, neededLanding],
+  ['a park on the Needed board', 'needed', (p: Place, w: Word) => (given.need as unknown as (n: NeedAlert) => void)(parkRow(p, w)), () => given.need, neededLanding],
   ['the map and Conditions', 'connect', (p: Place, w: Word) => {
     const dot = mapSpot(p, w)
     ;(given.map as unknown as MapWork)({ call: dot.call, band: dot.band, mode: dot.mode ?? null, skimmed: dot.skimmed, freqMhz: dot.freqMhz ?? null })
-  }, () => given.map],
-] as const
+  }, () => given.map, landing],
+  ['the Chase boxes', 'connect', (p: Place, w: Word) => (given.map as unknown as MapWork)(chaseSpot(p, w)), () => given.map, chaseLanding],
+] as const satisfies readonly (readonly [string, string, (p: Place, w: Word) => void, () => unknown, (p: Place, w: Word) => Landing])[]
 
 async function open(view: string, ready: () => unknown) {
   window.location.hash = `#${view}`
@@ -140,22 +145,26 @@ async function click(work: () => void) {
   return vi.mocked(api.workSpot).mock.calls.map((c) => asked(c))
 }
 
-describe.each(SURFACES)('%s', (_name, view, work, ready) => {
+describe.each(SURFACES)('%s', (name, view, work, ready, lands) => {
   it.each([...NAMING, ...SILENT])('a spot tagged %s opens its screen at every place', async (word) => {
     await open(view, ready)
     for (const p of PLACES) {
-      const want = (view === 'needed' ? neededLanding : landing)(p, word)
+      const want = lands(p, word)
+      const park = name.startsWith('a park') ? parkOf(want) : null
+      vi.mocked(api.setHuntTarget).mockClear()
       const got = await click(() => work(p, word))
       const at = `${p.call} ${p.freqMhz} ${word}`
       expect(got, at).toEqual([
         {
-          section: want.section, freqMhz: p.freqMhz, band: p.band, call: p.call, park: null,
+          section: want.section, freqMhz: p.freqMhz, band: p.band, call: p.call, park,
           // The station starts on FT8; a tier it may be on already is not asked for again.
           tier: want.tier === 'FT4' && p === PLACES[0] ? 'FT4' : want.tier === 'FT4' ? got[0]?.tier : undefined,
           keepTx: want.keepTx, skimmed: want.skimmed,
         },
       ])
       expect(localStorage.getItem('nexus.view'), at).toBe(want.view)
+      const hunted = name.startsWith('a park') && park === null ? [[p.call, PARK.program, PARK.reference]] : []
+      expect(vi.mocked(api.setHuntTarget).mock.calls, at).toEqual(hunted)
     }
   })
 })

@@ -1,6 +1,7 @@
 // The table both windows' tests of a click on a skimmer's spot read (#823): App.skimmedSpots.test.tsx and
 // DetachedPanel.skimmedSpots.test.tsx. The dial, the rig's mode and Enable TX of the same clicks are the
 // station's half, src-tauri/src/skimmed_spot_tests.rs.
+import { buildChaseTargets, chaseWork } from './features/chase'
 import type { MapSpot, NeedAlert, SpotRow } from './types'
 
 /** A DX and a US call on three bands, with what the band plan says of each frequency
@@ -89,6 +90,22 @@ export function neededLanding(p: Place, word: Word): Landing {
   const l = word === 'PSK' ? CLASS.Digital : landing(p, word)
   return { ...l, keepTx: false, skimmed: l.skimmed || l.view === 'cw' }
 }
+
+/** What a Chase box's Work button hands up of that Needed row. */
+export const chaseSpot = (p: Place, word: Word) => chaseWork(buildChaseTargets([needRow(p, word)], null, 0)[0])
+
+/** The same of a Chase box. It has no guess to hand up beside the word, so a CW row leaves Enable TX to the
+ *  station, which holds the spot (`arms_anew`); an RTTY one opened FT or Phone before, and arms nothing. */
+export function chaseLanding(p: Place, word: Word): Landing {
+  const l = neededLanding(p, word)
+  return { ...l, keepTx: l.view === 'rtty' }
+}
+
+/** The same Needed row when the station is also on the air from a park: its park goes with the click. */
+export const PARK = { program: 'POTA', reference: 'US-0001' }
+export const parkRow = (p: Place, word: Word): NeedAlert => ({ ...needRow(p, word), park: PARK })
+/** The park a Work of that row carries: only to a screen whose log line takes it. The rest tag the hunt. */
+export const parkOf = (l: Landing) => (l.view === 'cw' || l.view === 'phone' ? PARK : null)
 
 /** One `workSpot` call read as a [`Landing`], with the frequency, band and call it named. */
 export function asked(args: readonly unknown[]) {

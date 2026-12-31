@@ -330,6 +330,19 @@ fn a_word_that_opens_another_screen_arms_nothing_new() {
     let shack = Shack::new(|_| {});
     shack.work("keyboard", 14070.0, false);
     assert!(shack.tx(), "a PSK Reporter row arms as before");
+    // A station on the air from a park: the park rides the click, and the word still counts.
+    for (khz, arms) in [(7045.0, false), (7020.0, true)] {
+        let shack = Shack::new(|_| {});
+        let spot = line("HI3K", khz, "CW 22 dB 25 WPM CQ", true);
+        shack.spots.lock().unwrap().push(spot);
+        shack.ask(
+            "work_spot",
+            json!({"mode": "cw", "freqMhz": khz / 1e3, "band": "40m", "call": "HI3K", "tier": null,
+                   "park": {"program": "POTA", "reference": "US-0001"}, "skimmed": true}),
+        );
+        assert_eq!(shack.tx(), arms, "CW on {khz} from a park");
+        assert!(engine_lock(&shack.engine).snapshot().work_park.is_some());
+    }
 }
 
 /// A call, a frequency, and what the band plan alone says of the two: a US call by the FCC's lines, any
@@ -392,6 +405,63 @@ fn the_licence_lock_judges_the_signal_and_not_the_dial() {
         let shack = Shack::new(|_| {});
         shack.click("rtty", khz, RTTY, true);
         assert_eq!(engine_lock(&shack.engine).tx_allowed(), allowed, "{khz}");
+    }
+}
+
+/// The programs on Nexus's TCI server are told the SPOT's own frequency, not the dial that stands off it.
+#[test]
+fn programs_are_told_the_spots_own_frequency() {
+    type Keying = fn(&mut Settings);
+    let ways: [(&str, &str, Keying); 4] = [
+        ("rtty", RTTY, |_| {}),
+        ("rtty", RTTY, |s| s.rtty_afsk_sideband = "usb".into()),
+        ("rtty", RTTY, |s| s.rtty_backend = "fsk".into()),
+        ("keyboard", "PSK31 15 dB 31 BPS CQ", |_| {}),
+    ];
+    for (section, comment, keying) in ways {
+        let shack = Shack::new(|s| {
+            s.tci_server = true;
+            s.tci_server_spots = true;
+            keying(s);
+        });
+        shack.click(section, 14085.0, comment, true);
+        let told = engine_lock(&shack.engine).take_tci_spot_clicks();
+        assert_eq!(told, [("HI3K".to_string(), 14_085_000)], "{section}");
+    }
+}
+
+/// "UP 5" with the dial off the spot: the transmit dial is 5 kHz above the RECEIVE dial, so the signal goes
+/// out 5 kHz above the station's own, on either sideband.
+#[test]
+fn a_split_goes_with_the_dial_that_stands_off_the_spot() {
+    type Keying = fn(&mut Settings);
+    let ways: [(&str, &str, Keying, f64); 4] = [
+        ("rtty", RTTY, |_| {}, 2.125),
+        (
+            "rtty",
+            RTTY,
+            |s| s.rtty_afsk_sideband = "usb".into(),
+            -2.295,
+        ),
+        ("rtty", RTTY, |s| s.rtty_backend = "fsk".into(), 0.0),
+        ("keyboard", "PSK31 15 dB 31 BPS CQ", |_| {}, -1.0),
+    ];
+    for (section, comment, keying, above) in ways {
+        let shack = Shack::new(keying);
+        // The offset is in a person's spot of the same station, a little off the skimmer's.
+        let person = line("HI3K", 14088.0, "UP 5", false);
+        shack.spots.lock().unwrap().push(person);
+        shack.click(section, 14085.0, comment, true);
+        let tx = engine_lock(&shack.engine).take_split_request().flatten();
+        let tx_khz = tx.expect("a split is asked for") * 1e3;
+        assert!(
+            (shack.dial_khz() - (14085.0 + above)).abs() < 1e-6,
+            "{section}"
+        );
+        assert!(
+            (tx_khz - (14090.0 + above)).abs() < 1e-6,
+            "{section}: {tx_khz}"
+        );
     }
 }
 

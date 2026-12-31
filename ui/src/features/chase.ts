@@ -89,6 +89,13 @@ export function buildChaseTargets(
   })
 }
 
+/** What a Chase row's Work hands up. A CW row's `mode` is the word itself, not what the frequency says, so it
+ * goes without a guess (`spotMode`). */
+export function chaseWork(row: { call: string; band: string; mode: string | null; skimmed?: string | null; freqMhz: number | null }) {
+  const { call, band, mode, skimmed, freqMhz } = row
+  return { call, band, mode: skimmed === 'CW' ? null : mode, skimmed, freqMhz }
+}
+
 /** One plain-language line for the pane's Basic view / empty hint. */
 export function chaseSummaryLine(targets: ChaseTarget[]): string {
   if (targets.length === 0) return t('chase.empty')
