@@ -876,5 +876,7 @@ fn a_flex_is_heard() {
     assert_eq!(*block.samples, sound);
 }
 
+mod rec;
+
 #[cfg(target_os = "linux")]
 mod real;

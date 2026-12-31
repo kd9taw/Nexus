@@ -543,6 +543,8 @@ say so first. Leaving the Phone screen does the same thing, for the same reason.
 1. Click **● REC** in the tuning row. It starts streaming the rig's receive audio to a timestamped WAV in the recordings folder.
 2. Click it again to stop.
 
+With RADEV2 on, REC records the decoded voice instead ([RADEV2 in Nexus](freedv.md#radev2-in-nexus)).
+
 The file is written with crash-safe headers, and a recording you forget stops itself after
 2 hours, so a long ragchew or a dropped session never leaves you with a corrupt file.
 

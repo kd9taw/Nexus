@@ -23063,6 +23063,11 @@ impl RadioLoop {
             // which streams it to a WAV (the header brought up to date ~1×/s, so an abnormal exit
             // still leaves a readable file) and closes the file on stop. What waits for the disk
             // is bounded, so a multi-hour QSO is too.
+            // In RADEV2 the operator hears the decoded voice, and that is what is written then.
+            let decoded = self
+                .freedv
+                .as_ref()
+                .and_then(|f| f.for_rec(qso_rec, captured.len()));
             match (qso_rec, self.qso_recording) {
                 (true, None) => {
                     if let Some(p) = qso_path {
@@ -23071,10 +23076,11 @@ impl RadioLoop {
                     }
                 }
                 (true, Some(id)) => {
-                    // Always the shared RX tap: the QSO recording is the
+                    // Otherwise always the shared RX tap: the QSO recording is the
                     // CONTACT, never the operator's mic (which may be live
                     // for a simultaneous voice-message recording).
-                    self.recordings.audio(id, &captured);
+                    self.recordings
+                        .audio(id, decoded.as_deref().unwrap_or(&captured));
                     // Safety auto-stop for a forgotten recording (mirrors the tune-carrier
                     // cap): the (false, Some) arm next pass finalizes the file.
                     if let Some(start) = self.qso_started_ms {
@@ -31543,6 +31549,7 @@ mod tests {
     mod filter_width;
     mod flex_audio;
     mod freedv_keys;
+    mod freedv_rec;
     mod freedv_tx;
     #[cfg(feature = "serial")]
     mod fsk_port_log;

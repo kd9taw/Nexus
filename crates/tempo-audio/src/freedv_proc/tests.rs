@@ -288,6 +288,34 @@ pub(crate) mod answers {
             sent
         }
 
+        /// The frames `program` was sent since the last time, answered as with a station there that
+        /// says `voice`, or with none. How much of the voice was given.
+        pub(crate) fn serve_station(program: &FreedvProc, voice: Option<&[i16]>) -> usize {
+            let all = FRAMES.lock().unwrap();
+            let frames = &all[&(Arc::as_ptr(&program.shared) as usize)];
+            let mut given = 0;
+            for bytes in frames.try_iter() {
+                let (kind, _, sequence) =
+                    header(bytes[..HEADER].try_into().unwrap(), to_program).unwrap();
+                if kind != RX_AUDIO {
+                    continue;
+                }
+                let mut s = program.shared.lock();
+                // 40 ms at a time, from every other 20 ms of the radio's audio.
+                if let Some(voice) = voice.filter(|_| sequence % 2 == 0) {
+                    s.answer(RX_SPEECH, sequence, &to_bytes(voice)).unwrap();
+                    given += voice.len();
+                }
+                let about = Status {
+                    in_sync: voice.is_some(),
+                    snr_db: 10.0,
+                    ..Status::default()
+                };
+                s.answer(RX_STATUS, sequence, &about.encode()).unwrap();
+            }
+            given
+        }
+
         /// The program ends by itself; `again`: and another is ready in its place before anyone looks.
         pub(crate) fn die(program: &FreedvProc, again: bool) {
             let mut s = program.shared.lock();

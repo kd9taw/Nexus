@@ -77,6 +77,24 @@ const SILENT: Duration = Duration::from_secs(1);
 const SMOOTH: f32 = 0.05;
 /// An open squelch closes only so many dB below its level, or it chatters on a signal just there.
 const SQUELCH_HOLD_DB: f32 = 1.0;
+/// The rate of the recordings.
+const REC_RATE: u32 = 12_000;
+/// The voice comes in pieces, some of them late. So much waits before it is written, 100 ms as in the
+/// monitor, or each late piece would leave a hole.
+const REC_WAITS: usize = REC_RATE as usize / 10;
+/// No more is kept than the radio loop could ask for after the longest time that it stands still.
+const REC_MOST: usize = 30 * REC_RATE as usize;
+
+/// The decoded voice on its way to REC's file.
+#[derive(Default)]
+struct Rec {
+    /// REC is on, and this voice is what the operator hears.
+    on: bool,
+    /// Enough waited, and it is being written until there is no more.
+    flows: bool,
+    /// At [`REC_RATE`].
+    voice: VecDeque<f32>,
+}
 
 /// The radio loop's end of it.
 pub struct FreedvRx {
@@ -92,6 +110,8 @@ pub struct FreedvRx {
     held: Option<MonitorFeed>,
     /// The thread's, and gone when it ends.
     program: Arc<Mutex<Weak<FreedvProc>>>,
+    /// Between the thread and [`Self::for_rec`]. Held only to copy samples.
+    rec: Arc<Mutex<Rec>>,
 }
 
 impl FreedvRx {
@@ -113,6 +133,7 @@ impl FreedvRx {
             speaker: Arc::default(),
             held: None,
             program: Arc::default(),
+            rec: Arc::default(),
         }
     }
 
@@ -157,14 +178,44 @@ impl FreedvRx {
         }
     }
 
+    /// Every tick of the radio loop: what REC, if it is on, writes in place of `samples` of the radio's
+    /// audio. It is the decoded voice, and silence where there is none, so that a recording is as long as
+    /// it took. `None`: the radio's audio itself, which is what the operator hears then, or what comes in
+    /// during a transmission of our own.
+    pub fn for_rec(&self, rec: bool, samples: usize) -> Option<Vec<f32>> {
+        let heard = rec && self.link.wants_speaker() && !self.link.want().own_tx;
+        let mut rec = self.rec.lock().unwrap_or_else(|e| e.into_inner());
+        if !heard {
+            *rec = Rec::default();
+            return None;
+        }
+        rec.on = true;
+        let mut out = Vec::with_capacity(samples);
+        if !rec.flows && rec.voice.len() >= REC_WAITS {
+            rec.flows = true;
+            // It began in the course of this time, not with it.
+            let before = samples.saturating_sub(rec.voice.len() - REC_WAITS);
+            out.resize(before, 0.0);
+        }
+        if rec.flows {
+            let some = (samples - out.len()).min(rec.voice.len());
+            out.extend(rec.voice.drain(..some));
+            rec.flows = out.len() == samples;
+        }
+        out.resize(samples, 0.0);
+        Some(out)
+    }
+
     fn start_thread(&mut self) {
         let (link, audio, speaker) = (self.link.clone(), self.audio.clone(), self.speaker.clone());
         let (stop, start, program) = (self.stop.clone(), self.start, self.program.clone());
+        let rec = self.rec.clone();
         let named = std::thread::Builder::new().name("freedv-rx".into());
         // Refused by the system: the next tick asks again.
         self.thread = named
             .spawn(move || {
                 let mut rx = Receiver::new(start(), link.clone(), audio, speaker);
+                rx.rec = rec;
                 *program.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&rx.proc);
                 while link.selected() && !stop.load(Ordering::Relaxed) {
                     rx.step(Instant::now(), now_unix());
@@ -202,6 +253,9 @@ struct Receiver {
     speaker: Arc<Mutex<Option<MonitorFeed>>>,
     /// From the program's rate to the monitor's, and both rates.
     voice: Option<((u32, u32), CaptureResampler)>,
+    /// The voice for REC, and from the program's rate to [`REC_RATE`].
+    rec: Arc<Mutex<Rec>>,
+    rec_voice: Option<(u32, CaptureResampler)>,
     /// The radio and the frequency of the last step.
     place: (u32, u64),
     /// The program still has to forget the station before.
@@ -238,6 +292,8 @@ impl Receiver {
             tally,
             speaker,
             voice: None,
+            rec: Arc::default(),
+            rec_voice: None,
             place: (0, 0),
             reset: false,
             last_step: None,
@@ -272,6 +328,7 @@ impl Receiver {
         for answer in self.proc.take_received() {
             for voice in self.station.answer(answer, &want, now, unix) {
                 self.play(&voice);
+                self.keep(&voice);
             }
         }
         let report = self.proc.report();
@@ -295,6 +352,7 @@ impl Receiver {
         if let Ok(speaker) = self.speaker.lock() {
             speaker.iter().for_each(MonitorFeed::request_flush);
         }
+        self.rec().voice.clear();
     }
 
     /// The radio's audio since the last step, to the program.
@@ -379,6 +437,33 @@ impl Receiver {
         }
     }
 
+    fn rec(&self) -> std::sync::MutexGuard<'_, Rec> {
+        self.rec.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// For REC while it is on, whether the speaker is or not.
+    fn keep(&mut self, voice: &[i16]) {
+        let Some(rate) = self.proc.report().ready.map(|r| r.speech_rate) else {
+            return;
+        };
+        if !self.rec().on {
+            return;
+        }
+        if self.rec_voice.as_ref().is_none_or(|(r, _)| *r != rate) {
+            self.rec_voice = Some((rate, CaptureResampler::full_band(rate, REC_RATE)));
+        }
+        if let Some((_, resampler)) = &mut self.rec_voice {
+            let voice = resampler.process(&to_f32(voice));
+            let mut rec = self.rec();
+            // REC may have gone off meanwhile.
+            if rec.on {
+                rec.voice.extend(voice);
+                let over = rec.voice.len().saturating_sub(REC_MOST);
+                rec.voice.drain(..over);
+            }
+        }
+    }
+
     /// Into the monitor, if it is ours and would play it.
     fn play(&mut self, voice: &[i16]) {
         let Some(rate) = self.proc.report().ready.map(|r| r.speech_rate) else {
@@ -395,10 +480,13 @@ impl Receiver {
             self.voice = Some((rates, CaptureResampler::full_band(rates.0, rates.1)));
         }
         if let Some((_, resampler)) = &mut self.voice {
-            let voice: Vec<f32> = voice.iter().map(|s| f32::from(*s) / 32_768.0).collect();
-            feed.push(&resampler.process(&voice));
+            feed.push(&resampler.process(&to_f32(voice)));
         }
     }
+}
+
+fn to_f32(voice: &[i16]) -> Vec<f32> {
+    voice.iter().map(|s| f32::from(*s) / 32_768.0).collect()
 }
 
 /// Makes quiet audio louder for the program, and for nobody else. Never quieter, and never so loud that
