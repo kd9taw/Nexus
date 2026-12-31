@@ -172,7 +172,8 @@ fn the_countries_with_a_table_of_their_own_are_judged_by_it() {
     }
 }
 
-/// A press on a band goes to a channel only where it is surely allowed, else where Phone goes.
+/// A press on a band goes to a channel only where it is surely allowed, else where Phone goes. The US
+/// station here has no license class set, and goes where a General may.
 #[test]
 fn a_band_pick_never_goes_to_a_channel_that_may_not_be_allowed() {
     let goes = |call: &str, radev2: bool, band: &str| {
@@ -194,13 +195,14 @@ fn a_band_pick_never_goes_to_a_channel_that_may_not_be_allowed() {
         ("PY2ABC", None, Some(3.622), None),
         ("CO2ABC", None, Some(3.622), None),
         ("ZZ1ABC", None, None, None),
-        ("W1AW", Some(1.867), Some(3.622), Some(5.4035)),
+        ("W1AW", Some(1.867), Some(3.8028), Some(5.4035)),
     ] {
+        let m40 = if call == "W1AW" { 7.194 } else { 7.174 };
         for (band, channel) in [
             ("160m", m160),
             ("80m", m80),
             ("60m", m60),
-            ("40m", Some(7.174)),
+            ("40m", Some(m40)),
             ("20m", Some(14.236)),
             ("17m", Some(18.118)),
             ("15m", Some(21.313)),

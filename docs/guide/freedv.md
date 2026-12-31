@@ -76,7 +76,8 @@ once, and one over lasts ten minutes at most.
   license has no phone on is listed too, with its channels locked.
 - **A band button takes you to the band's first channel** that you may use for certain, until you
   have tuned the band yourself in RADEV2; from then on it brings you back to where you were. On a
-  band with no such channel it goes where it goes in USB and LSB.
+  band with no such channel it goes where it goes in USB and LSB. With a US call and no US license class
+  set, it starts where a General may talk: 7.194 on 40 m, not 7.174, and just above 3.800 on 80 m.
   Nexus remembers RADEV2's frequencies apart from those of USB and LSB, until it is closed.
 - **If RADEV2 stops,** Nexus starts it again, three times at most. It is a program of its own that
   comes with Nexus, **nexus-radev2** in Task Manager. If it does not come back, the panel says so and you hear the radio's plain sound again. PTT is refused then: choose USB

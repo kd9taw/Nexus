@@ -15,7 +15,8 @@
 use super::{DialResidency, Engine, TxOwner};
 use crate::bandplan::{freedv_band_plan, freedv_channel_there, is_us_callsign, FreedvChannelThere};
 use crate::freedv_native::{FreedvChannelDto, FreedvChannelLock, FreedvTxRefusal};
-use crate::settings::OperatingMode;
+use crate::privileges::phone_home;
+use crate::settings::{LicenseClass, OperatingMode};
 
 /// The squelch may be set between these, in dB.
 const SQUELCH_DB: std::ops::RangeInclusive<f32> = -5.0..=15.0;
@@ -206,11 +207,25 @@ impl Engine {
 
     /// Where RADEV2 goes on `band` with no dial of its own remembered there: the first channel that
     /// the station may use for certain. `None`: there is none, and it goes where Phone goes.
+    ///
+    /// A US station that has set no license class is refused nowhere, and most hold no Extra class: it
+    /// starts where a General does, on the first channel from a General's Phone dial on `band` up, or on
+    /// that dial. Only the start: the list and the transmit gate are not asked for a General.
     pub(super) fn radev2_home(&self, band: &str) -> Option<(f64, String)> {
-        self.radev2_channels()
-            .into_iter()
-            .find(|c| c.band == band && c.locked.is_none() && !c.check)
-            .map(|c| (c.mhz, "USB".to_string()))
+        let mut channels = self.radev2_channels();
+        channels.retain(|c| c.band == band && c.locked.is_none() && !c.check);
+        let first = channels.first()?.mhz;
+        let no_class = self.settings.license_class == LicenseClass::Open
+            && is_us_callsign(&self.settings.mycall);
+        let general = no_class.then(|| phone_home(LicenseClass::General, band));
+        let (mhz, sideband) = match general.flatten() {
+            Some(home) => channels
+                .iter()
+                .find(|c| c.mhz >= home.0)
+                .map_or(home, |c| (c.mhz, "USB")),
+            None => (first, "USB"),
+        };
+        Some((mhz, sideband.to_string()))
     }
 
     /// RADEV2 has been picked or left, and the radio stays on the dial: it is remembered for both.
@@ -262,7 +277,7 @@ mod tests {
     use crate::engine::freedv_key_tests::radev2_word;
     use crate::engine::{RetuneDropped, TxFreqVerdict};
     use crate::freedv_native::{FreedvHelper, FreedvNativeDto};
-    use crate::settings::{LicenseClass, Settings};
+    use crate::settings::Settings;
 
     /// On the Phone screen at `mhz`, with a receiver to offer.
     fn on_phone(mhz: f64, band: &str) -> Engine {
@@ -529,6 +544,69 @@ mod tests {
             e.set_operating_mode("phone", true);
             assert_eq!(e.settings().dial_mhz, mhz, "RADEV2 {radev2}");
         }
+    }
+
+    /// A US station that has set no license class starts where a General does, on every band RADEV2 has
+    /// a channel on: 7.174 and the 80 m channels are not a General's. Every other station starts where
+    /// its license does, and nothing but the start changes.
+    #[test]
+    fn a_us_station_without_a_class_starts_where_a_general_does() {
+        use LicenseClass::*;
+        let on = |call: &str, class| {
+            let mut e = on_phone(50.2, "6m");
+            e.settings.mycall = call.into();
+            e.settings.license_class = class;
+            e.select_freedv(true);
+            e
+        };
+        let goes = |call, class, band| {
+            let mut e = on(call, class);
+            e.pick_band(band, Some("phone"));
+            let picked = e.settings().dial_mhz;
+            // The same as Phone is entered from another screen.
+            let mut e = on(call, class);
+            e.set_operating_mode("cw", true);
+            e.pick_band(band, Some("cw"));
+            e.set_operating_mode("phone", true);
+            assert_eq!(e.settings().dial_mhz, picked, "{call} {class:?} {band}");
+            picked
+        };
+        for (call, class, band, mhz) in [
+            ("W1AW", Advanced, "40m", 7.174),
+            ("W1AW", Extra, "40m", 7.174),
+            ("W1AW", Advanced, "80m", 3.800),
+            ("W1AW", Extra, "80m", 3.622),
+            ("DL1ABC", Open, "40m", 7.174),
+            // Where Phone goes: FreeDV's 80 m channels depend on the country there.
+            ("DL1ABC", Open, "80m", 3.6028),
+            // RADEV2 has no channel there: where Phone goes.
+            ("W1AW", Open, "30m", 10.120),
+        ] {
+            let went = goes(call, class, band);
+            assert!((went - mhz).abs() < 1e-9, "{call} {class:?} {band}: {went}");
+        }
+        for (band, mhz) in [
+            ("160m", 1.867),
+            ("80m", 3.8028),
+            ("60m", 5.4035),
+            ("40m", 7.194),
+            ("20m", 14.236),
+            ("17m", 18.118),
+            ("15m", 21.313),
+            ("12m", 24.933),
+            ("10m", 28.330),
+        ] {
+            assert_eq!(goes("W1AW", General, band), mhz, "{band}");
+            assert_eq!(goes("W1AW", Open, band), mhz, "{band}");
+        }
+
+        // The list has no lock, and a dial of the operator's own comes back.
+        let mut e = on("W1AW", Open);
+        assert!(shown(&e).channels.iter().all(|c| c.locked.is_none()));
+        e.set_frequency(7.174, "40m", "USB");
+        e.pick_band("20m", Some("phone"));
+        e.pick_band("40m", Some("phone"));
+        assert_eq!(e.settings().dial_mhz, 7.174);
     }
 
     /// RADEV2 is Phone's mode and no other section's: CW, RTTY, PSK and FT go where they go without
