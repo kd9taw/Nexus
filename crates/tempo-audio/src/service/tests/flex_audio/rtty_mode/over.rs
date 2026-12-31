@@ -214,7 +214,7 @@ fn a_save_waits_for_the_unkey(kind: Kind) {
             |s| s.rtty_afsk_sideband = "usb".into(),
             "DIGU",
             0.0,
-            -2125.0,
+            2295.0,
         ),
         (
             "true FSK",

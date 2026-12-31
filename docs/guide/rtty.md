@@ -465,7 +465,9 @@ for USB instead, set **AFSK sideband** to **USB** in
 rig in its upper data mode (DATA-U / USB-D / DIGU) on every band and swaps the
 tones itself, so mark still lands higher on the air and the decoder still
 copies. Leave **Reverse** off for this; Reverse is for copying a station that
-is sending upside down, and it inverts whichever sideband you picked. True FSK
+is sending upside down, and it inverts whichever sideband you picked. A channel
+from the list is the same place on the band either way: only the dial reads
+differently, above the channel on LSB and below it on USB. True FSK
 has no sideband choice: the rig's own RTTY mode sets the sense.
 
 ### RTTY on a FlexRadio, in the radio's own RTTY mode

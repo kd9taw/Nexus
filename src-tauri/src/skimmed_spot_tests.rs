@@ -130,7 +130,11 @@ impl Shack {
 
     /// What the RTTY screen prints of a station whose mark is on `mark_khz` (space 170 Hz below it).
     fn rtty_print(&self, mark_khz: f64) -> String {
-        let (mark, space) = (self.audio(mark_khz), self.audio(mark_khz - 0.17));
+        self.rtty_print_pair(mark_khz, mark_khz - 0.17)
+    }
+
+    fn rtty_print_pair(&self, mark_khz: f64, space_khz: f64) -> String {
+        let (mark, space) = (self.audio(mark_khz), self.audio(space_khz));
         let codes = BaudotEncoder::new(true).encode_over("RYRYRY CQ TEST DE HI3K HI3K CQ CQ");
         let (mut out, mut phase, mut at, mut owed) = (Vec::new(), 0.0f64, 0usize, 0.0f64);
         let mut key = |level: bool, bits: f64| {
@@ -216,6 +220,37 @@ fn an_rtty_spot_is_printed_by_the_screen_it_opens() {
                 "{way}, {khz}"
             );
             assert!(engine_lock(&shack.engine).tx_allowed(), "{way}, {khz}");
+        }
+    }
+}
+
+/// The same for an RTTY CHANNEL picked on the screen: a station calling on the plan's frequency is printed,
+/// on either sideband and with every shift, and with Reverse on, one that is upside down on the same pair.
+#[test]
+fn a_station_on_an_rtty_channel_is_printed_when_the_channel_is_picked() {
+    for (backend, side) in [("afsk", "lsb"), ("afsk", "usb"), ("fsk", "lsb")] {
+        for reverse in [false, true] {
+            for shift in [170, 425, 850] {
+                let shack = Shack::new(|s| {
+                    s.rtty_backend = backend.into();
+                    s.rtty_afsk_sideband = side.into();
+                    s.rtty_reverse = reverse;
+                    s.rtty_shift_hz = shift;
+                });
+                {
+                    let mut e = engine_lock(&shack.engine);
+                    e.set_operating_mode("rtty", false);
+                    e.pick_band("20m", Some("rtty"));
+                }
+                let (upper, lower) = (14083.0, 14083.0 - f64::from(shift) / 1e3);
+                let printed = if reverse {
+                    shack.rtty_print_pair(lower, upper)
+                } else {
+                    shack.rtty_print_pair(upper, lower)
+                };
+                let way = format!("{backend} {side} reverse={reverse} {shift}");
+                assert!(printed.contains("HI3K"), "{way}: {printed:?}");
+            }
         }
     }
 }

@@ -12399,7 +12399,8 @@ impl Engine {
     /// said "above the FT4 cluster at 14.080", reasoning about the dial.
     ///
     /// Subtracting the two spans gives the whole correction: the AFSK dial is the FSK dial plus
-    /// the mark tone, and then both backends put the signal in the identical window. The stored
+    /// the mark tone, and then both backends put the signal in the identical window. (On USB
+    /// the pair is ABOVE the dial: there it is the FSK dial less the upper tone.) The stored
     /// number stays the FSK dial — the frequency the comments describe and operators quote —
     /// and [`Self::rtty_plan_dial`] is the one place the offset is applied, so no channel table
     /// can drift out of step with it.
@@ -12421,7 +12422,14 @@ impl Engine {
         }
         // The SAME live mark the gate judges (`rtty_mark_from_dial_hz`) — a channel pick must land
         // the signal where the plan says regardless of where the operator has netted.
-        dial_mhz + self.rtty_mark_from_dial_hz() / 1_000_000.0
+        let low_hz = self.rtty_mark_from_dial_hz();
+        let air = self.rtty_air();
+        if self.settings.rtty_afsk_usb() && !air.radio_mode {
+            // On the upper sideband the pair is ABOVE the dial and its upper frequency is the upper
+            // tone: that one goes on the plan, so the pair is the one LSB sends.
+            return dial_mhz - (low_hz + f64::from(air.shift_hz)) / 1_000_000.0;
+        }
+        dial_mhz + low_hz / 1_000_000.0
     }
 
     /// The RTTY band plan as this station tunes it: each row at the dial its keying backend needs
@@ -14714,23 +14722,13 @@ impl Engine {
         arm_manual: bool,
     ) {
         let dial = match mode {
-            "rtty" => self.rtty_spot_dial(freq_mhz),
+            "rtty" => self.rtty_plan_dial(freq_mhz),
             "keyboard" => freq_mhz - f64::from(self.psk_center_hz()) / 1_000_000.0,
             _ => freq_mhz,
         };
         self.work_spot_split_with_arming(mode, dial, band, split_up_khz, arm_manual);
         // The programs told of the click hear the spot's own frequency.
         self.work_spot_hz = Some((freq_mhz * 1_000_000.0).round() as i64);
-    }
-
-    /// The dial that puts a station's MARK on the tone the RTTY screen listens for. On the upper sideband
-    /// the dial is below the signal and the mark, the pair's higher frequency, is its higher tone.
-    fn rtty_spot_dial(&self, mark_mhz: f64) -> f64 {
-        if !self.settings.rtty_afsk_usb() {
-            return self.rtty_plan_dial(mark_mhz);
-        }
-        let mark_hz = self.rtty_mark_from_dial_hz() + f64::from(self.rtty_air().shift_hz);
-        mark_mhz - mark_hz / 1_000_000.0
     }
 
     /// Record the callsign of the just-worked spot, right after [`work_spot_split`] (same lock).
