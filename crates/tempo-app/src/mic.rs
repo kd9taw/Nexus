@@ -129,6 +129,12 @@ const _: () = assert!(MIC.max_push_ms <= MIC.reach_ms && MIC.reach_ms == MIC.ahe
 /// no level is ever a reason to key (M5).
 pub const VOICE_FLOOR_RMS: f32 = 0.01;
 
+/// An over that was given an allowance for its key must have fed [`HEARD_MS`] of audio within
+/// [`HEARD_WITHIN_MS`] of it, or it ends ([`MicLatch::key_tick_stood`]). Of those that
+/// are heard at all, the slowest needed 0.74 s: a slow radio, behind an amplifier TX delay.
+const HEARD_MS: u64 = 40;
+const HEARD_WITHIN_MS: u64 = 1_000;
+
 impl MicMode {
     /// Samples at the route's rate in `ms` milliseconds.
     pub const fn samples(&self, ms: u64) -> u64 {
@@ -491,6 +497,10 @@ struct Over {
     last_arrival: Instant,
     /// No tick has come since the one that keyed ([`MicLatch::key_tick_stood`]).
     just_keyed: bool,
+    /// Samples of the over's own audio fed to the transmitter, and, for an over whose key was given an
+    /// allowance ([`MicLatch::key_tick_stood`]), when [`HEARD_MS`] of them must have gone.
+    heard: u64,
+    heard_by: Option<Instant>,
     /// The route the over keyed on (G7).
     route: u64,
     /// Frames accepted and not yet played, in media order.
@@ -669,12 +679,14 @@ impl MicLatch {
     /// The tick that keyed waited on the radio: the loop is back at `now` after `stood`, and only now
     /// can ask for the audio of that time (FreeDV's modem says nothing it is not asked for). Where the
     /// gap (M2) would end the over on this tick, that time does not count toward it. ⛔ Once in an
-    /// over: on its first tick after the key, never on a later one. No other bound moves.
+    /// over: on its first tick after the key, never on a later one. No other bound moves. An over
+    /// given it that then sends nothing, since all its audio comes too late, ends as at the gap.
     pub(crate) fn key_tick_stood(&mut self, stood: Duration, now: Instant) {
         let gap = Duration::from_millis(self.mode.gap_ms);
         if let Phase::Keyed(over) = &mut self.phase {
             if over.just_keyed && now.saturating_duration_since(over.last_arrival) >= gap {
                 over.last_arrival += stood;
+                over.heard_by = Some(now + Duration::from_millis(HEARD_WITHIN_MS));
             }
         }
     }
@@ -804,6 +816,8 @@ impl MicLatch {
                 media0: first.media,
                 last_arrival: first.arrived,
                 just_keyed: true,
+                heard: 0,
+                heard_by: None,
                 route: route.unwrap_or(gates.route),
                 frames: VecDeque::new(),
                 voiced_ms: 0,
@@ -841,9 +855,12 @@ impl MicLatch {
         }
         // G6 (M2): the gap, from the arrival of the last frame the over accepted. Not in a bounded
         // release, whose bound is the caller's wall clock.
+        let unheard =
+            over.heard < mode.samples(HEARD_MS) && over.heard_by.is_some_and(|by| gates.now >= by);
         if over.play_until.is_none()
-            && gates.now.saturating_duration_since(over.last_arrival)
-                >= Duration::from_millis(mode.gap_ms)
+            && (unheard
+                || gates.now.saturating_duration_since(over.last_arrival)
+                    >= Duration::from_millis(mode.gap_ms))
         {
             return MicTickResult::dropped(MicDrop::AudioGap);
         }
@@ -942,6 +959,7 @@ impl Over {
                 None if at >= self.media0 as i128 => self.in_hole += 1,
                 _ => {}
             }
+            self.heard += u64::from(sample.is_some());
             // The pre-roll, and any moment whose frame never came: silence, never made up.
             out.push(sample.unwrap_or(0.0));
             self.cursor += 1;

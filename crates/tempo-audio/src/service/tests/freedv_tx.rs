@@ -666,6 +666,36 @@ fn a_press_that_waited_on_a_slow_radio_gets_a_whole_over() {
     }
 }
 
+/// ⛔ A radio slower still: every piece of speech comes back after its moment, and nothing is sent. Such
+/// an over ends by itself, with a word on the screen, and not only when the operator lets go. CONTROL:
+/// one that is sent with holes goes on, also where an amplifier TX delay has its first word come late.
+#[test]
+fn an_over_that_sends_nothing_after_a_slow_key_ends_by_itself() {
+    for (amp, answer, heard) in [
+        (0, 120, true),
+        (500, 120, true),
+        (500, 135, true),
+        (0, 130, false),
+        (0, 135, false),
+    ] {
+        let (mut s, panel) = a_late_key_behind(amp, answer, answer, false);
+        let from = s.now;
+        while s.rig.keyed && s.now < from + 5_000.0 {
+            s.panel_tick(&panel);
+        }
+        let sent = at(&s.backend.played, level(AIR));
+        let ended = s.eng(|e| e.snapshot().radio.pc_mic_ended);
+        let radio = panel.lock().unwrap();
+        let up = radio.off.unwrap_or(s.now) - radio.on.expect("keyed");
+        let what = format!("{answer} ms, amplifier {amp} ms: {sent} ms sent in {up}, {ended:?}");
+        println!("{what}");
+        assert_eq!(s.rig.keyed, heard, "{what}");
+        assert_eq!(ended.is_none(), heard, "{what}");
+        assert_eq!(sent > 1_000.0, heard, "{what}");
+        assert!(heard || up <= 1_700.0, "{what}");
+    }
+}
+
 /// ⛔ The same key with a program that has stopped answering, or a microphone that brings nothing: the
 /// radio is on the air without speech for 770 ms at most in these scenes, from the key it got to the
 /// unkey, also with answers of 400 ms after the key, and with an amplifier TX delay. A key that took
