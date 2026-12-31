@@ -1,8 +1,11 @@
 //! The contest calendar's list: what is in it, what a bad row costs, and what the check before
 //! publishing finds.
 use serde_json::{json, Value};
-use tempo_core::contest_calendar::{check, listed, read, LIST};
-use tempo_core::fd_rules::{dates::window_text, ruleset_ids};
+use tempo_core::contest_calendar::{check, listed, read, runs_between, LIST};
+use tempo_core::fd_rules::{
+    dates::{window_from_text, window_text},
+    ruleset_ids,
+};
 
 /// A list of one good row, changed by `edit`.
 fn list(edit: impl FnOnce(&mut Value)) -> String {
@@ -30,6 +33,54 @@ fn the_list_in_the_program_has_no_fault() {
     let (contests, left_out) = read(LIST).expect("a list");
     assert_eq!(left_out, [""; 0]);
     assert_eq!(listed(), contests);
+    let ids: Vec<&str> = listed().iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["arrldx_cw", "cq160_ssb", "cqvhf_analog", "cwt", "neqp"]
+    );
+}
+
+/// The dates of the five on their sponsors' pages (named in the list, read 2026-12-31), among
+/// those Nexus logs: a week of the CWops Test, the DX contest's weekend, and May's first weekend
+/// with a party in two parts.
+#[test]
+fn what_runs_holds_the_list_and_the_contests_nexus_logs() {
+    let between = |span: &str| -> Vec<String> {
+        let w = window_from_text(span).expect("a span");
+        runs_between(w.start_unix, w.end_unix)
+            .into_iter()
+            .map(|(id, w)| format!("{id} {}", window_text(w)))
+            .collect()
+    };
+    assert_eq!(
+        between("2026-12-30 14:00 to 2027-01-04 12:00"),
+        [
+            "cwt 2026-12-30 19:00 to 2026-12-30 20:00",
+            "cwt 2026-12-31 03:00 to 2026-12-31 04:00",
+            "cwt 2026-12-31 07:00 to 2026-12-31 08:00",
+            "arrlrtty 2027-01-02 18:00 to 2027-01-04 00:00",
+        ]
+    );
+    assert_eq!(
+        between("2027-02-19 00:00 to 2027-02-22 00:00"),
+        ["arrldx_cw 2027-02-20 00:00 to 2027-02-22 00:00"]
+    );
+    assert_eq!(
+        between("2027-05-01 00:00 to 2027-05-03 00:00"),
+        [
+            "neqp 2027-05-01 20:00 to 2027-05-02 05:00",
+            "neqp 2027-05-02 13:00 to 2027-05-03 00:00",
+        ]
+    );
+    // The year the sponsor went by another weekend than its own sentence, and the year after.
+    assert_eq!(
+        between("2026-02-27 00:00 to 2026-03-02 00:00"),
+        ["cq160_ssb 2026-02-27 22:00 to 2026-03-01 22:00"]
+    );
+    assert_eq!(
+        between("2027-02-26 00:00 to 2027-03-01 00:00"),
+        ["cq160_ssb 2027-02-26 22:00 to 2027-02-28 22:00"]
+    );
 }
 
 /// ⭐ **One bad row costs one row.** A date form of a later Nexus, a value of another kind, a text

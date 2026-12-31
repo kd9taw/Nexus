@@ -1,3 +1,118 @@
 {
-  "contests": []
+  "contests": [
+    {
+      "id": "arrldx_cw",
+      "name": "ARRL International DX Contest (CW)",
+      "short": "ARRL DX CW",
+      "sponsor": "ARRL",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 2, "n": 3,
+        "parts": [{ "start_hour_utc": 0, "duration_hours": 48 }]
+      },
+      "exchange": "Signal report and state or province; stations outside the US and Canada give their power",
+      "url": "https://contests.arrl.org/ContestRules/DX-Rules.pdf",
+      "quote": "CW: Third full weekend in February",
+      "read": "2026-12-31",
+      "published": ["2027-02-20 00:00 to 2027-02-22 00:00"]
+    },
+    {
+      "id": "cq160_ssb",
+      "name": "CQ World-Wide 160-Meter Contest (SSB)",
+      "short": "CQ 160 SSB",
+      "sponsor": "CQ",
+      "modes": ["PH"],
+      "bands": ["160m"],
+      "dates": {
+        "form": "last_full", "month": 2,
+        "parts": [{ "start_day": -1, "start_hour_utc": 22, "duration_hours": 48 }],
+        "overrides": { "2026": ["2026-02-27 22:00 to 2026-03-01 22:00"] }
+      },
+      "exchange": "Signal report and state or province; stations outside the US and Canada give their CQ zone",
+      "url": "https://cq160.com/rules/",
+      "quote": "SSB is always the last full weekend of February.",
+      "read": "2026-12-31",
+      "published": [
+        "2027-02-26 22:00 to 2027-02-28 22:00",
+        "2028-02-25 22:00 to 2028-02-27 22:00",
+        "2029-02-23 22:00 to 2029-02-25 22:00",
+        "2030-02-22 22:00 to 2030-02-24 22:00"
+      ]
+    },
+    {
+      "id": "cqvhf_analog",
+      "name": "CQ World-Wide VHF Contest (SSB, CW, FM)",
+      "short": "CQ VHF SSB/CW",
+      "sponsor": "CQ",
+      "modes": ["CW", "PH"],
+      "bands": ["6m", "2m"],
+      "dates": {
+        "form": "nth_full", "month": 7, "n": 1,
+        "parts": [{ "start_hour_utc": 14, "duration_hours": 24 }]
+      },
+      "exchange": "Four-character grid; no signal report needed",
+      "url": "https://cqww-vhf.com/rules/",
+      "quote": "SSB/CW mode contest is always the first weekend of July.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-07-04 14:00 to 2026-07-05 14:00",
+        "2027-07-03 14:00 to 2027-07-04 14:00",
+        "2028-07-01 14:00 to 2028-07-02 14:00",
+        "2029-07-07 14:00 to 2029-07-08 14:00"
+      ]
+    },
+    {
+      "id": "cwt",
+      "name": "CWops Test",
+      "short": "CWT",
+      "sponsor": "CWops",
+      "modes": ["CW"],
+      "bands": ["160m", "80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "weekly", "weekday": "wed",
+        "parts": [
+          { "start_hour_utc": 13, "duration_hours": 1 },
+          { "start_hour_utc": 19, "duration_hours": 1 },
+          { "start_day": 1, "start_hour_utc": 3, "duration_hours": 1 },
+          { "start_day": 1, "start_hour_utc": 7, "duration_hours": 1 }
+        ]
+      },
+      "exchange": "First name and CWops member number; others give state, province or country in place of the number",
+      "url": "https://cwops.org/cwops-tests/",
+      "quote": "Every Wednesday at 1300 – 1400z and 1900 – 2000z, and every Thursday at 0300 – 0400z and 0700 – 0800z.",
+      "read": "2026-12-31",
+      "published": [
+        "2026-12-30 13:00 to 2026-12-30 14:00",
+        "2026-12-30 19:00 to 2026-12-30 20:00",
+        "2026-12-31 03:00 to 2026-12-31 04:00",
+        "2026-12-31 07:00 to 2026-12-31 08:00"
+      ]
+    },
+    {
+      "id": "neqp",
+      "name": "New England QSO Party",
+      "short": "NEQP",
+      "sponsor": "NEQP",
+      "modes": ["CW", "PH", "DIG"],
+      "bands": ["80m", "40m", "20m", "15m", "10m"],
+      "dates": {
+        "form": "nth_full", "month": 5, "n": 1,
+        "parts": [
+          { "start_hour_utc": 20, "duration_hours": 9 },
+          { "start_day": 1, "start_hour_utc": 13, "duration_hours": 11 }
+        ]
+      },
+      "exchange": "Signal report and state or province; New England stations add their county, stations outside the US and Canada send DX",
+      "url": "https://neqp.org/rules/",
+      "quote": "First full weekend of May (May 2-3, 2026)",
+      "read": "2026-12-31",
+      "published": [
+        "2026-05-02 20:00 to 2026-05-03 05:00",
+        "2026-05-03 13:00 to 2026-05-04 00:00",
+        "2027-05-01 20:00 to 2027-05-02 05:00",
+        "2027-05-02 13:00 to 2027-05-03 00:00"
+      ]
+    }
+  ]
 }
