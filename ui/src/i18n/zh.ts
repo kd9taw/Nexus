@@ -3308,9 +3308,9 @@ export const ZH: PartialCatalog = {
   "operate.strip.contour.label": "轮廓已开",
   "operate.strip.contour.title": "电台的轮廓已开启，FT8 可能正通过音频中的一段衰减或提升接收。Nexus 在 DATA 下从不设置轮廓，因此不会把它关闭：请在话音界面（USB 或 LSB 下）或电台上关闭。",
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
-  "operate.strip.deepLate.words": "深度解码偏慢：你的回复可能晚一轮发出。",
+  "operate.strip.deepLate.words": "深度解码偏慢。“标准”的运算量较小，但能听到的极弱电台较少。",
   "operate.strip.deepLate.short": "深度解码偏慢",
-  "operate.strip.deepLate.title": "在这台计算机上，FT2 常常在周期结束时仍在解码，因此电台显示较晚，你的回复也可能晚一轮发出。“快速”和“标准”完成得更早，但 FT2 会漏掉许多电台，包括信号强的电台。Nexus 不会自行切换：解码深度用此界面上的 快速 / 标准 / 深度 设置，或在 设置 ▸ FT8 和 FT4 中设置。其他模式也使用这个深度。",
+  "operate.strip.deepLate.title": "在这台计算机上，FT2 常常在周期结束时仍在解码，因此电台显示较晚，你的回复也可能晚一轮发出。解码深度“标准”让计算机的运算量较小：约 -12 dB 以上的电台，听到的情况与“深度”大致相同，更弱的电台则较少听到。Nexus 不会自行切换：解码深度用此界面上的 快速 / 标准 / 深度 设置，或在 设置 ▸ FT8 和 FT4 中设置。其他模式也使用这个深度。",
   "operate.strip.autoCq.title": "自动 CQ 运行中 — 持续呼叫 CQ，通联每个应答的电台，然后回到 CQ 呼叫下一个。点击 S&P 停止。",
   "operate.strip.autoCq.contestTitle": "竞赛中的定点呼叫正在呼叫 CQ — 它通联应答的电台，然后在通联后停止：在再次呼叫 CQ 之前 TX 保持关闭（TX On（开启 TX）、定点呼叫或呼叫 CQ，FT8 与 FT4）。点击 S&P 停止。",
   "operate.strip.report.title": "收到关于你信号的报告",

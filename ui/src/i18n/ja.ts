@@ -8824,9 +8824,9 @@ export const JA: PartialCatalog = {
   "operate.strip.contour.label": "コンツアー オン",
   "operate.strip.contour.title": "無線機のコンツアーがオンになっているため、FT8 は音声の一部が下げられた、または持ち上げられた状態で受信している可能性があります。Nexus は DATA ではコンツアーを設定しないので、これをオフにしません。Phone 画面 (USB または LSB) か無線機でオフにしてください。",
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
-  "operate.strip.deepLate.words": "ディープのデコードが遅れています。応答が 1 ターン遅れることがあります。",
+  "operate.strip.deepLate.words": "ディープのデコードが遅れています。「標準」は処理が少なくて済みますが、とても弱い局は聞こえにくくなります。",
   "operate.strip.deepLate.short": "ディープが遅延",
-  "operate.strip.deepLate.title": "このコンピューターでは、FT2 のデコードがピリオドの終わりまでに終わらないことがよくあります。そのため局の表示が遅れ、応答が 1 ターン遅れることがあります。「高速」と「標準」は早く終わりますが、FT2 では強い局も含めて多くの局を聞き逃します。Nexus が自動で切り替えることはありません。デコード深度は、この画面の 高速 / 標準 / ディープ か、設定 ▸ FT8 と FT4 で設定します。この深度はほかのモードにも使われます。",
+  "operate.strip.deepLate.title": "このコンピューターでは、FT2 のデコードがピリオドの終わりまでに終わらないことがよくあります。そのため局の表示が遅れ、応答が 1 ターン遅れることがあります。デコード深度「標準」はコンピューターの処理が少なくて済みます。約 -12 dB までの局はディープとほぼ同じように聞こえますが、それより弱い局は聞こえる回数が減ります。Nexus が自動で切り替えることはありません。デコード深度は、この画面の 高速 / 標準 / ディープ か、設定 ▸ FT8 と FT4 で設定します。この深度はほかのモードにも使われます。",
   "operate.strip.autoCq.title": "自動 CQ 実行中 — CQ を出し続け、応答局と交信しては次の CQ に戻ります。停止するには S&P をクリックしてください。",
   "operate.strip.autoCq.contestTitle": "コンテストのランニングで CQ を出しています — 応答局と交信し、交信後に停止します。再び CQ を出すまで（TX On、ランニング、FT8・FT4 では CQ 呼出し）TX はオフになります。停止するには S&P をクリックしてください。",
   "operate.strip.report.title": "自局の信号について受け取ったレポート",

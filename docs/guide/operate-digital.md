@@ -367,14 +367,15 @@ end) is not implemented.
   end, and ALL.TXT gets a second Tx line. Once an over carries your RR73 or 73,
   no reply changes it. A Tx button clicked during an over switches it too.
 - **FT2 on Deep can run late.** FT2's decode starts 2.6 s into its 3.75 s
-  period, and on **Deep** many computers need more than the 1.15 s left. The
+  period, and on **Deep** a slower computer can need more than the 1.15 s left. The
   stations it finds then show late, and your answer can go out one turn later.
   When 4 of the last 8 decodes found a station and ran past the end of the
   period, the transmit strip says **Deep runs late**, and the note goes when 8 in
-  a row were in time or found nobody. An empty band brings no note. **Fast** and
-  **Norm** finish sooner, but FT2 then misses many stations, even strong ones.
-  Nexus never changes the depth by itself. It is one setting for all your modes,
-  so what you pick for FT2 stays for the others until you change it back.
+  a row were in time or found nobody. An empty band brings no note. **Norm** is
+  less work for the computer: it hears stations down to about -12 dB about as well
+  as Deep, weaker ones less often. Nexus never changes the depth by itself. It is
+  one setting for all your modes, so what you pick for FT2 stays for the others
+  until you change it back.
 - **JT65, Q65 and FST4 decode shortly before the period ends**, at the same
   moment as WSJT-X (JT65 at 50.1 s, Q65-60 at 56.4 s, FST4-60 at 53.9 s), so your
   next over already answers what you heard. On a slow computer the decode can run

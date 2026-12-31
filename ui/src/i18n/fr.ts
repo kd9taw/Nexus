@@ -5771,9 +5771,9 @@ export const FR: PartialCatalog = {
   "operate.strip.contour.label": "Contour actif",
   "operate.strip.contour.title": "Le contour de la radio est actif : FT8 écoute peut-être à travers un creux ou une bosse dans l'audio. Nexus ne règle jamais le contour en DATA et ne le coupe donc pas : coupez-le sur l'écran phonie (en USB ou LSB) ou sur la radio.",
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
-  "operate.strip.deepLate.words": "Profond est en retard : votre réponse peut partir un tour plus tard.",
+  "operate.strip.deepLate.words": "Profond est en retard. Norm. demande moins de travail, mais entend moins de stations très faibles.",
   "operate.strip.deepLate.short": "Profond en retard",
-  "operate.strip.deepLate.title": "Sur cet ordinateur, FT2 décode souvent encore quand la période se termine : les stations s'affichent en retard et votre réponse peut partir un tour plus tard. Rapide et Norm. finissent plus tôt, mais FT2 manque alors beaucoup de stations, même fortes. Nexus ne change rien de lui-même : la profondeur se choisit avec Rapide / Norm. / Profond sur cet écran, ou dans Réglages ▸ FT8 et FT4. C'est aussi la profondeur de vos autres modes.",
+  "operate.strip.deepLate.title": "Sur cet ordinateur, FT2 décode souvent encore quand la période se termine : les stations s'affichent en retard et votre réponse peut partir un tour plus tard. La profondeur de décodage Norm. demande moins de travail à l'ordinateur : elle entend les stations jusqu'à environ -12 dB à peu près aussi bien que Profond, les plus faibles moins souvent. Nexus ne change rien de lui-même : la profondeur se choisit avec Rapide / Norm. / Profond sur cet écran, ou dans Réglages ▸ FT8 et FT4. C'est aussi la profondeur de vos autres modes.",
   "operate.strip.nextSlot.label": "prochain {{secs}}s",
   "operate.strip.nextSlot.title": "Temps avant le prochain créneau",
   "operate.strip.now.beacon": "— balise : émet selon un planning",

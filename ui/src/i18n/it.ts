@@ -3305,9 +3305,9 @@ export const IT: PartialCatalog = {
   "operate.strip.contour.label": "Contour attivo",
   "operate.strip.contour.title": "Il contour della radio è attivo, quindi FT8 potrebbe ascoltare attraverso un'attenuazione o un'esaltazione nell'audio. Nexus non imposta mai il contour in DATA, quindi non lo spegne: spegnilo nella schermata fonia (in USB o LSB) o sulla radio.",
   // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
-  "operate.strip.deepLate.words": "Profonda è in ritardo: la tua risposta può partire un turno più tardi.",
+  "operate.strip.deepLate.words": "Profonda è in ritardo. Norm. richiede meno lavoro, ma sente meno stazioni molto deboli.",
   "operate.strip.deepLate.short": "Profonda in ritardo",
-  "operate.strip.deepLate.title": "Su questo computer FT2 spesso sta ancora decodificando quando il periodo finisce: le stazioni compaiono in ritardo e la tua risposta può partire un turno più tardi. Veloce e Norm. finiscono prima, ma FT2 perde allora molte stazioni, anche forti. Nexus non cambia la profondità da solo: si sceglie con Veloce / Norm. / Profonda in questa schermata, o in Impostazioni ▸ FT8 e FT4. È anche la profondità degli altri tuoi modi.",
+  "operate.strip.deepLate.title": "Su questo computer FT2 spesso sta ancora decodificando quando il periodo finisce: le stazioni compaiono in ritardo e la tua risposta può partire un turno più tardi. La profondità di decodifica Norm. richiede meno lavoro al computer: sente le stazioni fino a circa -12 dB più o meno bene come Profonda, quelle più deboli meno spesso. Nexus non cambia la profondità da solo: si sceglie con Veloce / Norm. / Profonda in questa schermata, o in Impostazioni ▸ FT8 e FT4. È anche la profondità degli altri tuoi modi.",
   "operate.strip.autoCq.title": "CQ automatico attivo — chiama CQ di continuo, collega ogni stazione che risponde, poi torna a chiamare CQ per la successiva. Clic su S&P per fermare.",
   "operate.strip.autoCq.contestTitle": "Il Running del contest sta chiamando CQ — collega la stazione che risponde, poi si ferma dopo il collegamento: il TX si spegne finché non chiami di nuovo CQ (TX On, Running o Chiama CQ in FT8 e FT4). Clic su S&P per fermare.",
   "operate.strip.report.title": "Rapporto ricevuto sul tuo segnale",

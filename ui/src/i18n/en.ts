@@ -13756,9 +13756,9 @@ export const EN = {
   'operate.strip.ifShift.title': "The radio's IF shift is {{hz}} Hz, so FT8 may be hearing through a moved filter. Nexus never sets a shift in DATA, so it does not put this one back: set it to 0 on the Phone screen (in USB or LSB) or on the radio.",
   'operate.strip.contour.label': 'Contour on',
   'operate.strip.contour.title': "The radio's contour is on, so FT8 may be hearing through a dip or lift in its audio. Nexus never sets the contour in DATA, so it does not switch this one off: switch it off on the Phone screen (in USB or LSB) or on the radio.",
-  'operate.strip.deepLate.words': 'Deep runs late: your answer can go out one turn later.',
+  'operate.strip.deepLate.words': 'Deep runs late. Norm is less work, but hears fewer very weak stations.',
   'operate.strip.deepLate.short': 'Deep runs late',
-  'operate.strip.deepLate.title': 'On this computer FT2 is often still decoding when the period ends, so stations show late and your answer can go out one turn later. Fast and Norm finish sooner, but FT2 then misses many stations, even strong ones. Nexus does not switch by itself: the depth is set with Fast / Norm / Deep on this screen, or in Settings ▸ FT8 and FT4. It is the depth of your other modes too.',
+  'operate.strip.deepLate.title': 'On this computer FT2 is often still decoding when the period ends, so stations show late and your answer can go out one turn later. Decode depth Norm is less work for the computer: it hears stations down to about -12 dB about as well as Deep, weaker ones less often. Nexus does not switch by itself: the depth is set with Fast / Norm / Deep on this screen, or in Settings ▸ FT8 and FT4. It is the depth of your other modes too.',
 
   'operate.strip.autoCq.title':
     'Auto CQ is running — calling CQ continuously, working each station that answers, then returning to CQ for the next one. Click S&P to stop.',
