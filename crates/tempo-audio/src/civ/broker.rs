@@ -9207,4 +9207,42 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
+
+    /// ⛔ A METER THE RADIO ANSWERS LATE IS STILL READ WHILE NOBODY STOPS ANYTHING: the high-SWR stop
+    /// lives on these readings, and a radio of 40 to 200 ms must not be blind to it.
+    #[test]
+    fn a_late_meter_is_still_read_while_nobody_stops() {
+        for ms in [40, 80, 200] {
+            let radio = SlowRadio::new(slow_meter(FirstMeter::Answers, ms));
+            let (_e, b, ..) = on_slow_radio(radio, Duration::from_secs(2), false);
+            assert_eq!(b.level("SWR"), swr(0), "{ms} ms");
+        }
+    }
+
+    /// ⛔ A KEY AND THE UNKEY BEHIND IT, both waiting while a meter is late, go out in that order.
+    #[test]
+    fn a_key_and_its_unkey_behind_a_late_meter_keep_their_order() {
+        let radio = SlowRadio::new(slow_meter(FirstMeter::Lost, 0));
+        let (e, b, _, written) = on_slow_radio(radio, Duration::from_secs(2), false);
+        std::thread::scope(|s| {
+            s.spawn(|| b.level("SWR"));
+            while !written.lock().unwrap().iter().any(|(_, f)| f.cmd == 0x15) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            // Straight into the engine's channel, one behind the other.
+            let h = e.handle();
+            let on = s.spawn(move || h.transact(commands::set_ptt(0x94, true), Expect::Ack));
+            std::thread::sleep(Duration::from_millis(5));
+            assert!(b.set_ptt(false));
+            assert!(on.join().unwrap().is_ok());
+        });
+        let ptts: Vec<u8> = written
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, f)| f.cmd == 0x1C)
+            .map(|(_, f)| f.data[1])
+            .collect();
+        assert_eq!(ptts, [1, 0]);
+    }
 }

@@ -96,7 +96,11 @@ const SCOPE_RECHECK: Duration = Duration::from_secs(3);
 /// How long the bus is quiet behind a meter question (`15 xx`) before a stop or a PTT write no longer
 /// waits for its answer. A healthy radio has begun to answer by then, so nothing changes there. ⛔
 /// Quiet, not only late: on a one-wire bus at a slow rate the question's echo and the answer take
-/// longer than this, and an unkey sent into the answer would be lost with it.
+/// longer than this, and an unkey sent into the answer would be lost with it. Only an answer that has
+/// begun is seen, though: a radio that begins later than this can still meet the unkey on a one-wire
+/// bus, and both are lost. With a pretend radio that begins about 60 ms after the question, the next
+/// try got through after 333 to 486 ms, where waiting for the answer took 62 to 223. Any length has
+/// such a radio, and the radios on this road are normally on USB, taken to be two-way.
 const METER_GIVES_WAY_AFTER: Duration = Duration::from_millis(25);
 
 /// What reply resolves a request.
