@@ -21284,6 +21284,33 @@ async fn moon_status(
     Ok(Some(moon_status_dto(obs, dx, dial_mhz, now_unix())))
 }
 
+/// The Moon's shifts for the steering of the receiver ([`tempo_app::engine::moon_steer`]).
+fn moon_figures(own: &str, dx: Option<&str>, hz: f64, unix: i64) -> Option<(f64, Option<f64>)> {
+    let at = |grid: &str| propagation::geo::maidenhead_to_latlon(grid);
+    let eme = propagation::moon::eme_figures(at(own)?, dx.and_then(at), hz, unix);
+    Some((eme.self_doppler_hz, eme.dx_doppler_hz))
+}
+
+/// Pick a Doppler method in the Moon panel: `constant`, `full` or `none`, WSJT-X's "Constant
+/// frequency on Moon", "Full Doppler to DX Grid" and "None". With one of the first two the radio's
+/// receiver follows the Moon and nothing transmits. A refusal is a code the panel has words for.
+#[tauri::command(async)]
+fn set_moon_doppler(
+    state: State<'_, SharedEngine>,
+    method: String,
+    dx_grid: Option<String>,
+) -> Result<AppSnapshot, String> {
+    use tempo_app::engine::moon_steer::MoonMethod;
+    let method = match method.as_str() {
+        "constant" => Some(MoonMethod::Constant),
+        "full" => Some(MoonMethod::Full),
+        _ => None,
+    };
+    let mut eng = engine_lock(&state);
+    eng.moon_pick(method, dx_grid.as_deref().unwrap_or_default(), moon_figures)?;
+    Ok(eng.snapshot())
+}
+
 /// Start following the Moon with the rotator. Refused, with the reason, when there is no rotator,
 /// no station grid, or a rotctld that does not say whether the rotator has an elevation axis
 /// (sending `P <az> 0` to an az/el mount would lay the antenna on the horizon).
@@ -66388,6 +66415,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         stop_sat_track,
         sat_track_status,
         moon_status,
+        set_moon_doppler,
         start_moon_track,
         point_rotator_at_call,
         rotator_bearing_to_call,
@@ -79028,6 +79056,27 @@ mod tests {
     /// (DE441) for that moment, 2027-01-01 03:00 UT: the Moon at 124.98°/6.72° and 391271 km there,
     /// coming nearer at 0.1662266 km/s, and from Arecibo going away or nearer at its own rate. The
     /// shifts are WSJT-X's arithmetic, on the dial frequency.
+    #[test]
+    fn the_moon_steers_by_the_figures_the_panel_shows() {
+        let now = 1_788_220_800;
+        let (own, dx) = ("IO91", "JN02");
+        let at = |g| propagation::geo::maidenhead_to_latlon(g).unwrap();
+        let shown = super::moon_status_dto(at(own), Some(at(dx)), 144.120, now);
+        let used = super::moon_figures(own, Some(dx), 144_120_000.0, now).unwrap();
+        assert_eq!(
+            used,
+            (shown.self_doppler_hz, shown.dx.map(|dx| dx.doppler_hz))
+        );
+        assert_eq!(super::moon_figures(own, None, 144e6, now).unwrap().1, None);
+        assert_eq!(
+            super::moon_figures(own, Some("nowhere"), 144e6, now)
+                .unwrap()
+                .1,
+            None
+        );
+        assert_eq!(super::moon_figures("", Some(dx), 144e6, now), None);
+    }
+
     #[test]
     fn the_moon_status_carries_the_moonbounce_figures_of_both_ends() {
         let (greenwich, arecibo) = ((51.4769, 0.0), (18.3442, -66.7528));

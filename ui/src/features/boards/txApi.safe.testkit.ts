@@ -99,7 +99,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'setActivation', 'setActivationGrid', 'setActivationState', 'setAfGain', 'setAgc', 'setAiCw',
   'setArea', 'setAttDb', 'setBetaUpdates', 'setBlockedCalls', 'setClientAudio', 'setClublogPassword',
   'setContour', 'setContourFreq', 'setContourLevel', 'setCustomAwards', 'setCwPeerInfo', 'setCwRstSent', 'setDataFolder',
-  'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEmeFtol', 'setEqslPassword', 'setExperienceLevel',
+  'setDecodeDepth', 'setDefaultRadio', 'setDxBox', 'setDxccById', 'setEmeFtol', 'setMoonDoppler', 'setEqslPassword', 'setExperienceLevel',
   'setFdOperator', 'setFdRulesAutoCheck', 'setFilterWidth', 'setFlexPanRef', 'setFlexPanSpan', 'setFrequency', 'setHamqthPassword',
   'setHrdlogCode', 'setHuntTarget', 'setIcomLanPassword', 'setIfShift', 'setIotaListEnabled', 'setJt65Sync', 'setLaunchAtLogin', 'setUseGraphicsCard', 'setLogFormGrid',
   'setLogbookColumns', 'setLogbookFilters', 'setLotwPassword', 'setMode', 'setMonitorGain', 'setMsk144Ftol',

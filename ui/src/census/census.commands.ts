@@ -439,6 +439,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setLogbookFilters: 'outward',
   setLotwPassword: 'outward',
   setEmeFtol: 'outward',
+  setMoonDoppler: 'outward',
   setEmeSubmode: 'outward',
   setMsk144Ftol: 'outward',
   setMsk144Period: 'outward',

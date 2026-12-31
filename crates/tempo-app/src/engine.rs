@@ -203,6 +203,10 @@ mod lotw_location_tests;
 mod memory_channel_tests;
 mod meter_stats;
 mod mode_entry;
+/// The receiver follows the Moon: WSJT-X's Doppler methods, receive only.
+pub mod moon_steer;
+#[cfg(test)]
+mod moon_steer_tests;
 /// Your state on a contact (ADIF `MY_STATE`): a US or Canadian one only as a state code.
 #[cfg(test)]
 mod my_state_tests;
@@ -2720,6 +2724,8 @@ enum TxDialUnknown {
     SatUplink,
     /// …because the radio, or Nexus for it, refused that uplink: SPLIT on only asks for it again.
     SatUplinkRefused,
+    /// A Doppler method for the Moon is picked, which steers the receiver alone ([`moon_steer`]).
+    MoonSteered,
 }
 /// The TX lock of a B press the radio has not confirmed ([`vfo_b_lock`]), at a press.
 const VFO_B_LOCKED: &str = "TX locked — you pressed B, and the radio has not confirmed that it \
@@ -2773,6 +2779,13 @@ const REFUSED_SAT_UPLINK_REFUSED: &str =
     "Not sent: the radio did not take this satellite's uplink, so it would have \
      gone out on the wrong frequency, usually its downlink. Let the satellite go, \
      or tune away from it, then send it again.";
+/// A Doppler method for the Moon is picked ([`moon_steer`]).
+const MOON_STEERED_LOCKED: &str =
+    "TX locked — a Doppler method is picked in the Moon panel, and Nexus steers only the \
+     receiver with it. Pick None there to transmit.";
+const REFUSED_MOON_STEERED: &str =
+    "Not sent: a Doppler method is picked in the Moon panel, and Nexus steers only the \
+     receiver with it. Pick None there, then send it again.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
@@ -7419,6 +7432,13 @@ pub struct Engine {
     aprs_channel_hz: Option<u64>,
     /// The ISS channel's Doppler state ([`aprs_iss`]); live only while `aprs_fm` holds.
     aprs_iss: aprs_iss::AprsIss,
+    /// The Moon's Doppler method picked ([`moon_steer`]), why the last one ended by itself, and
+    /// the sked frequency owed to the radio being left. Session only: every start is on None.
+    moon: Option<moon_steer::MoonSteer>,
+    moon_ended: Option<&'static str>,
+    moon_left: Option<u64>,
+    /// The VFOs and receivers of this radio left where they were steered to: dial and sked, in Hz.
+    moon_vfos: Vec<(u64, u64)>,
     /// The rig is parked on an FM CHANNEL — a repeater or FM simplex frequency (session-only, never
     /// persisted). Set by [`Engine::repeater_tune`], the SSTV strip's FM rows (`sstv_tune`) and an
     /// FM channel the app parks (`tune_channel`, the ISS downlink); makes `rig_mode_effective`
@@ -10164,6 +10184,10 @@ impl Engine {
             aprs_band: "2m",
             aprs_channel_hz: None,
             aprs_iss: aprs_iss::AprsIss::default(),
+            moon: None,
+            moon_ended: None,
+            moon_left: None,
+            moon_vfos: Vec::new(),
             fm_channel: false,
             fm_channel_kept: false,
             fm_channel_simplex: false,
@@ -11926,6 +11950,7 @@ impl Engine {
             }
         }
         self.sat_pick_waiting = None; // the radio chosen since is the newer choice
+        self.moon_leaves();
         self.remote_readings.invalidate();
         // Where the dial was, for a contact a handoff onto another band ends (`on_band_change`).
         let made_on = self.made_on_now();
@@ -12840,6 +12865,10 @@ impl Engine {
     /// `split_may_hold`: false only for the reading a PTT read has just confirmed as a knob
     /// turned onto the split's TX frequency ([`Self::observe_rig_ptt_read`]).
     fn observe_rig_freq_as(&mut self, hz: u64, vfo_select: bool, split_may_hold: bool) {
+        // Steered by the Moon: the sked frequency this reading stands for, or nothing to adopt.
+        let Some(hz) = self.moon_reading(hz, vfo_select) else {
+            return;
+        };
         let mhz = hz as f64 / 1_000_000.0;
         // Is this the first thing the CAT link has ever said? Then it is not a knob move at
         // all: it is the link reporting where the rig ALREADY was, which is the boot seed's
@@ -14869,6 +14898,7 @@ impl Engine {
         self.vfo_dirty.then(|| {
             self.vfo_dirty = false;
             self.vfo_select_out = Some(self.active_vfo_b);
+            self.moon_leaves_a_vfo();
             self.repeater_vfo_pressed();
             self.active_vfo_b
         })
@@ -31150,6 +31180,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// channel's Doppler correction confirms its writes by it ([`aprs_iss`]).
     pub fn rig_freq_read(&mut self, hz: u64) {
         self.aprs_iss_rig_read(hz);
+        self.moon_read(hz);
         // A fresh "not transmitting" speaks only for the reading right after it: a reading of
         // anything but the split's TX frequency spends it here, whether or not the loop goes on
         // to hand it to `observe_rig_freq` (an unchanged dial never reaches it).
@@ -31167,6 +31198,7 @@ Pick the one you operate from on the Contests page in Settings.",
     pub fn rig_dial_applied(&mut self, hz: u64) {
         self.vfo_a_took_the_dial(hz);
         self.aprs_iss_rig_applied(hz);
+        self.moon_took(hz);
         if let Some(b) = self.sat_binding.as_mut() {
             if b.pending_downlink_mhz
                 .is_some_and(|m| (m * 1e6).round() as u64 == hz)
@@ -31240,6 +31272,9 @@ Pick the one you operate from on the Contests page in Settings.",
         if self.sat_receive_only() {
             return Some(TxDialUnknown::SatReceiveOnly);
         }
+        if self.moon_steering() {
+            return Some(TxDialUnknown::MoonSteered);
+        }
         match self.vfo_lock_why() {
             Some(VfoLockWhy::B) => Some(TxDialUnknown::VfoB),
             Some(VfoLockWhy::A) => Some(TxDialUnknown::VfoA),
@@ -31265,6 +31300,7 @@ Pick the one you operate from on the Contests page in Settings.",
             TxDialUnknown::SatReceiveOnly => "the satellite picked is receive only",
             TxDialUnknown::SatUplink => "the satellite's uplink is not set on the radio",
             TxDialUnknown::SatUplinkRefused => "the radio did not take the satellite's uplink",
+            TxDialUnknown::MoonSteered => "a Doppler method for the Moon is picked",
         })
     }
 
@@ -37970,6 +38006,7 @@ contact yourself."
             Some(TxDialUnknown::SatReceiveOnly) => REFUSED_SAT_RECEIVE_ONLY,
             Some(TxDialUnknown::SatUplink) => REFUSED_SAT_UPLINK,
             Some(TxDialUnknown::SatUplinkRefused) => REFUSED_SAT_UPLINK_REFUSED,
+            Some(TxDialUnknown::MoonSteered) => REFUSED_MOON_STEERED,
             None if self.remembered_xit_refused() => REFUSED_REMEMBERED_XIT,
             None if self.other_dial_refused().is_some() => REFUSED_OTHER_DIAL,
             None => usual,
@@ -37991,6 +38028,7 @@ contact yourself."
             Some(TxDialUnknown::SatUplinkRefused) => {
                 return Some(SAT_UPLINK_REFUSED_LOCKED.to_string())
             }
+            Some(TxDialUnknown::MoonSteered) => return Some(MOON_STEERED_LOCKED.to_string()),
             None if self.remembered_xit_refused() => {
                 return Some(REMEMBERED_XIT_LOCKED.to_string())
             }
@@ -38391,6 +38429,10 @@ contact yourself."
     ///   3. The rig says split and neither of the above can say where → refuse.
     ///   4. Otherwise simplex, and the dial is the emission.
     pub fn tx_freq_verdict(&self) -> TxFreqVerdict {
+        // ⛔ The radio is on the Moon's receive frequency, which is no frequency to transmit on.
+        if self.moon_steering() {
+            return TxFreqVerdict::SplitUnverified;
+        }
         if self.on_memory() {
             return TxFreqVerdict::SplitUnverified;
         }
@@ -40384,6 +40426,7 @@ contact yourself."
         // THE ONE PLACE that shows or hides Submode, F Tol and Sync on the FT screen: they are there
         // while the decoder reads them.
         s.radio.eme_decode = self.eme_decode().filter(|_| self.settings.vhf_features);
+        s.radio.moon_steer = self.moon_shown();
         s.radio.rig_confirmed = self.rig_confirmed;
         s.radio.flex_dax_tx = self.flex_dax_tx;
         s.radio.flex_radio_has_mic = self.flex_radio_has_mic;

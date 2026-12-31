@@ -181,6 +181,7 @@ const MIGRATED = [
   // The Moon panel (features/widgets/ft/MoonPanel): born migrated. WSJT-X's method and control names are its words
   // in every language; the angles, the shifts and the grid are data.
   'features/widgets/ft/MoonPanel.tsx',
+  'features/widgets/ft/moonSteer.ts',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',

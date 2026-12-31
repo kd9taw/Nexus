@@ -253,6 +253,20 @@ describe('the clarifiers’ one home', () => {
     expect(lineEl().querySelector('.rl-more-clar')).toBeNull()
   })
 
+  it('while the Moon steers, the big dial is where the radio is and its caption says the Sked frequency and the figure, at every width', () => {
+    const moonSteer = { method: 'constant' as const, rxHz: 212, dialMhz: 144.12021, state: 'follows' }
+    for (const tier of ['sm', 'md', 'lg', 'xl', 'xxl'] as const) {
+      line(tier, {}, ON_BOARD, true)
+      const read = () => [lineEl().querySelector('.rl-dial .readout-val')!.textContent, [...lineEl().querySelectorAll('.rl-dial-clar-item')].map((e) => e.textContent)]
+      RADIO({ dialMhz: 144.12, moonSteer, ritHz: 0, xitHz: 0 })
+      expect(read(), tier).toEqual(['144.12021', ['Sked 144.12000', 'Moon Rx +212']])
+      // None, or ended by itself: as without it.
+      RADIO({ dialMhz: 144.12, moonSteer: { method: 'none', rxHz: 0, dialMhz: 144.12, state: 'mode' }, ritHz: 0, xitHz: 0 })
+      expect(read(), tier).toEqual(['144.12000', []])
+      cleanup()
+    }
+  })
+
   it('on one row (md and lg) More ▾ is the line’s first control, so a row narrower than its groups cuts something else, never the clarifiers’ only home', () => {
     for (const tier of ['md', 'lg'] as const) {
       line(tier, {}, ON_BOARD, true)

@@ -592,6 +592,7 @@ impl Engine {
             Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
             Some(TxDialUnknown::SatReceiveOnly) => Refusal::SatReceiveOnly,
             Some(TxDialUnknown::SatUplink | TxDialUnknown::SatUplinkRefused) => Refusal::SatUplink,
+            Some(TxDialUnknown::MoonSteered) => Refusal::MoonSteered,
             None => Refusal::Licence,
         }
     }

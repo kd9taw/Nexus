@@ -433,6 +433,7 @@ impl AppState {
                 decode_depth: 3,
                 msk144_ftol_hz: 50,
                 eme_decode: None,
+                moon_steer: None,
                 qso_recording: false,
                 cat_ok: None,
                 cat_detail: String::new(),
