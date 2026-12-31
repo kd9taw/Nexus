@@ -607,7 +607,7 @@ fn the_comp_write_rule() {
 /// a radio the daemon knows the model of. A generic CI-V radio (no model) is asked nothing.
 mod icom_native {
     use super::*;
-    use crate::civ::broker::CivDaemon;
+    use crate::civ::broker::{CivDaemon, Link};
     use crate::civ::commands::{self, IcomModel};
     use crate::civ::engine::tests_support::{FakeRadio, Regs};
     use tempo_net::tci::{server::KeyKind, wire::Word};
@@ -632,6 +632,15 @@ mod icom_native {
             model: Option<IcomModel>,
             settings: impl FnOnce(&mut tempo_app::settings::Settings),
         ) -> Self {
+            Self::on_link(model, Link::serial(), settings)
+        }
+
+        /// …and over `link`.
+        fn on_link(
+            model: Option<IcomModel>,
+            link: Link,
+            settings: impl FnOnce(&mut tempo_app::settings::Settings),
+        ) -> Self {
             let engine = engine_for(3073); // IC-7300
             {
                 let mut e = engine.lock().unwrap();
@@ -642,7 +651,8 @@ mod icom_native {
             let settings = engine.lock().unwrap().settings().clone();
             let (radio, _push) = FakeRadio::new(ADDR);
             let regs = radio.regs();
-            let daemon = CivDaemon::start_with_io(Box::new(radio), ADDR, 0, 1, model).unwrap();
+            let daemon =
+                CivDaemon::start_with_link(Box::new(radio), ADDR, 0, 1, model, link).unwrap();
             let rig = Rig::rigctld(&format!("127.0.0.1:{}", daemon.local_addr().port()));
             let cfg = RadioConfig {
                 rig_model: settings.rig_model,
@@ -1036,6 +1046,111 @@ mod icom_native {
             // switch, which the loop sends at its own time.)
             let wrote = |f: &&Vec<u8>| f.len() > 7 && f[4] != 0x27;
             assert!(!other.iter().any(wrote), "{baud}: {other:02X?}");
+        }
+    }
+
+    /// An over at SWR 1.0 with the cutoff on, whose SWR questions the radio never answers, on a link
+    /// that gives each answer ten seconds. `end` ends it while the first question is on the wire. How
+    /// long until the unkey was on the wire.
+    fn ended_in_a_silent_swr_question(tune: bool, end: &'static str) -> Duration {
+        let link = Link {
+            deadline: Duration::from_secs(10),
+            ..Link::serial()
+        };
+        let mut s = Scene::on_link(Some(IcomModel::Ic7300), link, |s| {
+            s.icom_native_cat = true;
+            s.rig_conn = "serial".into();
+            s.serial_port = "COM4".into();
+            s.baud = 115_200;
+            s.swr_stop_enabled = true;
+            s.swr_stop_threshold = 2.5;
+            s.tci_server_tx = true;
+        });
+        s.rig.set_slow_transport(true);
+        {
+            let mut r = s.regs.lock().unwrap();
+            (r.tx_meters_raw, r.ack_ptt, r.drop_swr) = (Some(0), true, u32::MAX);
+        }
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_operating_mode("phone", true);
+            e.set_frequency(14.250, "20m", "USB");
+        }
+        s.run_until(20, |s| s.radio().tx_proc_switch);
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_tx_enabled(true);
+            if tune {
+                e.set_tune(true);
+            } else {
+                e.tci_note_modulation(1, &Word::new("usb").unwrap());
+                e.tci_key(1, KeyKind::Tci, true).unwrap();
+            }
+        }
+        // The frame `f` on the wire within ten seconds, watched beside the loop.
+        fn seen(regs: &Mutex<Regs>, f: impl Fn(&[u8]) -> bool) -> Instant {
+            let from = Instant::now();
+            while !regs.lock().unwrap().wire.iter().any(|w| f(&w[4..])) {
+                assert!(
+                    from.elapsed() < Duration::from_secs(10),
+                    "never on the wire"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Instant::now()
+        }
+        let (engine, regs) = (Arc::clone(&s.engine), Arc::clone(&s.regs));
+        let watch = std::thread::spawn(move || {
+            seen(&regs, |w| w.starts_with(&[0x15, commands::METER_SWR]));
+            std::thread::sleep(Duration::from_millis(5));
+            match end {
+                "Stop TX" => engine.lock().unwrap().halt_tx(),
+                "TX Off" => engine.lock().unwrap().set_tx_enabled_by_operator(false),
+                "leaving" => {
+                    let mut e = engine.lock().unwrap();
+                    e.set_operating_mode("digital", false);
+                }
+                _ => {}
+            }
+            let from = Instant::now();
+            seen(&regs, |w| w.starts_with(&[0x1C, 0x00, 0x00])) - from
+        });
+        let voice = vec![0.5f32; tempo_app::mic::TCI_OVER.samples(20) as usize];
+        let (start, mut frames) = (Instant::now(), 0);
+        while !watch.is_finished() {
+            while !tune && start.elapsed() >= Duration::from_millis(20 * frames) {
+                let mut e = s.engine.lock().unwrap();
+                e.tci_tx_audio(1, &voice, Instant::now());
+                frames += 1;
+            }
+            s.step();
+            let asked = |r: &Regs| r.wire.iter().any(|w| w[4..].starts_with(&[0x15, 0x12]));
+            if end == "closing Nexus" && asked(&s.regs.lock().unwrap()) {
+                let e = Arc::clone(&s.engine);
+                s.state.stop_for_shutdown(&e, &mut s.backend, &mut s.rig);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        watch.join().unwrap()
+    }
+
+    /// ⛔ NO STOP WAITS FOR AN SWR READING THE RADIO DOES NOT GIVE, in a voice over and in a tune,
+    /// through the real loop, rigctld connection and native daemon. The link has ten seconds for an
+    /// answer, so an unkey that waited for it would be as late.
+    #[test]
+    fn no_stop_waits_for_an_swr_reading_that_does_not_come() {
+        for tune in [false, true] {
+            for end in ["Stop TX", "TX Off", "leaving", "closing Nexus"] {
+                if tune && matches!(end, "TX Off" | "leaving") {
+                    continue; // neither ends a tune
+                }
+                let took = ended_in_a_silent_swr_question(tune, end);
+                println!("{end}, tune {tune}: {took:?}");
+                assert!(
+                    took < Duration::from_secs(5),
+                    "{end}, tune {tune}: {took:?}"
+                );
+            }
         }
     }
 
