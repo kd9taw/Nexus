@@ -87,6 +87,8 @@ export interface StreetMapHandle {
   zoomBy: (steps: number) => void
   /** Move the centre to (lon, lat), animated, keeping the zoom (the APRS map's Centre and Follow). */
   centreOn: (lon: number, lat: number) => void
+  /** Move the centre to (lon, lat) at this zoom, animated (the APRS map's Local, Region and counted circles). */
+  moveTo: (lon: number, lat: number, zoom: number) => void
 }
 
 export interface StreetMapProps {
@@ -96,6 +98,8 @@ export interface StreetMapProps {
   center?: [number, number]
   /** The zoom to open at; 12 when absent. Read once, at mount. */
   zoom?: number
+  /** Drawn a step nearer the ground, so what is drawn over it stands out (features/streetStyle). */
+  dim?: boolean
   onCamera?: (camera: StreetCamera | null) => void
   onPointer?: (e: StreetPointer) => void
   /** A CSS cursor over the map instead of MapLibre's own; absent = MapLibre's. */
@@ -130,7 +134,7 @@ function subscribeLook(onChange: () => void): () => void {
 const lookSnapshot = () => JSON.stringify(readStreetLook())
 
 export default forwardRef<StreetMapHandle, StreetMapProps>(function StreetMap(
-  { pack, center, zoom, onCamera, onPointer, cursor },
+  { pack, center, zoom, dim, onCamera, onPointer, cursor },
   ref,
 ) {
   const locale = useLocale()
@@ -138,7 +142,7 @@ export default forwardRef<StreetMapHandle, StreetMapProps>(function StreetMap(
   // A pack is the same pack while its id and sha256 are: `street_map_packs()` answers with new
   // objects every time it is asked, and listing the packs again must not rebuild the map.
   const key = packKey(pack)
-  const style = useMemo(() => streetStyle(pack, JSON.parse(look), labelLanguage(locale)), [key, look, locale])
+  const style = useMemo(() => streetStyle(pack, JSON.parse(look), labelLanguage(locale), dim), [key, look, locale, dim])
   const [shown, setShown] = useState<Shown>(() => (webgl2Available() ? 'map' : 'noWebgl2'))
 
   const hostRef = useRef<HTMLDivElement>(null)
@@ -157,6 +161,7 @@ export default forwardRef<StreetMapHandle, StreetMapProps>(function StreetMap(
     () => ({
       zoomBy: (steps) => mapRef.current?.zoomTo(mapRef.current.getZoom() + steps),
       centreOn: (lon, lat) => mapRef.current?.easeTo({ center: [lon, lat] }),
+      moveTo: (lon, lat, zoom) => mapRef.current?.easeTo({ center: [lon, lat], zoom }),
     }),
     [],
   )

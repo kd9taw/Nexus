@@ -103,6 +103,19 @@ describe('the repaint', () => {
     })
   }
 
+  it('dimmed, as under the APRS stations, takes the map a step to the ground and leaves its words alone', () => {
+    const [plain, dim] = [false, true].map((d) => streetStyle(pack, look('dark'), 'en', d).layers)
+    const far = (hex: string) => contrast(parseHex(hex)!, parseHex(MARKED['--bg'])!)
+    for (const [id, prop, token] of EXPECTED) {
+      const [was, now] = [plain, dim].map((ls) => coloursOf(layerById(ls, id), prop)[0])
+      if (/^text-/.test(prop) && token !== 'water') expect({ id, prop, ink: now }).toEqual({ id, prop, ink: token === '--text' ? MARKED['--text-dim'] : was })
+      else if (token !== '--bg') expect(far(now), `${id} ${prop}`).toBeLessThan(far(was))
+    }
+    // Its picture signs too; their words are not touched.
+    expect((layerById(dim, 'pois') as { paint?: Record<string, unknown> }).paint?.['icon-opacity']).toBeLessThan(1)
+    expect((layerById(plain, 'pois') as { paint?: Record<string, unknown> }).paint?.['icon-opacity']).toBeUndefined()
+  })
+
   it('covers every token it reads', () => {
     // The water mix is the only place --alert-info lands.
     const used = new Set(EXPECTED.map(([, , token]) => (token === 'water' ? '--alert-info' : token)))
@@ -179,17 +192,19 @@ describe('the tokens exist in every theme mode', () => {
       for (const t of STREET_TOKENS) if (!/^#[0-9a-f]{6}$/.test(tokens[t])) problems.push(`${mode}: ${t} = "${tokens[t]}"`)
       if (problems.length) continue
       // Every label sits on a halo of the ground, except the water labels, whose halo is the water.
-      const flavor = streetFlavor(look(mode.startsWith('light') ? 'light' : 'dark', tokens))
       const rgb = (hex: string) => parseHex(hex)!
-      const pairs: Array<[string, string, string]> = [
-        ['--text on the ground', flavor.city_label, flavor.city_label_halo],
-        ['--text-dim on the ground', flavor.roads_label_major, flavor.roads_label_major_halo],
-        ['--text-faint on the ground', flavor.roads_label_minor, flavor.roads_label_minor_halo],
-        ['--text-dim on the water', flavor.ocean_label, flavor.water],
-      ]
-      for (const [what, fg, bg] of pairs) {
-        const c = contrast(rgb(fg), rgb(bg))
-        if (c < 4.5) problems.push(`${mode}: ${what} ${fg} on ${bg} = ${c.toFixed(2)}:1`)
+      for (const dim of [false, true]) {
+        const flavor = streetFlavor(look(mode.startsWith('light') ? 'light' : 'dark', tokens), dim)
+        const pairs: Array<[string, string, string]> = [
+          ['towns on the ground', flavor.city_label, flavor.city_label_halo],
+          ['--text-dim on the ground', flavor.roads_label_major, flavor.roads_label_major_halo],
+          ['--text-faint on the ground', flavor.roads_label_minor, flavor.roads_label_minor_halo],
+          ['--text-dim on the water', flavor.ocean_label, flavor.water],
+        ]
+        for (const [what, fg, bg] of pairs) {
+          const c = contrast(rgb(fg), rgb(bg))
+          if (c < 4.5) problems.push(`${mode}${dim ? ', dimmed' : ''}: ${what} ${fg} on ${bg} = ${c.toFixed(2)}:1`)
+        }
       }
     }
     expect(problems).toEqual([])

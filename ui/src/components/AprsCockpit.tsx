@@ -33,6 +33,7 @@ import {
   type AprsHeard,
   type AprsIsStatus,
   type AprsSource,
+  type AprsStation,
   type AprsStationsView,
 } from '../api'
 import type { Settings } from '../types'
@@ -59,6 +60,8 @@ import {
   type AprsMapPrefs,
   type AprsTypeFilter,
 } from '../features/aprsMap'
+import { relayWords } from '../features/aprsMapDraw'
+import { relayOf } from '../features/aprsMapView'
 import { packFor, useStreetMaps } from '../features/streetMaps'
 import { MapPicker, FLAT_MAP_CHOICES } from './MapPicker'
 import { StreetDownloadSheet } from './StreetDownloadSheet'
@@ -342,6 +345,8 @@ function sameRoster(a: AprsStationsView, b: AprsStationsView): boolean {
     if (
       x.call !== y.call ||
       x.lastHeardUnix !== y.lastHeardUnix ||
+      // Any packet at all: one in the same second can still change the way it came.
+      x.packets !== y.packets ||
       x.lat !== y.lat ||
       x.lon !== y.lon ||
       x.sourceKind !== y.sourceKind ||
@@ -1177,10 +1182,15 @@ export function AprsCockpit({
   // is a dependency only while an age filter is on, so an unfiltered roster keeps its identity
   // between polls.
   const ageClock = mapPrefs.ageMin > 0 ? now : 0
-  const visibleStations = useMemo(
-    () => filterAprsStations(roster.stations, { showInet, ageMin: mapPrefs.ageMin, type: mapPrefs.type }, ageClock),
-    [roster, showInet, mapPrefs.ageMin, mapPrefs.type, ageClock],
-  )
+  // With an age filter on, a tick of the clock that drops nobody hands on the same array, so the map is not painted
+  // again for it.
+  const lastVisible = useRef<AprsStation[]>([])
+  const visibleStations = useMemo(() => {
+    const next = filterAprsStations(roster.stations, { showInet, ageMin: mapPrefs.ageMin, type: mapPrefs.type }, ageClock)
+    const last = lastVisible.current
+    if (next.length !== last.length || next.some((st, i) => st !== last[i])) lastVisible.current = next
+    return lastVisible.current
+  }, [roster, showInet, mapPrefs.ageMin, mapPrefs.type, ageClock])
   // The map's pick, and whether Street can draw it (ConnectView's rule; see `streetMaps` above).
   const streetPack = streetOffered ? packFor(streetMaps.packs, gridToLatLon(derivedGrid)) : null
   const streetCanDraw = streetOffered && streetMaps.webgl2 && streetPack != null
@@ -1194,6 +1204,11 @@ export function AprsCockpit({
           ? t('map.street.standIn.noWebgl2')
           : t('map.street.standIn.noPack')
   const shownPick: AprsMapPick = mapPrefs.pick === 'street' && !streetCanDraw ? 'world' : mapPrefs.pick
+  // The map offers Street once, zoomed in (MapView), where this computer can draw it, holds no area and is not
+  // already downloading one. Asking what is installed reads this computer only.
+  const mayOfferStreet =
+    streetOffered && streetMaps.webgl2 && streetMaps.packs !== null && !streetPack && streetMaps.download.state !== 'running'
+  const openStreetSheet = () => setSheetOpen(true)
   const chooseMap = (choice: AprsMapPick | '3d') => {
     if (choice === '3d') return
     if (choice === 'street') {
@@ -1806,7 +1821,7 @@ export function AprsCockpit({
                 <td className="aprs-from">{st.call}</td>
                 <td
                   className={`aprs-src aprs-src-${st.sourceKind}`}
-                  title={SOURCE_TITLE[st.sourceKind]}
+                  title={relayOf(st.rfLast) ? relayWords(relayOf(st.rfLast)!) : SOURCE_TITLE[st.sourceKind]}
                 >
                   {SOURCE_LABEL[st.sourceKind]}
                 </td>
@@ -1836,6 +1851,7 @@ export function AprsCockpit({
           <MapView
             embedded={{ aprs: true }}
             aprs={visibleStations}
+            aprsRoster={roster.stations}
             aprsFadeAfterMin={roster.fadeAfterMin}
             aprsTtlMin={roster.ttlMin}
             selectedAprs={selected}
@@ -1845,6 +1861,7 @@ export function AprsCockpit({
             aprsLabels={mapPrefs.labels}
             aprsFollow={followed}
             onAprsCentre={() => setFollow(null)}
+            aprsStreetOffer={mayOfferStreet ? openStreetSheet : null}
             projection={shownPick}
             streetPack={shownPick === 'street' ? (streetPack ?? undefined) : undefined}
             centreRef={mapCentreRef}
