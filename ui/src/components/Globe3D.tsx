@@ -58,6 +58,7 @@ import {
 } from '../features/globeBasemap'
 import { usePaletteKey } from '../usePaletteRoles'
 import { gridOnEarth, gridToLatLon } from '../grid'
+import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
 import { drawRarityRing, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { placeHoverCard, MARKER_HALO, markerScaleFor, needColor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
@@ -239,6 +240,7 @@ function syncLines(
   alt = 0.002,
   dashed = false,
   px = 0,
+  dash: readonly [number, number] = [1.6, 1.1],
 ) {
   const prev = store[key]
   if (prev) {
@@ -258,9 +260,9 @@ function syncLines(
   // Dash lengths in world units (the globe's radius is 100). No depth write: a see-through line that wrote it cut a
   // gap into any fill drawn after it.
   const look = { color, transparent: true, opacity, depthWrite: false }
-  const dash = { dashSize: 1.6, gapSize: 1.1 }
-  const wide = px > 0 ? new LineMaterial({ ...look, ...dash, dashed, linewidth: px }) : null
-  const mat = wide ?? (dashed ? new THREE.LineDashedMaterial({ ...look, ...dash }) : new THREE.LineBasicMaterial(look))
+  const dashes = { dashSize: dash[0], gapSize: dash[1] }
+  const wide = px > 0 ? new LineMaterial({ ...look, ...dashes, dashed, linewidth: px }) : null
+  const mat = wide ?? (dashed ? new THREE.LineDashedMaterial({ ...look, ...dashes }) : new THREE.LineBasicMaterial(look))
   for (const line of polylines) {
     const pts = line.map(([la, lo]) => {
       const c = g.getCoords(la, lo, alt)
@@ -368,6 +370,8 @@ const PATH_ALT = 0.005
  *  such pick), and a stretch a little wider than the route it lies on. */
 const PATH_PX = { short: 2, long: 1.5 } as const
 const STRETCH_PX = 0.75
+/** The beam's lines lie under the ribbon, over the grey line. */
+const BEAM_ALT = 0.0045
 
 /** Canvas-text sprite for the opening-sector labels ("6m Sporadic-E") — the 2-D map
  * labels its sectors; the globe must too (2D↔3D parity). */
@@ -455,6 +459,7 @@ type GlobeLayerKey =
   | 'sats'
   | 'pass'
   | 'rings'
+  | 'beam'
   | 'cqzones'
   | 'coverage'
   | 'states'
@@ -483,6 +488,7 @@ const LAYER_ROWS: readonly GlobeLayerRow[] = [
   { k: 'sunMoon', labelKey: 'globe.layer.sunMoon' },
   { k: 'sats', labelKey: 'globe.layer.sats' },
   { k: 'pass', labelKey: 'globe.layer.pass' },
+  { k: 'beam', labelKey: 'map.layer.beam.label' },
   { k: 'rings', labelKey: 'globe.layer.rings' },
   { k: 'cqzones', labelKey: 'globe.layer.cqzones' },
   { k: 'coverage', labelKey: 'globe.layer.coverage' },
@@ -1991,6 +1997,24 @@ function Globe3DView({
     }
   }, [ready, sectorFills, show.openings])
 
+  // THE BEAM HEADING (features/beamHeading): the rotator's bearing as a great circle on a thin dark edge, and the
+  // beam's two sides dashed, a hair under the path ribbon.
+  const beamAz = useBeamHeading(show.beam)
+  useEffect(() => {
+    const g = globeRef.current
+    if (!g || !ready || !qth || beamAz == null) return
+    const { heading, sides } = beamLines(qth, beamAz)
+    const { ink, px, sidePx, edgeInk, edgeAlpha, edgePx } = BEAM_LINE
+    const asLatLng = (line: { lat: number; lon: number }[]) => line.map((p) => [p.lat, p.lon] as [number, number])
+    const store = linesRef.current
+    syncLines(g, store, 'beam-edge', [asLatLng(heading)], edgeInk, edgeAlpha, true, BEAM_ALT - 0.0003, false, px + 2 * edgePx)
+    syncLines(g, store, 'beam', [asLatLng(heading)], ink, 0.95, true, BEAM_ALT, false, px)
+    syncLines(g, store, 'beam-sides', sides.map(asLatLng), ink, 0.9, true, BEAM_ALT, true, sidePx, [2.6, 1.6])
+    return () => {
+      for (const key of ['beam-edge', 'beam', 'beam-sides']) syncLines(g, store, key, [], '#000', 0, false)
+    }
+  }, [ready, qth, beamAz])
+
   // The path ribbon of the station the globe follows (features/pathRibbon — the 2-D map draws the same lines):
   // the short path solid and the long path dashed, in their modelled reliability inks on the band
   // in focus, the polar-cap and grey-line stretches over them, and a bearing label for each at the
@@ -2123,7 +2147,7 @@ function Globe3DView({
   // line overlays and labels, the satellite scene, the sun and the moon, and the 1 s breath.
   useEffect(() => {
     frameRef.current()
-  }, [stations, needs, prop, muf, xrayLong, auroraPts, stormG, pca, sats, cqzones, workedGrids, nowMs, pulseTick, satFav, satChaseRev, qth])
+  }, [stations, needs, prop, muf, xrayLong, auroraPts, stormG, pca, sats, cqzones, workedGrids, nowMs, pulseTick, satFav, satChaseRev, qth, beamAz])
 
   // YOUR OWN STATION, as on the 2-D maps: the same mark, placed and drawn by the same code (features/ownStationTag),
   // on a canvas over the globe that takes no pointer. Drawn as the scene is, frame for frame, so it follows the globe
@@ -2436,6 +2460,7 @@ function Globe3DView({
     sats: sats === undefined ? null : (sats?.birds.length ?? 0),
     coverage: coverageKnown ? workedGrids.length : null,
     pass: livePass != null,
+    beam: beamAz === undefined ? null : beamAz != null,
     cap: pca === null ? 'none' : capPic,
     aurora: auroraOval == null ? null : auroraPic,
   })

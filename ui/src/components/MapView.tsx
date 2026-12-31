@@ -45,8 +45,8 @@ import { WxChipStack } from './prop/WxChipStack'
 import { agoLabel } from './prop/SpaceWxGauges'
 import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import type { Theme } from '../useTheme'
-import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, readRotatorState, setWindowFullscreen } from '../api'
-import { ROTATOR_POLL_MS } from '../features/rotorTargets'
+import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
+import { useBeamHeading } from '../features/beamHeading'
 import { drawRarityRing, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
 import { DEFAULT_BEAM_DEG } from '../features/widgets/radio/CompassDial'
@@ -1142,28 +1142,7 @@ export function MapView({
       clearInterval(id)
     }
   }, [satsOn])
-  // THE BEAM HEADING: the rotator's reported azimuth, read while the layer is on (the rotor pane's own cadence).
-  // A rotator that does not report gives no heading, and the layer draws nothing: never a guessed bearing.
-  const beamOn = layers.beam.visible && !embedded
-  // Undefined until the rotator has been asked.
-  const [beamAz, setBeamAz] = useState<number | null | undefined>(undefined)
-  useEffect(() => {
-    if (!beamOn) {
-      setBeamAz(undefined)
-      return
-    }
-    let live = true
-    const read = () =>
-      readRotatorState()
-        .then((r) => live && setBeamAz(r && typeof r.azDeg === 'number' && Number.isFinite(r.azDeg) ? r.azDeg : null))
-        .catch(() => live && setBeamAz(null))
-    read()
-    const id = setInterval(read, ROTATOR_POLL_MS)
-    return () => {
-      live = false
-      clearInterval(id)
-    }
-  }, [beamOn])
+  const beamAz = useBeamHeading(layers.beam.visible && !embedded)
   // Birds the ★ filter hides when it hides EVERYTHING: stars exist but none
   // matched (a starred bird aged past the backend's 30-day element cutoff, or
   // left the group file). filterSatsToChased is honest about zero stars (shows

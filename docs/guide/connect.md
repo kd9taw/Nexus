@@ -194,7 +194,10 @@ What some of the layers draw:
   ahead (about 25 minutes). A chased bird is drawn larger, with its footprint ring.
 - **Proton polar cap (PCA)** shades the polar caps only during a real S1 or stronger proton
   event. On a quiet sun it draws nothing.
-- **Beam heading (rotator)** shows where your rotator points and how wide the beam is.
+- **Beam heading (rotator)** shows where your rotator points, as a line from your station out to
+  12,000 km, with the beam's two sides dashed. It is off until you tick it, on the 2-D maps and in
+  3D, and it is drawn only while the rotator reports a heading; without one the layer's row says
+  **no heading from a rotator**.
 
 **Your own station** is an open ring with a dot in it, on your grid, with a line to a filled tag that
 carries your callsign (your grid, until a call is set). It is on every map: these, the 3D globe, the
@@ -239,6 +242,10 @@ stations in is a soft pool of light, brighter where more are heard and dimmer wh
 them all; a square with a station you need has a second pool in the need's color. Spots are small
 pools in their band's color, and the MUF, a flare and the polar cap are light in their own colors.
 A single spot shows as a fine spark as you zoom in; point at it or click it as on the other maps.
+An old station is a fainter light, in the same steps as on the 2-D maps: a decode when it goes idle
+and again when it is stale, a spot after 10 and after 30 minutes. A rare or water-only grid square has
+the 2-D maps' dashed ring, amber or violet, one for each square however many stations are in it. The
+line to the station you work is 2 pixels wide on every screen, and its long path 1.5 and dashed.
 However many stations are heard, the light never turns white, and the coast, the borders and the
 names read through it. It moves slowly and slightly, stands still when your system asks for reduced
 motion, and on a slow computer it moves less or not at all.

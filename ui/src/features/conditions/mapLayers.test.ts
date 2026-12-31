@@ -21,6 +21,7 @@ describe('the map bar’s layers', () => {
     expect(layerUnavailable(by('lights'), false)).toBe(t('map.layer.only3d'))
     expect(layerUnavailable(by('lights'), true)).toBeNull()
     expect(layerUnavailable(by('relief'), true)).toBe(t('map.layer.only2d'))
+    expect([layerUnavailable(by('beam'), true), layerUnavailable(by('beam'), false)]).toEqual([null, null])
     expect(layerUnavailable(by('ituzones'), false)).toBe(t('map.layer.noData'))
     expect(layerUnavailable(by('ituzones'), true)).toBe(t('map.layer.noData'))
     expect(layerUnavailable(by('daynight'), true)).toBeNull()
