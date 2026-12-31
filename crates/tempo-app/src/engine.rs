@@ -42641,9 +42641,9 @@ contact yourself."
         // the station we're working, and the QSO-progress index (0..5). Only
         // FT8/FT4/FT2 use WSJT-X AP; FT1 ignores these and stays on the empty/0 path.
         //
-        // ⭐ FT2 IS HERE BECAUSE ITS AP IS FT8'S. `ft2_decode` reports an `nap` on
-        // the same 0..=4 iaptype scale and prints the same `a1`..`a4` annotation —
-        // it is FT4's decoder with a halved symbol time — and it takes the calls
+        // ⭐ FT2 IS HERE BECAUSE ITS AP IS FT8'S. `ft2_decode` reports an `nap` with
+        // FT8's own iaptype numbers, of which it has 1 to 3 (CQ, my call, my call and
+        // the other station's; printed as `a1`..`a3`), and it takes the calls
         // through the same mycall/hiscall path. Leaving FT2 out of this match is not
         // a cosmetic gap: `hiscall` empty is precisely what DISABLES the AP types
         // that need the DX call (see `ft2::decode_frame`), so every FT2 decode would
