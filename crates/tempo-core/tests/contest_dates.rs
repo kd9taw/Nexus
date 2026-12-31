@@ -1,7 +1,7 @@
 //! When contests run: the dates of every contest in the bundled rules, frozen, and the calendar's
 //! date rules held to the dates the SPONSORS publish. Each test names the sponsor's own page.
 use serde_json::json;
-use tempo_core::fd_rules::dates::{contests_between, DateRule};
+use tempo_core::fd_rules::dates::{contests_between, window_from_text, window_text, DateRule};
 use tempo_core::fd_rules::{self, EventWindow};
 
 /// `YYYY-MM-DD HH:MM` of a Unix time, UTC, walked day by day: deliberately not the
@@ -389,6 +389,31 @@ fn what_runs_between_two_moments_in_order() {
     assert!(year
         .windows(2)
         .all(|p| p[0].1.start_unix <= p[1].1.start_unix));
+}
+
+/// The one way a file writes a window, there and back. Anything else, however near, is refused.
+#[test]
+fn how_a_window_is_written() {
+    let good = "2028-02-29 22:30 to 2028-03-01 00:00";
+    let w = window_from_text(good).expect("a window");
+    assert_eq!(w.end_unix - w.start_unix, 90 * 60);
+    assert_eq!(window_text(w), good);
+    assert_eq!(utc(w.start_unix), "2028-02-29 22:30");
+    for bad in [
+        "2027-02-29 22:30 to 2027-03-01 00:00",
+        "2028-02-29 23:00 to 2028-02-29 24:00",
+        "2028-02-29 22:60 to 2028-03-01 00:00",
+        "2028-02-29T22:30 to 2028-03-01 00:00",
+        "2028-2-29 022:30 to 2028-03-01 00:00",
+        "2028/02/29 22:30 to 2028-03-01 00:00",
+        "+028-02-29 22:30 to 2028-03-01 00:00",
+        "1969-12-31 22:30 to 1970-01-01 00:00",
+        "2028-02-29 22:30 to 2028-02-29 22:30",
+        "2028-02-29 22:30",
+        "",
+    ] {
+        assert!(window_from_text(bad).is_err(), "{bad}");
+    }
 }
 
 /// A form of a later Nexus is "unknown", not an error, so one row is left out and the rest of
