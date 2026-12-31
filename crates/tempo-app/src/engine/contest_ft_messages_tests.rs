@@ -32,6 +32,8 @@ mod partner_click;
 mod picked_caller;
 /// A station already in the contest's log, worked again on FT8: logged a dupe, worth nothing.
 mod picked_dupe;
+/// A short call signed portable (W1AW/P): its own call on the air in every contest over, both ways.
+mod portable_call;
 /// The contest's Running stops after each contact until the operator calls CQ again.
 mod run_stops;
 

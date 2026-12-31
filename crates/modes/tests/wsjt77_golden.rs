@@ -93,6 +93,8 @@ const CALLS: &[&str] = &[
 ];
 const PORTABLE: &[&str] = &[
     "K1ABC/R", "W9XYZ/R", "G4ABC/P", "PA3XYZ/P", "KD9TAW/R", "GM4ABC/P",
+    // One or two letters after the digit: the slash fits the packer's six characters.
+    "W1AW/P", "KD9AB/P", "W1AW/R", "AA1A/P",
 ];
 const COMPOUND: &[&str] = &[
     "PJ4/K1ABC",
@@ -107,6 +109,8 @@ const COMPOUND: &[&str] = &[
     "VP8/G4ABC",
     "KH6/W9XYZ",
     "TX5A",
+    "K1AB/M",
+    "K1A/MM",
 ];
 const CQ_TOKENS: &[&str] = &[
     "DX", "NA", "EU", "TEST", "POTA", "SOTA", "WW", "FD", "RU", "QP", "040", "145", "ABCD", "JA",
@@ -415,6 +419,79 @@ const BAD: &[&str] = &[
     "QU1RK W9XYZ FN42",
     "K1ABC W9XYZ 3I WI",
 ];
+
+/// ⛔ A call with a slash is never packed as another station's call. Field Day's, the RTTY
+/// Roundup's and the DXpedition message carry a call in the 28-bit field alone, which holds a
+/// standard call or a hash. WSJT-X 3.0.2's `pack28` takes `W1AW/P` for a standard call (three
+/// letters after the digit, the slash not looked at) and sends `W1AVZ`; `K1A/MM` it packs to no
+/// call at all. Both encoders here send the hash, as WSJT-X's own `pack77_c28_standard_shape`
+/// (3.2 and later) has it: the bare call packs to the very frame its bracketed form does, in every
+/// mode that sends these messages. Controls: a call that needs no hash keeps its 28 bits, and
+/// the messages with a `/P` bit of their own keep that.
+#[test]
+fn a_short_call_with_a_slash_is_hashed_never_another_call() {
+    let fst4 = ModeKind::Fst4 {
+        period_s: 60,
+        wspr: false,
+    };
+    let q65 = ModeKind::Q65 {
+        period_s: 60,
+        submode: 0,
+    };
+    let kinds = [
+        ModeKind::Ft8,
+        ModeKind::Ft4,
+        ModeKind::Ft2,
+        ModeKind::TempoFast,
+        ModeKind::MSK144_15,
+        fst4,
+        q65,
+    ];
+    for call in [
+        "W1AW/P", "W1AW/M", "W1AW/R", "K1AB/P", "K1A/MM", "K1A/P", "G4A/A",
+    ] {
+        for text in [
+            "{} K1ABC 1A EMA",
+            "K1ABC {} R 17A EMA",
+            "{} W9XYZ 579 MA",
+            "TU; W9XYZ {} R 579 0013",
+            "{} RR73; W9XYZ <KH1/KH7Z> -11",
+        ] {
+            let bare = text.replace("{}", call);
+            let hashed = text.replace("{}", &format!("<{call}>"));
+            // `pack77_01` takes no bracketed call: checked by its hash field instead.
+            let packs = !text.contains("RR73;");
+            for mode in kinds {
+                let sent = make_mode(mode).encode(&bare);
+                assert!(sent.iter().any(|&t| t != 0), "{mode:?} sends {bare:?}");
+                if packs {
+                    assert_eq!(sent, make_mode(mode).encode(&hashed), "{mode:?} {bare:?}");
+                }
+            }
+            let bits = modes::wsjt77::message_bits(&bare).expect("it packs");
+            let text = tempo_fast::unpack77(&bits.map(|b| b as i8)).expect("it reads back");
+            assert!(
+                text.contains(&format!("<{call}>")),
+                "{bare:?} reads {text:?}"
+            );
+        }
+    }
+    // The slash before the digit: only the WSPR form, which does not check the call, gets it here.
+    // Nothing here sent the call in full, so the hash reads back as `<...>` or, sent before, whole.
+    let bits = modes::wsjt77::message_bits("W/1AW FN31 37").expect("it packs");
+    let text = tempo_fast::unpack77(&bits.map(|b| b as i8)).expect("it reads back");
+    assert!(
+        ["<...> FN31 37", "<W/1AW> FN31 37"].contains(&text.as_str()),
+        "{text:?}"
+    );
+    for text in ["W1AW K1ABC 1A EMA", "CQ W1AW/P FN31", "K1ABC W1AW/P RR73"] {
+        let bits = modes::wsjt77::message_bits(text).expect("it packs");
+        assert_eq!(
+            tempo_fast::unpack77(&bits.map(|b| b as i8)).as_deref(),
+            Some(text)
+        );
+    }
+}
 
 /// ⭐ The same refusals: where the vendored encoder calls a message bad, the Rust one does too.
 #[test]

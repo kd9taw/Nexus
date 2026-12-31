@@ -62,6 +62,9 @@ still runs on every message sent, for the callsign tables the decoder reads. It 
 work of WSJT-X under the same GPLv3 terms; each file's header names its sources, and the
 module header lists the differences.
 
+The vendored `packjt77.f90` and its Rust translation also send a call with a slash as its hash
+where WSJT-X 3.0.2 packs it as another call, as WSJT-X 3.2 and later do (KD9TAW, 2026-12-30).
+
 Tx4's choice of RR73 or RRR, and the FT screen's Alt+R / Ctrl+R that set it, follow WSJT-X
 3.0.2's rule, ported line for line from its `widgets/mainwindow.cpp` (`keyPressEvent`'s `Key_R`,
 `on_txrb4_doubleClicked`, `readSettings`, `shortList`, and its `m_pfx` / `m_sfx` prefix and

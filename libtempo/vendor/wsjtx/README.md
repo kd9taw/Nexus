@@ -247,6 +247,8 @@ Eight files carry a `MODIFIED FOR NEXUS` note, and a refresh must re-apply each:
 - `lib/77bit/packjt77.f90` gains the `*var` half of WSJT-X 3.0.2's `packjt77.f90` (its own
   callsign hash tables and the `pack77var`/`unpack77var` family), unchanged, between
   `BEGIN/END WSJT-X 3.0.2 *var ADDITION` markers; this copy is older and had none of it.
+  Its `pack28` also hashes a call with a slash that has at most three letters after the digit
+  (W1AW/P), as WSJT-X 3.2 and later do, where 3.0.2 packs it as another call (2026-12-30).
 - `lib/ft8/ft8_a7.f90` gains WSJT-X 3.0.2's `getmsg` (called by `ft8_a8d.f90`), unchanged,
   between markers; and `ft8_a7_save` stops counting at the table's 200 entries, where upstream
   counts on past them and its readers then index past the table.
