@@ -639,11 +639,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         pixel is what its fills add up to and no layer fights the ground. Wedges that hide each other and
                         the library's own near plane must be caught (controls) (ui/probe/globefills-probe.mjs; it builds nothing)
   --desktop globeglow   the light of the 3-D globe's layers in the real app, as an operator's station had it (18 layers,
-                        NOAA's own aurora grid, an evening's decodes, 400 spots), quiet, under a storm watch and in a strong
-                        storm, at three zooms and at one and two device pixels, as pixels of the globe's own frame before the
-                        bloom: no layer passes the bloom's threshold, the aurora and the band heat stay under a cap and are
-                        still seen, the coast and borders read through them, and a still globe draws at most one frame a
-                        second for the aurora, none with reduced motion. Dots added up as light must be caught (control)
+                        NOAA's own aurora grid, an evening's decodes, 400 spots), quiet, under a storm watch, in a strong
+                        storm, in a flare and in a proton event, at three zooms and at one and two device pixels, as pixels
+                        of the globe's own frame before the bloom: no layer passes the bloom's threshold, the aurora and the
+                        band heat stay under a cap and are still seen, the coast and borders read through them, through a
+                        flare's blackout and through the polar cap, and the light's slow motion draws few frames, hardly any
+                        on a slow graphics card and none with reduced motion. Light over its cap must be caught (control)
                         (ui/probe/globeglow-probe.mjs; it builds nothing)
   --desktop openwedges  the opening wedges on Conditions' Flat, Globe, Beam and 3-D maps in the real app, from North
                         America, Alaska, New Zealand and Europe at five zooms and dragged: each wedge in sight has its

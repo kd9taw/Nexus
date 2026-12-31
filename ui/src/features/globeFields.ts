@@ -1,5 +1,5 @@
-// THE 3-D GLOBE'S SOFT LAYERS: the aurora and the band heat, each a picture laid over the ground instead of a crowd of
-// points added up as light.
+// THE 3-D GLOBE'S SOFT LAYERS: the aurora, the band heat, a flare's blackout and the polar cap, each a picture laid over
+// the ground instead of a crowd of points added up as light.
 //
 // WHY. The points were a fixed number of pixels wide and were ADDED (light on light), so their brightness was set by how
 // many lay over each other: hundreds of spots on one point, or an oval seen from far out, summed to many times full
@@ -14,6 +14,11 @@ import type { AuroraPoint } from '../types'
 /** The most a layer covers the ground, and the most light its color may hold (luminance, 1 = white). */
 export const HEAT_COVER = 0.38
 export const AURORA_COVER = 0.5
+/** A flare's and the polar cap's: they lie over a whole side of the Earth, so the map must read through them. */
+export const WASH_COVER = 0.2
+/** And the most light such a veil puts over the ground (luminance): yellow is as light as the map's lines and violet or
+ *  red is not, so the lighter its color, the thinner it lies. */
+export const WASH_LIGHT = 0.048
 const INK_LIGHT = 0.7
 
 type RGB = readonly [number, number, number]
@@ -28,9 +33,11 @@ export interface Field {
 
 const wrap = (i: number, n: number) => ((i % n) + n) % n
 
+const lightOf = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b
+
 /** `rgb` (linear), dimmed to INK_LIGHT where it holds more. */
 function belowBloom([r, g, b]: RGB): RGB {
-  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const light = lightOf(r, g, b)
   const k = light > INK_LIGHT ? INK_LIGHT / light : 1
   return [r * k, g * k, b * k]
 }
@@ -101,24 +108,35 @@ const HEAT_FULL_AT = 100
 /** The opacity for an amount of activity: a lone spot shows, a crowd shows more, and no crowd passes HEAT_COVER. */
 const heatCover = (activity: number) => HEAT_COVER * Math.min(1, Math.log1p(activity) / Math.log1p(HEAT_FULL_AT)) ** 0.6
 
-/** The band heat over the Earth, 1° cells: each spot warms the ground round it in its band's color, a busy place is
- *  denser, and where bands meet the color is their mean by activity. */
-export function heatField(spots: readonly HeatSpot[]): Field {
+/** The band heat over the Earth: each spot warms the ground round it in its band's color, a busy place is denser, and
+ *  where bands meet the color is their mean by activity. */
+export const heatField = (spots: readonly HeatSpot[]): Field => softField(spots, HEAT_REACH_DEG, heatCover)
+
+/** How far a sample of a flare's or a cap's grid reaches (degrees of arc): over the gaps of the coarsest, 4° by 5°. */
+const WASH_REACH_DEG = 6
+/** A flare's or the polar cap's shade over the Earth, from the samples of its grid: one even veil in their colors,
+ *  however close they lie (at the pole they all meet), soft at its edge. */
+export const washField = (samples: readonly Omit<HeatSpot, 'weight'>[]): Field =>
+  softField(samples.map((s) => ({ ...s, weight: 1 })), WASH_REACH_DEG, (n, light) => Math.min(WASH_COVER, WASH_LIGHT / light) * Math.min(1, n))
+
+/** Colored places spread over the Earth, 1° cells, each `deg` round: a cell's color is their mean by weight, its opacity
+ *  what `coverOf` makes of the weights added up there and of that color's light. */
+function softField(spots: readonly HeatSpot[], deg: number, coverOf: (sum: number, light: number) => number): Field {
   const w = 360
   const h = 180
   const px = new Float32Array(w * h * 4)
   for (const s of spots) {
     const [r, g, b] = belowBloom(s.rgb)
     const y0 = Math.floor(s.lat + 90)
-    for (let y = Math.max(0, y0 - HEAT_REACH_DEG); y <= Math.min(h - 1, y0 + HEAT_REACH_DEG); y++) {
+    for (let y = Math.max(0, y0 - deg); y <= Math.min(h - 1, y0 + deg); y++) {
       const lat = y + 0.5 - 90
       // Meridians close up toward the poles: a cell is cos(latitude) of a degree wide.
       const wide = Math.max(0.02, Math.cos((lat * Math.PI) / 180))
-      const reach = Math.min(w / 2 - 1, Math.ceil(HEAT_REACH_DEG / wide))
+      const reach = Math.min(w / 2 - 1, Math.ceil(deg / wide))
       const x0 = Math.floor(s.lng + 180)
       for (let x = x0 - reach; x <= x0 + reach; x++) {
         const d2 = ((x + 0.5 - 180 - s.lng) * wide) ** 2 + (lat - s.lat) ** 2
-        const near = 1 - d2 / HEAT_REACH_DEG ** 2
+        const near = 1 - d2 / deg ** 2
         if (near <= 0) continue
         const k = s.weight * near * near
         const at = (y * w + wrap(x, w)) * 4
@@ -132,7 +150,7 @@ export function heatField(spots: readonly HeatSpot[]): Field {
   for (let at = 0; at < px.length; at += 4) {
     const activity = px[at + 3]
     if (activity <= 0) continue
-    const cover = heatCover(activity)
+    const cover = coverOf(activity, lightOf(px[at], px[at + 1], px[at + 2]) / activity)
     for (let c = 0; c < 3; c++) px[at + c] *= cover / activity
     px[at + 3] = cover
   }

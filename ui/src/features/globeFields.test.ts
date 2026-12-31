@@ -4,7 +4,7 @@
 // globe: ui/probe/globeglow-probe.mjs.)
 import { describe, it, expect } from 'vitest'
 import * as THREE from 'three'
-import { AURORA_COVER, HEAT_COVER, HEAT_REACH_DEG, auroraField, fieldMesh, heatField, setAurora, setField, type Field, type HeatSpot } from './globeFields'
+import { AURORA_COVER, HEAT_COVER, HEAT_REACH_DEG, WASH_COVER, WASH_LIGHT, auroraField, fieldMesh, heatField, setAurora, setField, washField, type Field, type HeatSpot } from './globeFields'
 import { GLOBE_BLOOM_THRESHOLD } from './globeBasemap'
 import { BAND_COLOR } from '../bandColors'
 
@@ -51,6 +51,38 @@ describe('the band heat', () => {
     expect(at(f, 60, 179.5 - 1.5 * HEAT_REACH_DEG)[3]).toBeGreaterThan(0)
     expect(at(f, 60 + HEAT_REACH_DEG + 1, 179.5)[3]).toBe(0)
     expect(heatField([spot({ lat: 90, lng: 0 })]).px.every(Number.isFinite)).toBe(true)
+  })
+})
+
+describe('a flare’s blackout and the polar cap', () => {
+  const orange = [1, 0.28, 0.03] as const
+  const COVER = WASH_LIGHT / light(orange)
+  // The flare's own grid, 4° by 5°, and a cap's, 2° by 4°.
+  const side = Array.from({ length: 21 }, (_, i) => Array.from({ length: 37 }, (_, k) => ({ lat: i * 4 - 40, lng: k * 5 - 90, rgb: orange }))).flat()
+  const cap = Array.from({ length: 15 }, (_, i) => Array.from({ length: 90 }, (_, k) => ({ lat: 60 + i * 2, lng: k * 4 - 180, rgb: orange }))).flat()
+  it('is one even veil: the same between its samples as on them, and at the pole where they all meet', () => {
+    const f = washField(side)
+    for (let lat = -36; lat <= 36; lat += 1) for (let lng = -84; lng <= 84; lng += 1) expect(at(f, lat, lng)[3], `${lat}, ${lng}`).toBeCloseTo(COVER, 3)
+    const c = washField(cap)
+    for (const lat of [62, 70, 80, 88, 89.5]) expect(at(c, lat, 33)[3], `at ${lat}`).toBeCloseTo(COVER, 3)
+  })
+  it('the lighter its color the thinner it lies: no more light than WASH_LIGHT over the ground, no more cover than WASH_COVER', () => {
+    const yellow = [1, 0.75, 0.22] as const
+    const violet = [0.3, 0.08, 0.7] as const
+    const covers = [yellow, orange, violet].map((rgb) => at(washField(side.map((p) => ({ ...p, rgb }))), 0, 0))
+    for (const c of covers) expect(light(c)).toBeLessThanOrEqual(WASH_LIGHT + 1e-6)
+    expect(covers[0][3]).toBeLessThan(covers[1][3])
+    expect(covers[2][3]).toBeCloseTo(WASH_COVER, 5)
+  })
+  it('keeps its color, ends softly past its edge, and is nothing without samples', () => {
+    const f = washField(side)
+    const [r, g, b, a] = at(f, 0, 0)
+    expect([r / a, g / a, b / a]).toEqual(orange.map((v) => expect.closeTo(v, 4)))
+    const edge = [90, 92, 94, 97].map((lng) => at(f, 0, lng)[3])
+    expect(edge[1]).toBeGreaterThan(0)
+    expect(edge[2]).toBeLessThan(edge[0])
+    expect(edge[3]).toBe(0)
+    expect(washField([]).px.some((v) => v > 0)).toBe(false)
   })
 })
 

@@ -98,22 +98,25 @@ describe('no light here can turn white', () => {
   })
 })
 
-describe('the light’s own motion gives way on a slow computer', () => {
-  it('frames that fit keep the fastest rate', () => {
-    expect(ambientRate(AMBIENT_RATES[0], 5)).toBe(AMBIENT_RATES[0])
+describe('the light’s own motion goes by what the graphics card needs', () => {
+  const [fast, slow] = AMBIENT_RATES
+  it('until three frames are timed: the slowest rate', () => {
+    for (const took of [[], [5], [5, 5]]) expect(ambientRate(took)).toBe(slow)
+    expect(ambientRate([5, 5, 5])).toBe(fast)
   })
-  it('frames that take too much of the time step the rate down, and it never steps back up', () => {
-    const tooSlow = (AMBIENT_SHARE * 1000) / AMBIENT_RATES[0] + 1
-    const next = ambientRate(AMBIENT_RATES[0], tooSlow)
-    expect(next).toBe(AMBIENT_RATES[1])
-    expect(ambientRate(next, 1), 'a quick frame later does not bring the fast rate back').toBe(next)
+  it('at the rate it picks, the frames take no more than the share, and the next faster one would take more', () => {
+    for (const ms of [1, 20, 40, 80, 150, 199, 201, 900]) {
+      const rate = ambientRate([ms, ms, ms, ms, ms])
+      expect(rate * ms).toBeLessThanOrEqual(AMBIENT_SHARE * 1000)
+      const faster = [...AMBIENT_RATES].reverse().find((r) => r > rate)
+      if (faster) expect(faster * ms, `${ms} ms at ${rate}`).toBeGreaterThan(AMBIENT_SHARE * 1000)
+    }
   })
-  it('a computer that cannot draw one frame a second in its share gets still light', () => {
-    expect(ambientRate(AMBIENT_RATES[0], AMBIENT_SHARE * 1000 + 1)).toBe(0)
-    expect(ambientRate(0, 1), 'and stays still').toBe(0)
-  })
-  it('at any rate the frames take no more than the share', () => {
-    for (const ms of [1, 20, 40, 80, 150, 199]) expect(ambientRate(AMBIENT_RATES[0], ms) * ms).toBeLessThanOrEqual(AMBIENT_SHARE * 1000)
+  it('one or two bad frames of five change nothing, three do, and good ones bring it back', () => {
+    expect(ambientRate([5, 1500, 5, 5, 5])).toBe(fast)
+    expect(ambientRate([1500, 5, 1500, 5, 5])).toBe(fast)
+    expect(ambientRate([1500, 5, 1500, 5, 1500])).toBe(0)
+    expect(ambientRate([1500, 1500, 5, 5, 5])).toBe(fast)
   })
 })
 

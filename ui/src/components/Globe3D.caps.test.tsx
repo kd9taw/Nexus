@@ -481,9 +481,8 @@ describe('closing the proton and aurora cards on the 3-D globe', () => {
 // THE LAYERS NEVER ADD UP TO A GLARE. An operator's globe had a white patch over the whole U.S.: every dot layer was added as
 // light, and an evening's decodes stand on a few grid squares. The pixels are the globeglow probe's (real Chrome).
 describe('no layer adds up its light', () => {
-  it('decodes, MUF and the polar cap are pools of light blended over the ground, not one of them a cloud of dots', async () => {
-    feeds.pca = PCA
-    saveGlobeLayers({ ...loadGlobeLayers(true), decodes: true, muf: true, pca: true })
+  it('decodes and MUF are pools of light blended over the ground, not one of them a cloud of dots', async () => {
+    saveGlobeLayers({ ...loadGlobeLayers(true), decodes: true, muf: true })
     vi.useFakeTimers({ now: NOW })
     const stations = Array.from({ length: 300 }, (_, i) => ({ call: `K${i}`, grid: 'EN52', snr: -10 }))
     await act(async () => {
@@ -495,24 +494,25 @@ describe('no layer adds up its light', () => {
       await vi.advanceTimersByTimeAsync(10)
     })
     const pools = fake.scene().children.filter((o) => o.name.startsWith('light:') && o.visible) as Field[]
-    expect(pools.map((c) => c.name).sort()).toEqual(['light:heard', 'light:muf', 'light:pca'])
+    expect(pools.map((c) => c.name).sort()).toEqual(['light:heard', 'light:muf'])
     for (const c of pools) expect([c.material.blending, c.material.premultipliedAlpha, c.material.depthWrite], c.name).toEqual([THREE.NormalBlending, true, false])
     // 300 stations in one grid square are ONE pool: nothing to add up.
     expect(pools.find((c) => c.name === 'light:heard')!.geometry.getAttribute('position').count / 4).toBe(1)
     expect(fake.scene().children.filter((o) => (o as THREE_NS.Points).isPoints && o.name)).toEqual([])
   })
-  it('the band heat and the aurora are blended over the ground, and lie under the lines and dots', async () => {
+  it('the band heat, the aurora, a flare and the polar cap are blended over the ground, and lie under the lines and pools', async () => {
     feeds.aurora = OVAL
-    saveGlobeLayers({ ...loadGlobeLayers(true), heat: true })
+    feeds.pca = PCA
+    saveGlobeLayers({ ...loadGlobeLayers(true), heat: true, flare: true, pca: true })
     vi.useFakeTimers({ now: NOW })
     const spots = Array.from({ length: 400 }, (_, i) => ({ call: `K${i}`, lat: 37.6, lon: -91.87, band: '40m', heardMe: false, ageSecs: 60, time: NOW_S, approx: true, freqMhz: null, mode: null }))
     await act(async () => {
-      render(<Globe3D myGrid="EN52" myCall="" prop={{ ...snap(6), spots } as never} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={2e-7} />)
+      render(<Globe3D myGrid="EN52" myCall="" prop={{ ...snap(6), spots } as never} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={1.5e-5} />)
     })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10)
     })
-    for (const name of ['field:heat', 'field:aurora']) {
+    for (const name of ['field:heat', 'field:aurora', 'field:flare', 'field:pca']) {
       const f = layer(name) as Field
       expect(f, name).toBeDefined()
       expect([f.material.blending, f.material.depthWrite], name).toEqual([THREE.NormalBlending, false])

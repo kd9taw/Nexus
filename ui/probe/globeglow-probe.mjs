@@ -3,18 +3,23 @@
 // An operator sent a picture of Conditions' 3-D globe with a pure white patch over the whole U.S. and another at the pole. This
 // is that station: 18 of the 23 layers on, NOAA's own aurora grid of that evening (ovation-grid.json), an evening's 1,500 decodes, 400 spots
 // (150 of them on the country's one point), 700 worked grids. Held here, as pixels read from the globe's own frame BEFORE the bloom, at three
-// zooms, at one and two device pixels per CSS pixel, on a quiet day, under a G1 watch and in a strong storm:
+// zooms, at one and two device pixels per CSS pixel, on a quiet day, under a G1 watch, in a strong storm, in a flare and in a proton event:
 //   HOT      no pixel is over the bloom's threshold that is not over it without the layers (what is over it, the bloom spreads);
 //   CAP      neither the aurora's glow on the ground nor the band heat adds more light to a pixel than CAP, however much lies there,
-//            and the aurora with its curtains no more than CURTAIN_CAP;
+//            and the aurora with its curtains no more than CURTAIN_CAP, nor in the mean where it lies more than its sky's `shine`
+//            (the curtains stop at a cap of their own, so far too strong ones show in the mean, not in the brightest pixel);
 //   DIM      a busy band's heat puts at most half the light on the screen that it did as dots, at each zoom (WAS);
 //   SEEN     both are there to see: a lone spot, a busy place clearly more than it, in the band's color, and the aurora's band;
 //   SOFT     the aurora's glow on the ground is a band, not dots: from one pixel to the next its light hardly changes;
 //   LINES    the coast, borders and states keep at least half their contrast under both, there and on the finished screen;
-//   FRAMES   still, the globe draws at most RATE frames a second for the light's slow motion, and none with reduced motion.
-// The aurora is its glow on the ground and the curtains standing on it; the stations heard, the spots, MUF and the rest are pools of light.
+//   VEIL     a flare's blackout and the polar cap are there to see, orange and violet, and the coast, borders and states keep at least
+//            half their contrast under them;
+//   FRAMES   still, the globe draws at most RATE frames a second for the light's slow motion, none with reduced motion, and hardly
+//            any where the graphics card needs half a second for each. What the card needs is played, so a slow test machine judges the same.
+// The aurora is its glow on the ground and the curtains standing on it; the stations heard, the spots, MUF and the rest are pools of light,
+// and a flare and the polar cap one soft veil each.
 // CONTROL: curtains given a color brighter than their cap must be caught. GLOBEGLOW_SHOTS=<dir>: a picture of each view.
-// GLOBEGLOW_ONLY=<0..5>: one case of the six (five skies, then the frames), for a short run by hand.
+// GLOBEGLOW_ONLY=<0..7>: one case of the eight (seven skies, then the frames), for a short run by hand.
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
@@ -51,11 +56,16 @@ const DECODES = some(1500, (_, i) => ({ call: `K${i}`, grid: square(30 + rnd() *
 const GRIDS = [...new Set([...some(700, () => square(29 + rnd() * 20, -124 + rnd() * 54)), ...some(250, () => square(37 + rnd() * 20, -9 + rnd() * 32)), ...some(150, () => square(-34 + rnd() * 55, -100 + rnd() * 55))])]
 const wedge = { band: '20m', mode: 'Unknown', octant: 'SW', bearingDeg: 230, maxKm: 3000, probability: 0.7, stations: 40, confidence: 'Likely', confidenceScore: 0.7, reciprocalPairs: 3, anomalyZ: 5, onsetSecs: 600, isNew: false, note: '' }
 
-/** The three skies. `kp`: the Kp now; `watch`: NOAA's G watch; `aurora`: what NOAA's chances are multiplied by. */
+/** The skies. `xray`: the X-rays now (W/m²); `protons`: the cap's absorption (dB at 30 MHz); `from`: where the globe is looked at from;
+ * `clock`: the moment it all happens at, where the sun matters; `shine`: the most light
+ * the aurora may have in the mean. `kp`: the Kp now; `watch`: NOAA's G watch; `aurora`: what NOAA's chances are multiplied by. */
 const SKIES = {
   quiet: { kp: 2, watch: 0, aurora: 0, spots: [lone(), spot(45, -70, '20m', 60)], decodes: [], openings: [] },
-  watch: { kp: 2, watch: 1, aurora: 1, spots: SPOTS, decodes: DECODES, openings: [wedge] },
-  storm: { kp: 8.3, watch: 4, aurora: 2.4, spots: SPOTS, decodes: DECODES, openings: [wedge] },
+  watch: { kp: 2, watch: 1, aurora: 1, shine: 0.072, spots: SPOTS, decodes: DECODES, openings: [wedge] },
+  storm: { kp: 8.3, watch: 4, aurora: 2.4, shine: 0.031, spots: SPOTS, decodes: DECODES, openings: [wedge] },
+  // Noon over the Great Lakes at midsummer: an ordinary M1.5 flare, the blackout over everything in view. Then an S1 proton event, from over the pole.
+  flare: { kp: 2, watch: 0, aurora: 0, spots: [lone(), spot(45, -70, '20m', 60)], decodes: [], openings: [], xray: 1.5e-5, clock: Date.UTC(2026, 5, 21, 18) },
+  proton: { kp: 2, watch: 0, aurora: 0, spots: [lone(), spot(45, -70, '20m', 60)], decodes: [], openings: [], protons: 1.4, from: [76, -88], clock: Date.UTC(2026, 5, 21, 6) },
   // Nothing moves but the aurora: the frames it asks for.
   shimmer: { kp: 2, watch: 1, aurora: 1, spots: [lone()], decodes: [], openings: [] },
 }
@@ -67,7 +77,7 @@ Object.assign(snapshot, { mygrid: 'EN52', mycall: 'N0CALL', stations: SKY.decode
 export async function askLog(q: any): Promise<any> { return q?.kind === 'workedGrids' ? (SKY.decodes.length ? ${JSON.stringify(GRIDS)} : []) : (await import('/src/features/logAnswers.ts')).answerFrom([], q, 1) }
 export async function getPropagation(): Promise<any> {
   const p: any = ${JSON.stringify(PROP)}
-  return { ...p, openings: SKY.openings, spots: SKY.spots.map((s: any) => ({ ...s, time: now() - s.ageSecs })), spaceWx: { ...p.spaceWx, kp: SKY.kp, kpAt: now() - 60, xrayLong: 3e-7, xrayClass: 'B3', flare: false, xrayAt: now() } }
+  return { ...p, openings: SKY.openings, spots: SKY.spots.map((s: any) => ({ ...s, time: now() - s.ageSecs })), spaceWx: { ...p.spaceWx, kp: SKY.kp, kpAt: now() - 60, xrayLong: SKY.xray ?? 3e-7, xrayClass: SKY.xray ? 'M1.5' : 'B3', flare: !!SKY.xray, xrayAt: now() } }
 }
 export async function getKc2gMuf(): Promise<any> {
   return [[51, -89], [21, -77], [4, -89], [-12, -101], [21, -157], [-33, -70], [10, -84], [38, -28], [65, -147], [64, -51], [40, -105], [37, -76], [42, -71]].map(([lat, lon]) => ({ lat, lon, mufMhz: 12, fof2Mhz: 5, ageSecs: 300, confidence: 90 }))
@@ -77,7 +87,12 @@ export async function getAurora(): Promise<any> {
   return { points, observedAt: now() - 600, forecastAt: now() + 1200, fetchedAt: now(), edge: { north: Array(24).fill(59), south: Array(24).fill(-59) } }
 }
 export async function getArrivalOutlook(): Promise<any> { return { watch: SKY.watch ? { serial: 1, code: 'WATA20', maxG: SKY.watch, days: [], comment: null, window: [now() - 3600, now() + 86400], issued: now() - 7200 } : null, model: null, l1: null, rationale: null } }
-export async function getPca(): Promise<any> { return null }
+export async function getPca(): Promise<any> {
+  if (!SKY.protons) return null
+  const points = [1, -1].flatMap((s) => Array.from({ length: 15 }, (_, i) => Array.from({ length: 90 }, (_, k) => ({ lat: s * (60 + i * 2), lon: k * 4 - 180, db30: SKY.protons }))).flat())
+  const edge = [60, -60].map((lat) => Array.from({ length: 73 }, (_, i) => [i * 5 - 180, lat]))
+  return { j10: 12, a30Day: SKY.protons, a30Night: 0.6, cutoffDeg: 58, points, protonsAt: now() - 60, sScale: 1, sepRecoveryH: 30, protonEvent: true, protonEventUntil: now() + 1700, protonWhy: 'held', edge }
+}
 export async function getSatellites(): Promise<any> { return null }
 export async function getOpeningsLog(): Promise<any> { return [] }
 export async function getDeclination(): Promise<any> { return null }
@@ -91,6 +106,10 @@ const SEEN = Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen',
 const OFF = ['onlyStation', 'sats', 'pass', 'cqzones', 'grid']
 const LAYERS = JSON.stringify(Object.fromEntries(['spots', 'decodes', 'arcs', 'rxarcs', 'paths', 'onlyStation', 'dxped', 'heat', 'openings', 'flare', 'aurora', 'muf', 'pca', 'greyline', 'sunMoon', 'sats', 'pass', 'rings', 'cqzones', 'coverage', 'states', 'grid', 'lights'].map((k) => [k, !OFF.includes(k)])))
 const GPU = `(() => { for (const G of [WebGLRenderingContext, WebGL2RenderingContext]) { const get = G.prototype.getParameter; G.prototype.getParameter = function (p) { return p === 37446 ? 'ANGLE (probe)' : get.call(this, p) } } })()`
+// The page's clock set to a moment, running on from there.
+const clockAt = (ms) => `(() => { const real = Date, off = ${ms} - real.now(); window.Date = class extends real { constructor(...a) { if (a.length) super(...a); else super(real.now() + off) } static now() { return real.now() + off } } })()`
+// A graphics card that needs `ms` for a frame, as its fences tell it.
+const cardOf = (ms) => `(() => { const G = WebGL2RenderingContext.prototype, at = new WeakMap(), fence = G.fenceSync, ask = G.getSyncParameter; G.fenceSync = function (...a) { const f = fence.apply(this, a); if (f) at.set(f, performance.now()); return f }; G.getSyncParameter = function (f, k) { return k === this.SYNC_STATUS ? (performance.now() - at.get(f) >= ${ms} ? this.SIGNALED : this.UNSIGNALED) : ask.call(this, f, k) } })()`
 // three.js announces each renderer to this object (its own devtools hook): the scene, the camera and the frame drawn before the bloom are read there.
 const HOOK = `(() => {
   const d = window.__THREE_DEVTOOLS__ = new EventTarget()
@@ -118,19 +137,19 @@ const HOOK = `(() => {
     return { px, w, h, lum }
   }
   const without = (re, run) => { const os = named(re); for (const o of os) o.visible = false; try { return run() } finally { for (const o of os) o.visible = true } }
-  const LINES = /^(coast|borders|states)$/, HEAT = /:heat$/, AURORA = /:aurora$|^light:curtains$/, GLOW = /:aurora$/
+  const LINES = /^(coast|borders|states)$/, HEAT = /:heat$/, AURORA = /:aurora$|^light:curtains$/, GLOW = /:aurora$/, VEIL = /:(flare|pca)$/
   const G = window.__glow = {
     frame, named,
-    place(alt, lat = 48, lng = -88) { const c = __globe.camera; c.position.set(...at(lat, lng, 100 * (1 + alt))); c.lookAt(0, 0, 0); c.updateMatrixWorld(); },
-    layers(mask) { __globe.scene.traverse((o) => { if (/:heat$|:aurora$|^light:|^auroraEdge$/.test(o.name)) o.traverse((k) => { k.layers.mask = mask }) }) },
+    place(alt, [lat, lng] = [48, -88]) { const c = __globe.camera; c.position.set(...at(lat, lng, 100 * (1 + alt))); c.lookAt(0, 0, 0); c.updateMatrixWorld(); },
+    layers(mask) { __globe.scene.traverse((o) => { if (/^field:|^light:|^auroraEdge$/.test(o.name)) o.traverse((k) => { k.layers.mask = mask }) }) },
     judge() {
       // The heat at the top of its breath, whenever this is.
       for (const o of named(HEAT)) if (o.material.uniforms) o.material.uniforms.strength.value = 1; else o.material.opacity = .9
-      const all = frame(), bare = without(/:heat$|:aurora$|^light:|^auroraEdge$/, frame), T = ${THRESHOLD}
+      const all = frame(), bare = without(/^field:|^light:|^auroraEdge$/, frame), T = ${THRESHOLD}
       let hot = 0, brightest = 0
       for (let p = 0; p < all.lum.length; p++) if (all.lum[p] > T && bare.lum[p] <= T) { hot++; brightest = Math.max(brightest, all.lum[p]) }
       // One layer alone over the bare globe, so neither hides the other's light.
-      const alone = (re) => without(/:heat$|:aurora$|^light:|^auroraEdge$/, () => { const os = []; __globe.scene.traverse((o) => { if (re.test(o.name) && o.__on) os.push(o) }); for (const o of os) o.visible = true; try { return frame() } finally { for (const o of os) o.visible = false } })
+      const alone = (re) => without(/^field:|^light:|^auroraEdge$/, () => { const os = []; __globe.scene.traverse((o) => { if (re.test(o.name) && o.__on) os.push(o) }); for (const o of os) o.visible = true; try { return frame() } finally { for (const o of os) o.visible = false } })
       __globe.scene.traverse((o) => { o.__on = o.visible })
       const heat = alone(HEAT), aurora = alone(AURORA), glow = alone(GLOW)
       const most = (f) => { let m = 0; for (let p = 0; p < f.lum.length; p++) m = Math.max(m, f.lum[p] - bare.lum[p]); return m }
@@ -143,27 +162,38 @@ const HOOK = `(() => {
         return sum
       }
       // The glow's light from pixel to pixel (its edge line left out; the curtains have rays), and how much of the frame the aurora covers.
-      let step = 0, covers = 0
+      let step = 0, covers = 0, shine = 0
       for (let y = 1; y < bare.h; y++) for (let x = 1; x < bare.w; x++) {
         const p = y * bare.w + x, d = glow.lum[p] - bare.lum[p]
         // Where the ground itself is even (no line, no globe's edge).
         if (Math.abs(bare.lum[p] - bare.lum[p - 1]) + Math.abs(bare.lum[p] - bare.lum[p - bare.w]) > .01) continue
-        if (Math.abs(aurora.lum[p] - bare.lum[p]) > .01) covers++
+        if (Math.abs(aurora.lum[p] - bare.lum[p]) > .01) { covers++; shine += aurora.lum[p] - bare.lum[p] }
         step = Math.max(step, Math.abs(d - (glow.lum[p - 1] - bare.lum[p - 1])), Math.abs(d - (glow.lum[p - bare.w] - bare.lum[p - bare.w])))
       }
       // The lines: what they stand out by, with both layers against without.
-      const layers = (f) => without(/^light:|^auroraEdge$/, f), plain = without(LINES, () => without(/:heat$|:aurora$|^light:|^auroraEdge$/, frame)), under = layers(frame), noLines = without(LINES, () => layers(frame))
+      const layers = (f) => without(/^light:|^auroraEdge$/, f), plain = without(LINES, () => without(/^field:|^light:|^auroraEdge$/, frame)), under = layers(frame), noLines = without(LINES, () => layers(frame))
       // As the screen shows them: nothing brighter than white, and in the screen's own steps.
       const shown = (v) => { const c = Math.max(0, Math.min(1, v)); return c <= .0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - .055 }
       const differ = (a, b, p) => Math.hypot(...[0, 1, 2].map((c) => shown(table[a.px[p * 4 + c]]) - shown(table[b.px[p * 4 + c]])))
       let was = 0, is = 0, n = 0
+      // The veil alone over the bare globe: the light it adds where it lies (red, green and blue), and what the lines keep there.
+      const veil = alone(VEIL), veiled = without(LINES, () => alone(VEIL)), tint = [0, 0, 0]
+      let lies = 0, stood = 0, keeps = 0, crossed = 0
+      for (let p = 0; p < bare.lum.length; p++) {
+        if (veiled.lum[p] - plain.lum[p] <= .02) continue
+        lies++
+        for (let c = 0; c < 3; c++) tint[c] += table[veiled.px[p * 4 + c]] - table[plain.px[p * 4 + c]]
+        // By light alone: a blue line on orange still differs in color where the eye no longer finds it.
+        const by = (a, b) => Math.abs(shown(a.lum[p]) - shown(b.lum[p])), d = by(bare, plain)
+        if (d > .1) { crossed++; stood += d; keeps += Math.min(d, by(veil, veiled)) }
+      }
       G.pairs = []
       // Each line pixel with a pixel of open ground four to its side, for read().
       for (let p = 4; p < bare.lum.length - 4; p += 3) if (differ(bare, plain, p) > .15) { const q = [p - 4, p + 4].find((k) => differ(bare, plain, k) < .01); if (q != null) G.pairs.push([p, q]) }
       G.size = [bare.w, bare.h]
       for (let p = 0; p < bare.lum.length; p++) { if (Math.abs(noLines.lum[p] - plain.lum[p]) <= .02) continue; const d = differ(bare, plain, p); if (d > .15) { n++; was += d; is += Math.min(d, differ(under, noLines, p)) } }
       const r3 = (v) => Array.isArray(v) ? v.map(r3) : +v.toFixed(3)
-      return { hot, brightest: r3(brightest), heat: r3(most(heat)), sum: Math.round(sum / devicePixelRatio ** 2), aurora: r3(most(aurora)), glow: r3(most(glow)), busy: r3(on(heat, ${JSON.stringify(beside(BUSY))})), lone: r3(on(heat, ${JSON.stringify(beside(LONE))})), step: r3(step), covers, lines: n > 50 ? r3(is / was) : null }
+      return { hot, brightest: r3(brightest), heat: r3(most(heat)), sum: Math.round(sum / devicePixelRatio ** 2), aurora: r3(most(aurora)), glow: r3(most(glow)), busy: r3(on(heat, ${JSON.stringify(beside(BUSY))})), lone: r3(on(heat, ${JSON.stringify(beside(LONE))})), step: r3(step), covers, lines: n > 50 ? r3(is / was) : null, veil: lies ? { lies, tint: r3(tint.map((v) => v / lies)), lines: crossed > 50 ? r3(keeps / stood) : null } : null, shine: r3(shine / (covers || 1)) }
     },
     // The same lines on the finished screen, bloom and all: how far a line stands from the ground beside it (0 to 1, the middle one of them all).
     async read(png) {
@@ -183,23 +213,26 @@ const red = (why) => { code = 1; console.error(`globeglow: RED — ${why}`) }
 const say = (s) => console.log(`globeglow: ${s}`)
 const app = await startApp('globeglow', { stub: STUB, switches: ['--enable-unsafe-swiftshader'] })
 const shot = async (p, name) => SHOTS && writeFile(join(SHOTS, `${name}.png`), Buffer.from((await p.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
-async function open(sky, { scale = 1, theme = 'dark', reduced = false } = {}) {
+async function open(sky, { scale = 1, theme = 'dark', reduced = false, card = null } = {}) {
   const size = process.env.GLOBEGLOW_BIG ? { w: 2560, h: 1000 } : FLOOR
   const p = await app.openPage('connect', { ...size, scale }, { ...SEEN, 'tempo-theme': theme, 'probe.sky': sky, 'nexus.connect.intents': JSON.stringify({ dx: { map: '3d' } }), 'nexus.connect.globe3d.layers': LAYERS })
   await p.call('Page.enable', {})
   if (reduced) await p.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-  for (const source of [GPU, HOOK]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
+  for (const source of [GPU, HOOK, ...(SKIES[sky].clock ? [clockAt(SKIES[sky].clock)] : []), ...(card ? [cardOf(card)] : [])]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
   await p.call('Page.reload', {})
   const need = `!!window.__globe && !!__glow.named(/^coast$/).length && !!__glow.named(/:heat$/).length` + (SKIES[sky].aurora ? ` && !!__glow.named(/:aurora$/).length` : '') + (SKIES[sky].decodes.length ? ` && !!__glow.named(/^light:heard$/).length` : '')
+    + (SKIES[sky].xray || SKIES[sky].protons ? ` && !!__glow.named(/:(flare|pca)$/).length` : '')
   for (const t0 = Date.now(); ; await sleep(500)) {
     if (await p.evaluate(need).catch(() => false)) break
     if (Date.now() - t0 > 120_000) { await shot(p, 'never'); throw new Error(`the globe and its layers never came (${sky})`) }
   }
+  // One moment of the light's motion, the same in every run, except where the motion itself is judged.
+  if (!card) await p.evaluate(`import('/src/features/globeLight.ts').then((m) => m.setLightClock(() => 40))`)
   await sleep(3000)
   return p
 }
 /** One view against every promise; true where all hold. */
-function judge(tag, m, { aurora, crowd, alt }) {
+function judge(tag, m, { aurora, shine, crowd, alt, veil }) {
   say(`${tag}: ${JSON.stringify(m)}`)
   const was = code
   const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -208,6 +241,7 @@ function judge(tag, m, { aurora, crowd, alt }) {
   if (m.heat > CAP) red(`CAP ${tag}: the band heat adds ${m.heat} (cap ${CAP})`)
   if (m.glow > CAP) red(`CAP ${tag}: the aurora's glow on the ground adds ${m.glow} (cap ${CAP})`)
   if (m.aurora > CURTAIN_CAP) red(`CAP ${tag}: the aurora with its curtains adds ${m.aurora} (cap ${CURTAIN_CAP})`)
+  if (shine && m.shine > shine) red(`CAP ${tag}: the aurora with its curtains has ${m.shine} of light in the mean (at most ${shine})`)
   if (crowd && m.sum > WAS[alt] / 2) red(`DIM ${tag}: the band heat puts ${m.sum} of light on the screen (it was ${WAS[alt]}, half of that at most)`)
   if (m.lone[2] < 0.02) red(`SEEN ${tag}: a lone 40 m spot's warmth is gone (${m.lone})`)
   if (crowd && !(lum(m.busy) > 1.5 * lum(m.lone))) red(`SEEN ${tag}: a busy place is no warmer than one spot (${m.busy} against ${m.lone})`)
@@ -216,6 +250,12 @@ function judge(tag, m, { aurora, crowd, alt }) {
   if (aurora && m.step > 0.06) red(`SOFT ${tag}: the aurora's glow on the ground jumps by ${m.step} from one pixel to the next`)
   if (m.lines != null && m.lines < 0.5) red(`LINES ${tag}: the coast and borders keep ${m.lines} of their contrast under the layers`)
   if (m.stands < 0.5 * m.bare) red(`LINES ${tag}: on the screen the coast and borders stand out by ${m.stands}, and by ${m.bare} without the layers`)
+  if (veil) {
+    const { lies = 0, tint: [r, g, b] = [0, 0, 0], lines = null } = m.veil ?? {}
+    if (lies < 5000) red(`VEIL ${tag}: the ${veil} is not there to see (${lies} px)`)
+    else if (veil === 'flare' ? !(r > 0.05 && r > 1.5 * g && g > 1.5 * b) : !(b > 0.05 && b > 1.2 * r && r > 1.5 * g)) red(`VEIL ${tag}: the ${veil} has lost its color (${[r, g, b]})`)
+    if (lines != null && lines < 0.5) red(`VEIL ${tag}: the coast and borders keep ${lines} of their contrast under the ${veil}`)
+  }
   const ok = code === 0
   code = was || code
   return ok
@@ -226,11 +266,11 @@ const runs = (k) => ONLY == null || ONLY === String(k)
 /** Frames drawn over `secs` once everything that moves on a change has settled. */
 const frames = async (p, secs) => { await sleep(4000); const a = await p.evaluate('__frames'); await sleep(secs * 1000); return (await p.evaluate('__frames')) - a }
 try {
-  for (const [k, [sky, scale, theme]] of [['watch', 1, 'dark'], ['watch', 2, 'light'], ['storm', 1, 'light'], ['storm', 2, 'dark'], ['quiet', 1, 'dark']].entries()) {
+  for (const [k, [sky, scale, theme]] of [['watch', 1, 'dark'], ['watch', 2, 'light'], ['storm', 1, 'light'], ['storm', 2, 'dark'], ['quiet', 1, 'dark'], ['flare', 1, 'dark'], ['proton', 1, 'light']].entries()) {
     if (!runs(k)) continue
     const p = await open(sky, { scale, theme })
     for (const alt of VIEWS) {
-      const at = await p.evaluate(`(() => { __glow.place(${alt}); const b = __globe.r.domElement.getBoundingClientRect(); return [b.left + 60, b.top + b.height * .8] })()`)
+      const at = await p.evaluate(`(() => { __glow.place(${alt}, ${JSON.stringify(SKIES[sky].from)}); const b = __globe.r.domElement.getBoundingClientRect(); return [b.left + 60, b.top + b.height * .8] })()`)
       // A still globe draws nothing: a press on the empty sky beside it wakes it, so the screen has this view too.
       const wake = async () => { for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: 1 }); await sleep(2300) }
       const stands = async () => p.evaluate(`__glow.read(${JSON.stringify((await p.call('Page.captureScreenshot', { format: 'png' })).data)})`)
@@ -242,7 +282,7 @@ try {
       await p.evaluate('__glow.layers(0); 1'); await wake()
       m.bare = await stands()
       await p.evaluate('__glow.layers(1); 1')
-      judge(`${sky}, ${alt} radii up, ${scale}x, ${theme}`, m, { aurora: SKIES[sky].aurora > 0, crowd: SKIES[sky].spots.length > 100, alt })
+      judge(`${sky}, ${alt} radii up, ${scale}x, ${theme}`, m, { aurora: SKIES[sky].aurora > 0, shine: SKIES[sky].shine, crowd: SKIES[sky].spots.length > 100, alt, veil: SKIES[sky].xray ? 'flare' : SKIES[sky].protons ? 'polar cap' : null })
     }
     if (sky === 'watch' && scale === 1) {
       const was = code
@@ -253,16 +293,17 @@ try {
     }
     await p.close()
   }
-  if (runs(5)) for (const reduced of [false, true]) {
-    const p = await open('shimmer', { reduced })
+  if (runs(7)) for (const [reduced, card] of [[false, 1], [true, 1], [false, 500]]) {
+    const p = await open('shimmer', { reduced, card })
     const n = await frames(p, 10)
-    say(`the aurora alone${reduced ? ', reduced motion' : ''}: ${n} frames in 10 s`)
+    say(`the aurora alone${reduced ? ', reduced motion' : ''}, a card that needs ${card} ms a frame: ${n} frames in 10 s`)
     if (reduced ? n > 0 : n > RATE * 10 + 2) red(`FRAMES: ${n} frames in 10 s${reduced ? ' with reduced motion' : ''} (at most ${RATE} a second)`)
-    if (!reduced && n < 5) red(`FRAMES: the aurora does not move (${n} frames in 10 s)`)
+    if (card === 500 && n > 3) red(`FRAMES: ${n} frames in 10 s, and the card needs half a second for each`)
+    if (!reduced && card === 1 && n < 5) red(`FRAMES: the aurora does not move (${n} frames in 10 s)`)
     await p.close()
   }
-  if (runs(5)) {
-    const p = await open('watch')
+  if (runs(7)) {
+    const p = await open('watch', { card: 1 })
     say(`with an open band breathing too: ${await frames(p, 10)} frames in 10 s`)
     await p.close()
   }

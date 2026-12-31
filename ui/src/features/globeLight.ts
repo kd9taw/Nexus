@@ -26,15 +26,45 @@ let clock = () => performance.now() / 1000
 export const setLightClock = (f: () => number) => {
   clock = f
 }
-/** How often a second the light may move, fastest first. */
-export const AMBIENT_RATES = [6, 3, 1] as const
+/** How often a second the light may move: on a graphics card that keeps up, and on a computer that draws in software or
+ *  nearly so slowly, where three a second already held typing up more than the old globe did. It starts at the slow one
+ *  and goes faster once the card has shown that it can: the globe's opening is busy enough, and a card that cannot say
+ *  is never pressed. */
+export const AMBIENT_RATES = [6, 1] as const
 /** The most of the time the light's own frames may take. */
 export const AMBIENT_SHARE = 0.2
-/** The rate to go on at, from `rate` and what one of its frames takes (ms): the same while the frames fit in
- *  AMBIENT_SHARE, else the fastest slower rate at which they do, and 0 (still light) when none does. It only ever
- *  steps down: a computer that was too slow a minute ago is not tried again every minute. */
-export function ambientRate(rate: number, frameMs: number): number {
-  return [...AMBIENT_RATES, 0].find((r) => r <= rate && frameMs * r <= AMBIENT_SHARE * 1000) ?? 0
+/** How many of the last frames the rate goes by. */
+export const AMBIENT_FRAMES = 5
+/** While the light is still because the frames are too slow: how often (ms) one is drawn to see whether they still are. */
+export const AMBIENT_RETRY_MS = 10_000
+/** The rate to go on at, from what the last frames took (ms, oldest first): the fastest at which their middle one fits
+ *  in AMBIENT_SHARE, 0 (still light) when none does. The middle one, so a stall or a hidden window in one frame counts
+ *  for nothing; only what the card needs now, so the rate comes back up as it went down. */
+export function ambientRate(took: readonly number[]): number {
+  if (took.length < 3) return AMBIENT_RATES[AMBIENT_RATES.length - 1]
+  const frameMs = [...took].sort((a, b) => a - b)[took.length >> 1]
+  return AMBIENT_RATES.find((r) => frameMs * r <= AMBIENT_SHARE * 1000) ?? 0
+}
+/** Say `done` when the graphics card has finished everything drawn so far. A fence, asked now and then: the calls that
+ *  draw return long before the card is done, `finish` returns at once in Chrome, and reading a pixel back would hold the
+ *  page up. The answer calls it off; undefined: this card cannot say. */
+export function whenDrawn(gl: WebGL2RenderingContext, done: () => void): (() => void) | undefined {
+  const fence = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  if (!fence) return undefined
+  gl.flush()
+  const until = performance.now() + 2000
+  const ask = () => {
+    if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() < until) id = window.setTimeout(ask, 8)
+    else {
+      gl.deleteSync(fence)
+      done()
+    }
+  }
+  let id = window.setTimeout(ask, 4)
+  return () => {
+    window.clearTimeout(id)
+    gl.deleteSync(fence)
+  }
 }
 /** Kept small (it wraps after an hour), so a shader's sine and noise stay smooth. */
 export const lightSeconds = () => clock() % 3600

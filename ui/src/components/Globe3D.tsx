@@ -21,8 +21,8 @@
 // and this globe are deliberately identical there.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { heatPulse, sectorPulse } from '../features/pulse'
-import { HEAT_SPREAD, auroraField, fieldMesh, heatField, setAurora, setField, type FieldMesh } from '../features/globeFields'
-import { AMBIENT_RATES, CURTAIN_TALL, ambientRate, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setPools, type LightMesh, type Pool } from '../features/globeLight'
+import { HEAT_SPREAD, auroraField, fieldMesh, heatField, setAurora, setField, washField, type FieldMesh } from '../features/globeFields'
+import { AMBIENT_FRAMES, AMBIENT_RETRY_MS, CURTAIN_TALL, ambientRate, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setPools, whenDrawn, type LightMesh, type Pool } from '../features/globeLight'
 import { CAP_EDGE_INK, auroraCurtainInks, auroraEdgeInk, auroraInk, capInk, flareInk, inkCss, type Ink } from '../alertColors'
 import { motionReduced } from '../needleBallistics'
 import { globeWithoutOthers, loadGlobeLayers, saveGlobeLayers, type GlobeLayers } from '../features/globeLayers'
@@ -510,8 +510,6 @@ function wedgeMaterial(mode: string): THREE.MeshBasicMaterial {
   return m
 }
 
-/** The Connect globe. Reload, on a globe whose WebGL context was lost and never came back, mounts it
- *  afresh: the same path as picking 3D again (the layers come back from their store). */
 /** An arc's color as three-globe must be given it. The library writes a color's screen numbers into the frame as
  *  light, so every arc came out paler and brighter than its color (the pale blue of what I heard, nearly white, and a
  *  fan of them a white brush under the bloom). Given the color's light as if it were its screen numbers, the arc shows
@@ -526,6 +524,8 @@ const HEARD_RGB: RGB = [0.14, 0.36, 0.74]
 const WORKED_RGB: RGB = [0.13, 0.19, 0.3]
 const NEED_ORDER: readonly NeedTag[] = ['NewEntity', 'NewIota', 'NewZone', 'NewBand', 'NewMode', 'Confirm']
 
+/** The Connect globe. Reload, on a globe whose WebGL context was lost and never came back, mounts it
+ *  afresh: the same path as picking 3D again (the layers come back from their store). */
 export default function Globe3D(props: Props) {
   const [mount, setMount] = useState(0)
   return <Globe3DView key={mount} {...props} onReload={() => setMount((n) => n + 1)} />
@@ -560,12 +560,14 @@ function Globe3DView({
   const stations = useStableByKey(stationsProp, JSON.stringify(stationsProp ?? null))
   // The pass readout gives the bird's range in the operator's units.
   const units = useUnits()
+  // The needs by their content too: each reading of them is a new map, and most say the same.
+  const needs = useStableByKey(needByCall, JSON.stringify([...(needByCall ?? [])]))
   const spots = useMemo(() => prop?.spots ?? [], [prop])
   const wrapRef = useRef<HTMLDivElement>(null)
   const globeRef = useRef<GlobeMethods | undefined>(undefined)
   const poolsRef = useRef<Record<string, LightMesh>>({})
   const linesRef = useRef<Record<string, THREE.Group>>({})
-  const fieldsRef = useRef<{ heat?: FieldMesh; aurora?: FieldMesh }>({})
+  const fieldsRef = useRef<{ heat?: FieldMesh; aurora?: FieldMesh; flare?: FieldMesh; pca?: FieldMesh }>({})
   const curtainsRef = useRef<LightMesh | null>(null)
   /** The openings' names as last drawn, and the view they were drawn in, for the hover. */
   const wedgeTagsRef = useRef<{ tags: WedgeTag[]; view: WedgeView } | null>(null)
@@ -580,6 +582,9 @@ function Globe3DView({
   // Draw exactly ONE frame without waking the loop — for a change that is complete the moment it
   // is written (a material opacity, a marker position, a rebuilt pool of light). No-op while awake.
   const frameRef = useRef<() => void>(() => {})
+  // When the last such frame was drawn, what the graphics card took for the last few (ms, oldest first), and the way to
+  // call off the one being timed: the light's own motion goes by them (`ambientRate`).
+  const cardRef = useRef<{ drawnAt: number; took: number[]; stop?: () => void }>({ drawnAt: -Infinity, took: [] })
   const [size, setSize] = useState({ w: 0, h: 0 })
   // On a smaller window both side panels start folded, until the operator opens one.
   const panelsOpen = useEffectiveWidthAtLeast(GLOBE_PANELS_OPEN_PX)
@@ -1057,6 +1062,7 @@ function Globe3DView({
     let interacting = false
     let outOfView = false
     let behind = false
+    const card = cardRef.current
     const unseen = () => document.hidden || outOfView
     // WAKE ONCE. globe.gl's resumeAnimation() draws its first frame at once — controls.update(), then
     // the render — and records the loop as running only after it. When that update moves the camera
@@ -1104,10 +1110,16 @@ function Globe3DView({
         return
       }
       if (timer !== undefined || interacting || spinRef.current) return
+      const t0 = performance.now()
       wake()
       if (timer !== undefined) return
       awake = false
       g.pauseAnimation()
+      card.drawnAt = t0
+      card.stop ??= whenDrawn(g.renderer().getContext() as WebGL2RenderingContext, () => {
+        card.stop = undefined
+        card.took = [...card.took, performance.now() - t0].slice(-AMBIENT_FRAMES)
+      })
     }
     const onSeenChange = () => {
       if (unseen()) {
@@ -1148,6 +1160,8 @@ function Globe3DView({
       if (timer !== undefined) window.clearTimeout(timer)
       kickRef.current = () => {}
       frameRef.current = () => {}
+      card.stop?.()
+      card.stop = undefined
     }
   }, [ready])
 
@@ -1329,22 +1343,30 @@ function Globe3DView({
     }
   }, [show.pca])
 
-  // Sync the space-weather pools of light when their data / toggles / readiness change.
+  // Ionosonde MUF (measured stations), as pools of light.
   useEffect(() => {
     const g = globeRef.current
     if (!g || !ready) return
-    const store = poolsRef.current
-    // Solar flare D-RAP absorption on the sunlit hemisphere — only during an M/X flare: NOAA's grid
-    // while it is current, else the analytic field (`flareFoot`, flareNow.ts).
-    const flareOn = show.flare && flareFoot != null
-    syncPools(g, store, 'flare', flareOn ? flareFoot.field.map((f) => ({ lat: f.lat, lng: f.lon, rgb: inkRgb(flareInk(f.haf)), power: 0.4, reach: 4.5 })) : [], 0.006)
-    // Ionosonde MUF (measured stations).
-    syncPools(g, store, 'muf', show.muf ? (muf ?? []).filter((m) => m.mufMhz != null).map((m) => ({ lat: m.lat, lng: m.lon, rgb: mufRgb(m.mufMhz as number), power: 0.4, reach: 2.6 })) : [], 0.008)
-    // Proton polar-cap absorption.
-    syncPools(g, store, 'pca', show.pca ? (capPic?.points ?? []).map((c) => ({ lat: c.lat, lng: c.lon, rgb: inkRgb(capInk(c.db30)), power: 0.4, reach: 3.2 })) : [], 0.009)
-  }, [ready, nowMs, flareFoot, show.flare, show.muf, show.pca, muf, capPic])
+    syncPools(g, poolsRef.current, 'muf', show.muf ? (muf ?? []).filter((m) => m.mufMhz != null).map((m) => ({ lat: m.lat, lng: m.lon, rgb: mufRgb(m.mufMhz as number), power: 0.4, reach: 2.6 })) : [], 0.008)
+  }, [ready, show.muf, muf])
 
-  // THE TWO SOFT LAYERS (features/globeFields): pictures over the ground, capped, never points added up.
+  // THE BLACKOUTS, soft layers too (features/globeFields `washField`), under everything heard: a flare's D-RAP absorption on
+  // the sunlit side, only during an M/X flare (NOAA's grid while it is current, else the analytic field: `flareFoot`,
+  // flareNow.ts), and the proton polar caps.
+  const flareWash = useMemo(() => (show.flare ? (flareFoot?.field ?? []) : []).map((f) => ({ lat: f.lat, lng: f.lon, rgb: inkRgb(flareInk(f.haf)) })), [show.flare, flareFoot])
+  const capWash = useMemo(() => (show.pca ? (capPic?.points ?? []) : []).map((c) => ({ lat: c.lat, lng: c.lon, rgb: inkRgb(capInk(c.db30)) })), [show.pca, capPic])
+  useEffect(() => {
+    const g = globeRef.current
+    if (!g || !ready) return
+    for (const [key, wash, alt] of [['flare', flareWash, 0.0015], ['pca', capWash, 0.002]] as const) {
+      const was = fieldsRef.current[key]
+      if (was) was.visible = wash.length > 0
+      if (wash.length > 0) setField((fieldsRef.current[key] ??= addField(g, fieldMesh(key, alt, -3))), washField(wash))
+    }
+    frameRef.current()
+  }, [ready, flareWash, capWash])
+
+  // THE HEAT AND THE AURORA, soft layers (features/globeFields): pictures over the ground, capped, never points added up.
   // The band heat: each spot warms the ground round it in its band's color, by its age and whether the
   // band is open, as on the 2-D map; the breath is the 1 s effect below.
   useEffect(() => {
@@ -1401,38 +1423,26 @@ function Globe3DView({
   }, [stormG, auroraPts, lightLook])
   // THE LIGHT'S OWN MOTION, slow and slight: a few uniform writes and ONE frame, at most AMBIENT_RATES[0] times a
   // second, and only while some light is on the globe, the window is seen and motion is wanted. Each such frame is
-  // the whole scene and its bloom, so its cost is watched: when the frames take more than AMBIENT_SHARE of the time,
-  // the rate steps down, and a computer that cannot draw them even once a second gets still light (`ambientRate`).
-  // The frame is drawn in the globe's own animation frame, and a weak graphics card does its work after the calls
-  // return: so the cost is read in the same animation frame behind the draw, once the card has finished (`finish`).
+  // the whole scene and its bloom, and on a computer without a real graphics card the processor draws it, at the cost
+  // of everything else: so the rate goes by what the card took for the last few (`ambientRate`), no frame is asked for
+  // while it is still at one, and a frame drawn anyway since the last tick (an open band's breath) takes this one's place.
   useEffect(() => {
     if (!ready) return
-    let rate: number = AMBIENT_RATES[0]
-    let mean = 0
+    const card = cardRef.current
+    let seen = card.drawnAt
     let id: number | undefined
-    let raf: number | undefined
     const tick = () => {
-      id = undefined
+      const rate = ambientRate(card.took)
+      const gap = rate > 0 ? 1000 / rate : AMBIENT_RETRY_MS
+      id = window.setTimeout(tick, gap)
       const lit = curtainsRef.current?.visible || Object.values(poolsRef.current).some((m) => m.visible)
-      if (rate > 0 && raf === undefined && lit && !document.hidden && !motionReduced()) {
-        const t0 = performance.now()
-        lightLook()
-        frameRef.current()
-        raf = requestAnimationFrame(() => {
-          raf = undefined
-          globeRef.current?.renderer().getContext().finish?.()
-          const ms = performance.now() - t0
-          mean = mean ? mean * 0.8 + ms * 0.2 : ms
-          rate = ambientRate(rate, mean)
-        })
-      }
-      if (rate > 0) id = window.setTimeout(tick, 1000 / rate)
+      if (!lit || document.hidden || motionReduced()) return
+      if (rate > 0) lightLook()
+      if (!card.stop && card.drawnAt === seen) frameRef.current()
+      seen = card.drawnAt
     }
-    id = window.setTimeout(tick, 1000 / rate)
-    return () => {
-      if (id !== undefined) window.clearTimeout(id)
-      if (raf !== undefined) cancelAnimationFrame(raf)
-    }
+    tick()
+    return () => window.clearTimeout(id)
   }, [ready, lightLook])
 
   // THE EDGES — the aurora oval's equatorward edge (OVATION's own, only while it is current) and the
@@ -2024,7 +2034,7 @@ function Globe3DView({
         const c = cells.get(key) ?? { lat: ll.lat, lng: ll.lon, n: 0, fresh: 0, need: NEED_ORDER.length }
         c.n++
         if (!st.worked) c.fresh++
-        const tag = needByCall?.get(st.call.toUpperCase())
+        const tag = needs?.get(st.call.toUpperCase())
         const rank = tag ? NEED_ORDER.indexOf(tag) : -1
         if (rank >= 0 && rank < c.need) c.need = rank
         cells.set(key, c)
@@ -2068,7 +2078,7 @@ function Globe3DView({
       0.006,
       2,
     )
-  }, [ready, qth, show.decodes, show.dxped, show.spots, stations, prop, spots, needByCall])
+  }, [ready, qth, show.decodes, show.dxped, show.spots, stations, prop, spots, needs])
 
   // DRAW FOR A DATA CHANGE — every input that edits the scene, so the paused loop shows it. The
   // roster and the arcs are content-keyed above, so a 300 ms snapshot that changed nothing is no
@@ -2083,7 +2093,7 @@ function Globe3DView({
   // line overlays and labels, the satellite scene, the sun and the moon, and the 1 s breath.
   useEffect(() => {
     frameRef.current()
-  }, [stations, prop, muf, xrayLong, auroraPts, stormG, pca, sats, cqzones, workedGrids, nowMs, pulseTick, satFav, satChaseRev, qth])
+  }, [stations, needs, prop, muf, xrayLong, auroraPts, stormG, pca, sats, cqzones, workedGrids, nowMs, pulseTick, satFav, satChaseRev, qth])
 
   // YOUR OWN STATION, as on the 2-D maps: the same mark, placed and drawn by the same code (features/ownStationTag),
   // on a canvas over the globe that takes no pointer. Drawn as the scene is, frame for frame, so it follows the globe
