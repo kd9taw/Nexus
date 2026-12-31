@@ -3151,6 +3151,10 @@ pub struct Settings {
     /// may ask once whether Nexus may use the network, so it starts only when the operator asks
     /// for it in the pane or in Settings.
     pub freedv_heard: bool,
+    /// Bring the operator's voice to RADEV2's level before it is sent: quiet voices raised, loud
+    /// ones held back (`engine/freedv_level.rs`). ON by default, as in FreeDV's own program. The
+    /// limiter that keeps a peak from being cut off stays when this is off.
+    pub radev2_mic_level: bool,
     /// UDP port of FreeDV's callsign broadcast (FreeDV's default 7177). 0 = not listening.
     pub freedv_heard_port: u16,
 
@@ -8370,6 +8374,7 @@ impl Default for Settings {
             log_intake_lan: false,
             log_intake_peer: String::new(),
             freedv_heard: false,
+            radev2_mic_level: true,
             freedv_heard_port: crate::freedv::DEFAULT_HEARD_PORT,
             flex_radio_ip: String::new(),
             flex_native_pan: false,

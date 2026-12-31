@@ -768,6 +768,9 @@ mod tests {
             "overStartUnix",
             "callSent",
             "shortOverUnix",
+            "micDb",
+            "micWord",
+            "micLeveled",
             "refusal",
             "channels",
         ];
@@ -798,6 +801,9 @@ mod tests {
             "absent",
         ];
         assert_eq!(words, serde_json::json!(expected));
+        use crate::freedv_native::FreedvMicWord::*;
+        let words = serde_json::to_value([Quiet, Good, Loud]).unwrap();
+        assert_eq!(words, serde_json::json!(["quiet", "good", "loud"]));
     }
 
     /// A build without the program says so, before and after it is picked, and leaves the radio's

@@ -7509,6 +7509,7 @@ export function SettingsPanel({
               fold={fold}
               cards={cards}
               update={update}
+              updateBool={updateBool}
               audioLabel={audioLabel}
             />
           )}

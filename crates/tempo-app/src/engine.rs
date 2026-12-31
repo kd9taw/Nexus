@@ -139,6 +139,7 @@ mod eme_decode_tests;
 mod field_day_display;
 #[cfg(test)]
 mod freedv_key_tests;
+mod freedv_level;
 mod freedv_mode;
 pub mod freedv_tx;
 /// The CQ word picked for Tx6 (the dock's CQ chip) reaches the engine whatever it is doing, and a

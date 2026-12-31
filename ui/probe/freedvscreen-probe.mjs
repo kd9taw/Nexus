@@ -12,6 +12,7 @@
 //   (d) NO LABEL IS CUT OR LAID OVER ANOTHER in the pane, in every language, and nothing in it runs past its sides.
 //       With Larger text at 1366×768, where the board shows one line of the pane, the status and the signal are both
 //       whole on screen, in every language (above the parked dock, not only inside the pane).
+//       During an over the microphone's row, its bar and its word, is whole on screen in both text sizes.
 //       The pane's title keeps RADEV2; the rest of it is whole or not drawn, and at 1366×768 it is there in every
 //       language. The same with the radio itself keyed, whose sentence is the longest status, and there the status is whole in both text sizes.
 //   (f) A BOARD WITHOUT THE PANE (the Simple board, one of the operator's own): "RADEV2 panel is hidden" with Show stands
@@ -115,7 +116,7 @@ const PANE = `(() => {
   const slow = root.querySelector('[data-notice="slow"]'), range = document.createRange()
   if (slow) range.selectNodeContents(slow)
   const slowLines = slow ? new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size : 0
-  return { slowLines, said: root.querySelector('.fdv-status strong').textContent, title, status: whole(root.querySelector('.fdv-status')), signal: whole(root.querySelector('[role="meter"]')), cut, over, wide: root.scrollWidth > root.clientWidth + 1, body: Math.round(body.height), need: root.scrollHeight }
+  return { slowLines, said: root.querySelector('.fdv-status strong').textContent, title, status: whole(root.querySelector('.fdv-status')), signal: whole(root.querySelector('[role="meter"]')), mic: whole(root.querySelector('.fdv-mic')), cut, over, wide: root.scrollWidth > root.clientWidth + 1, body: Math.round(body.height), need: root.scrollHeight }
 })()`
 const MODES = `(() => {
   const g = document.querySelector('.ph-mode-six')
@@ -254,6 +255,18 @@ try {
       check(m && m.status && m.signal && !/CUT/.test(m.title) && m.cut.length === 0 && m.over.length === 0, `${locale}: a call heard`, JSON.stringify(m))
       await p.close()
     }), 3)
+
+    console.log('(d) during an over, every language, both themes: the microphone on screen')
+    await pool(LOCALES.flatMap((locale) => ['normal', 'larger'].map((text) => async () => {
+      const p = await open(FLOOR, { freedv: native('transmitting'), radio: { transmitting: true }, locale, text, theme: text === 'normal' ? 'dark' : 'light' })
+      for (const name of ['transmitting', 'microphone too quiet', 'microphone too loud']) {
+        await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native(name)))})`)
+        await sleep(700)
+        const m = await app.settle(p, PANE)
+        check(m && m.status && m.mic && m.cut.length === 0 && m.over.length === 0 && !m.wide, `${locale} text ${text}: ${name}`, JSON.stringify(m))
+      }
+      await p.close()
+    })), 3)
 
     console.log('(d) on 80 m, the band with the most channels, every language')
     await pool(LOCALES.flatMap((locale) => ['normal', 'larger'].map((text) => async () => {

@@ -86,6 +86,8 @@ pub(crate) struct PcMicState {
     mode: MicMode,
     /// The way through FreeDV's modem, for an over that takes it. `None`: a voice over.
     pub(super) modem: Option<super::freedv_tx::ToModem>,
+    /// The level of the voice on that way, and what the last over's microphone was like.
+    pub(super) level: super::freedv_level::VoiceLevel,
     pub(super) feed: MicFeed,
     /// One-shot abort: the loop flushes the output ring and unkeys, then clears it.
     abort: bool,
@@ -134,6 +136,7 @@ impl Default for PcMicState {
             over: MicLatch::new(PC_MIC),
             mode: PC_MIC,
             modem: None,
+            level: Default::default(),
             feed: MicFeed::new(&PC_MIC),
             abort: false,
             radio: None,
@@ -275,6 +278,9 @@ impl Engine {
         self.pc_mic.over = MicLatch::new(mode);
         self.pc_mic.feed = MicFeed::new(&mode);
         self.pc_mic.modem = self.freedv_modem_for_an_over();
+        if freedv {
+            self.pc_mic.level.begin(self.pc_mic.device == device);
+        }
         self.pc_mic.over.arm();
         self.pc_mic.gen += 1;
         self.pc_mic.feed.open();
@@ -404,6 +410,10 @@ impl Engine {
                     dbfs(self.pc_mic.peak)
                 ),
             );
+            if self.pc_mic.modem.is_some() && self.pc_mic.over.keyed() {
+                let line = self.pc_mic.level.log_line(self.settings.radev2_mic_level);
+                tempo_core::applog::info("tx", &line);
+            }
         }
         self.note_short_freedv_over();
         self.pc_mic.feed.close();
@@ -589,8 +599,9 @@ impl Engine {
     }
 
     /// Audio the microphone delivered (mono at [`PcMicSource::rate_hz`]), arriving `at`: the gain applied,
-    /// clipped to full scale, and offered to the over in 20 ms frames. The feed takes nothing while
-    /// no over is armed, so audio captured before the press or after the release goes nowhere.
+    /// clipped to full scale, and offered to the over in 20 ms frames. On the way to FreeDV's modem nothing is
+    /// clipped: the level and its limiter ([`super::freedv_level`]) come after the gain there. The feed takes
+    /// nothing while no over is armed, so audio captured before the press or after the release goes nowhere.
     pub fn push_pc_mic(&mut self, samples: &[f32], at: Instant) {
         if !self.pc_mic.feed.is_open() || self.pc_mic.tail.is_some() {
             return;
@@ -613,16 +624,19 @@ impl Engine {
             0.0
         };
         let gain = 10f32.powf(gain_db / 20.0);
-        self.pc_mic.partial.extend(samples.iter().map(|&x| {
-            if x.is_finite() {
-                (x * gain).clamp(-1.0, 1.0)
-            } else {
-                0.0
-            }
-        }));
+        if freedv {
+            self.pc_mic.level.heard(samples);
+        }
+        self.pc_mic
+            .partial
+            .extend(samples.iter().map(|&x| match x.is_finite() {
+                true if freedv => x * gain,
+                true => (x * gain).clamp(-1.0, 1.0),
+                false => 0.0,
+            }));
         while self.pc_mic.partial.len() >= whole {
             let rest = self.pc_mic.partial.split_off(whole);
-            let frame = std::mem::replace(&mut self.pc_mic.partial, rest);
+            let mut frame = std::mem::replace(&mut self.pc_mic.partial, rest);
             // Digital silence (every sample exactly zero) never STARTS an over: a stalled or muted
             // device that keeps calling back with zeros keys nothing. Once the over is keyed it is
             // the pause between words of a gated microphone, so it holds the gap like any audio;
@@ -639,7 +653,11 @@ impl Engine {
                 self.pc_mic.silent_since = None;
             }
             match &mut self.pc_mic.modem {
-                Some(modem) => modem.speak(&frame),
+                Some(modem) => {
+                    let on = self.settings.radev2_mic_level;
+                    self.pc_mic.level.level(&mut frame, on);
+                    modem.speak(&frame);
+                }
                 None => self.offer_pc_mic_frame(frame, at),
             }
         }

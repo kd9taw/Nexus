@@ -5,7 +5,8 @@
 //! stops end it (Stop TX, Esc, TX Off, the watchdog, the ceiling, a gate, a change of radio), the same
 //! tick decides about it, and it holds the transmitter as the operator's PTT. Only this is its own:
 //!
-//! - The microphone's audio goes to the modem in pieces of 40 ms ([`Engine::freedv_speech`]). What the
+//! - The microphone's audio goes to the modem in pieces of 40 ms ([`Engine::freedv_speech`]), each
+//!   brought to its level first (`engine/freedv_level.rs`). What the
 //!   modem makes of it is the over's audio ([`Engine::push_freedv_air`]), and nothing else is. So the
 //!   first of that keys the radio, and none for [`crate::mic::FREEDV`]'s gap ends the over, whatever
 //!   the microphone or the program that runs the modem does. What the tick that keys waits on the radio
@@ -149,6 +150,11 @@ impl Engine {
             shown.call_sent = modem.carried >= CALL_PIECES;
         }
         shown.short_over_unix = self.pc_mic.short_over_unix;
+        // The microphone is open for an over only. Between two, the word is the last one's.
+        let (level, on) = (&self.pc_mic.level, self.settings.radev2_mic_level);
+        shown.mic_db = self.freedv_over().map(|_| level.meter_db());
+        shown.mic_word = level.word(on);
+        shown.mic_leveled = on;
         shown.mic_ok = !self.freedv_transmits() || !self.settings.pc_mic_device.trim().is_empty();
     }
 

@@ -302,6 +302,7 @@ export const HELP_INDEX: readonly HelpEntry[] = [
   { name: 'settings.phone.shift.hint', at: 'phone', label: 'settings.phone.shift.label' },
   { name: 'settings.phone.ctcss.hint', at: 'phone', label: 'settings.phone.ctcss.label' },
   { name: 'settings.phone.voiceMic.hint', at: 'phone', label: 'settings.phone.voiceMic.label' },
+  { name: 'settings.phone.radev2Level.hint', at: 'phone', label: 'settings.phone.radev2Level.label' },
   { name: 'settings.phone.mic.hint', at: 'phone' },
   { name: 'settings.remoteRelayLighter.hint', at: 'remote-access', label: 'settings.remoteRelayLighter.label' },
   { name: 'settings.rotator.note', at: 'rotator' },

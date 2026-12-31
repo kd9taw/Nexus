@@ -35,6 +35,9 @@ export const FREEDV_BAND = { loHz: 750, centreHz: 1500, hiHz: 2250 } as const
 /** The Signal bar's ends, in dB. */
 export const SNR_MIN = -5
 export const SNR_MAX = 25
+/** The microphone meter's ends, in dB of full scale. */
+export const MIC_MIN = -60
+export const MIC_MAX = 0
 /** The squelch slider's ends, in dB; one step under the least is Off. */
 export const SQUELCH_MIN = -5
 export const SQUELCH_MAX = 15
