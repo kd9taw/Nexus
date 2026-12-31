@@ -12520,6 +12520,14 @@ export const EN = {
   'settings.ownLogbook.programs': 'Contacts that WSJT-X or another program sends to port {{port}} are for the station’s logbook: a window on its own logbook never takes them, and they are logged only while a window of the station is open. To log a program’s contacts here, turn on “Accept contacts other programs log” in this window with another port, and set that port in the program.',
   'settings.ownLogbook.programs.off': 'A window on its own logbook takes no contacts from other programs by itself. To log a program’s contacts here, turn on “Accept contacts other programs log” in this window, and set the same port in the program.',
   'settings.ownLogbook.failed': 'The choice couldn’t be saved.',
+  // The strip while nobody takes what other programs send to the station's port, and the question before an upload by hand.
+  'ownLogbook.unlogged': 'Contacts that WSJT-X and other programs send to port {{port}} are not being logged in Nexus now. Open the station’s Nexus window, or give this window a port of its own in Settings ▸ Other programs ▸ Contacts other programs log.',
+  'ownLogbook.upload.title': {
+    one: 'Upload {{count}} contact from the logbook of {{name}} to {{service}}?',
+    other: 'Upload {{count}} contacts from the logbook of {{name}} to {{service}}?',
+  },
+  'ownLogbook.upload.body': 'This window works on that profile’s own logbook, not the station’s. The upload uses the {{service}} account kept on this computer, which can be the station’s.',
+  'ownLogbook.upload.send': 'Upload',
   'settings.dataFolder.source.own': 'This profile’s own logbook.',
   'settings.logCopy.ownLogbook': 'This copies the logbook of the profile {{name}}, the one open in this window, not the station’s.',
   'settings.sharedLog.ownLogbook': 'Not offered here: this window works on its profile’s own logbook, and the shared station log is the station’s. Use the main Nexus window.',

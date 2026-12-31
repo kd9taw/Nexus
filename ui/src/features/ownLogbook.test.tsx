@@ -36,7 +36,7 @@ const EN = CATALOGUE as unknown as Record<string, string>
 const words = (key: string, name = 'EVENT-2026') => EN[key].replace('{{name}}', name)
 const NAME = 'EVENT-2026'
 const own = (over: Partial<OwnLogbook> = {}): OwnLogbook => ({
-  profile: NAME, open: true, next: true, folder: '/own/logbook', stationFolder: '/station', waiting: null, stationPort: 2239, ...over,
+  profile: NAME, open: true, next: true, folder: '/own/logbook', stationFolder: '/station', waiting: null, stationPort: 2239, unloggedPort: null, ...over,
 })
 
 beforeEach(() => {

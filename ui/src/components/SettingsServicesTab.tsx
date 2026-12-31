@@ -6,6 +6,7 @@
 import { SettingsSection } from './SettingsSection'
 import { isStreamInput } from '../remote-native/stream-input'
 import { confirmDialog } from '../confirm'
+import { askUpload } from '../features/ownLogbook'
 import {
   saveTextToDownloads,
   clearCloudlogKey,
@@ -513,12 +514,13 @@ export function SettingsLogPrograms({
     }
     if (owed == null) return undefined
     if (owed === 0) return false
-    return confirmDialog({
+    const yes = await askUpload(name, owed, {
       title: t('settings.connections.backlog.title', { count: owed, service: name }),
       body: t('settings.connections.backlog.body', { service: name }),
       confirmLabel: t('settings.connections.backlog.send'),
       cancelLabel: t('settings.connections.backlog.fromNow'),
     })
+    return yes !== null
   }
 
   const onSaveEqslPassword = async () => {

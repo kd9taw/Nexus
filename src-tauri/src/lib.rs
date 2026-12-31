@@ -46500,6 +46500,9 @@ fn move_upload_start_beside_the_log(settings: &mut Settings, dir: &Path) {
 /// answer), sets it to now or keeps an earlier one. `None` is no question asked (the count could
 /// not be read): no start point, as before. Returns whether the save's catch-up may run: not when
 /// a "from now on" could not be kept, so this save sends nothing old.
+///
+/// On a profile's own logbook a stored login is the computer's and says nothing of these contacts:
+/// every save there is answered like a first one, and without an answer it sends nothing old.
 fn start_uploads_for_login(
     state: &SharedEngine,
     leg: u8,
@@ -46507,8 +46510,9 @@ fn start_uploads_for_login(
     first: bool,
     send_old: Option<bool>,
 ) -> bool {
-    let Some(send_old) = send_old.filter(|_| first) else {
-        return true;
+    let own = log_in_use().own.is_some();
+    let Some(send_old) = send_old.filter(|_| first || own) else {
+        return !(own && engine_lock(state).login_question_applies(leg));
     };
     if !engine_lock(state).login_question_applies(leg) {
         return true;
@@ -46644,12 +46648,13 @@ async fn upload_backlog(
     .await
 }
 
-/// [`upload_backlog`] once the keychain is read: no question (`None`) when a login is `stored` or
-/// the service's upload switch is already on; an error, so no question either, when the keychain
+/// [`upload_backlog`] once the keychain is read: no question (`None`) when a login is `stored`
+/// (on a profile's own logbook that one is the computer's, and the question stands) or the
+/// service's upload switch is already on; an error, so no question either, when the keychain
 /// cannot be read (the save then goes on as before, see [`save_upload_login`]); else the `count`.
 /// A log that cannot be counted is an error too, and logged: nothing is asked, and the save then
 /// sets no start point and sends as before (review L3), never a start point the operator was not
-/// asked about.
+/// asked about. On a profile's own logbook that save sends none of them.
 fn backlog_question(
     engine: &SharedEngine,
     leg: u8,
@@ -46657,7 +46662,8 @@ fn backlog_question(
     stored: Result<bool, keyring::Error>,
     count: impl FnOnce(&tempo_app::logstore::LogRows, u8) -> Result<usize, String>,
 ) -> Result<Option<usize>, String> {
-    if stored.map_err(|e| format!("couldn't read the system keychain: {e}"))? {
+    let own = log_in_use().own.is_some();
+    if stored.map_err(|e| format!("couldn't read the system keychain: {e}"))? && !own {
         return Ok(None);
     }
     let rows = {
@@ -46670,12 +46676,17 @@ fn backlog_question(
     match count(&rows, leg) {
         Ok(n) => Ok(Some(n)),
         Err(e) => {
+            let then = if own {
+                "none of them"
+            } else {
+                "them as before"
+            };
             conn_log(
                 service,
                 "error",
                 format!(
                     "couldn't count the contacts not yet sent to {service}: {e}; nothing is \
-                     asked, and saving the login sends them as before"
+                     asked, and saving the login sends {then}"
                 ),
             );
             Err(format!("couldn't read the logbook: {e}"))
@@ -47703,7 +47714,9 @@ async fn upload_lotw_report(
     indices: Option<Vec<usize>>,
     ids: Option<Vec<String>>,
     no_call: Option<tempo_app::dto::LotwNoCallAnswer>,
+    logbook: Option<String>,
 ) -> Result<UploadReportDto, String> {
+    own_logbook::upload_by_hand(logbook.as_deref())?;
     conn_logged(
         "LoTW",
         |r| match &r.no_call {
@@ -47759,7 +47772,9 @@ async fn lotw_fix_sat_bands(
     state: State<'_, SharedEngine>,
     ids: Vec<String>,
     no_call: Option<tempo_app::dto::LotwNoCallAnswer>,
+    logbook: Option<String>,
 ) -> Result<UploadReportDto, String> {
+    own_logbook::upload_by_hand(logbook.as_deref())?;
     let ids: Vec<tempo_core::logbook::RecordId> = ids
         .iter()
         .map(|id| id.parse().map_err(|()| format!("'{id}' names no contact.")))
@@ -51218,8 +51233,10 @@ fn callbook_cache_clear(cache: State<'_, SharedCallbookCache>) -> Result<(), Str
 #[tauri::command]
 async fn qrz_push_qso(
     record: LoggedQso,
+    logbook: Option<String>,
     state: State<'_, SharedEngine>,
 ) -> Result<tempo_app::dto::QrzPushResultDto, String> {
+    own_logbook::upload_by_hand(logbook.as_deref())?;
     let who = record.call.clone();
     // The impl does blocking HTTP (20 s timeout) — keep it off the async
     // executor so a slow QRZ can't stall every other Tauri command.
@@ -53468,7 +53485,9 @@ async fn qrz_correct_apply(
     state: State<'_, SharedEngine>,
     record: LoggedQso,
     selected: usize,
+    logbook: Option<String>,
 ) -> Result<tempo_app::dto::QrzCorrectResultDto, String> {
+    own_logbook::upload_by_hand(logbook.as_deref())?;
     let engine = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         qrz_correct_apply_with(
@@ -53835,8 +53854,10 @@ fn clear_wrl_key(state: State<'_, SharedEngine>) -> Result<(), String> {
 #[tauri::command]
 async fn wrl_push_qso(
     record: LoggedQso,
+    logbook: Option<String>,
     state: State<'_, SharedEngine>,
 ) -> Result<tempo_app::dto::WrlPushResultDto, String> {
+    own_logbook::upload_by_hand(logbook.as_deref())?;
     let who = record.call.clone();
     let engine = state.inner().clone();
     let res = tauri::async_runtime::spawn_blocking(move || wrl_push_qso_impl(record, &engine))
@@ -53896,8 +53917,10 @@ fn wrl_push_qso_impl(
 #[tauri::command]
 async fn hrdlog_push_qso(
     record: LoggedQso,
+    logbook: Option<String>,
     state: State<'_, SharedEngine>,
 ) -> Result<tempo_app::dto::HrdLogPushResultDto, String> {
+    own_logbook::upload_by_hand(logbook.as_deref())?;
     let who = record.call.clone();
     // Blocking HTTP off the async executor (see qrz_push_qso).
     let engine = state.inner().clone();
@@ -53971,8 +53994,10 @@ fn hrdlog_push_qso_impl(
 #[tauri::command]
 async fn clublog_push_qso(
     record: LoggedQso,
+    logbook: Option<String>,
     state: State<'_, SharedEngine>,
 ) -> Result<tempo_app::dto::ClubLogPushResultDto, String> {
+    own_logbook::upload_by_hand(logbook.as_deref())?;
     let who = record.call.clone();
     // Blocking HTTP off the async executor (see qrz_push_qso).
     let engine = state.inner().clone();
@@ -54161,8 +54186,10 @@ fn clublog_push_qso_impl(
 #[tauri::command]
 async fn eqsl_push_qso(
     record: LoggedQso,
+    logbook: Option<String>,
     state: State<'_, SharedEngine>,
 ) -> Result<UploadReportDto, String> {
+    own_logbook::upload_by_hand(logbook.as_deref())?;
     let who = record.call.clone();
     // Blocking HTTP off the async executor (see qrz_push_qso).
     let engine = state.inner().clone();

@@ -3419,6 +3419,8 @@ export interface OwnLogbook {
   waiting: string | null
   /** The port that brings other programs' contacts to the station's logbook, if one does. */
   stationPort: number | null
+  /** That port, while this window is on its own logbook and no window takes what comes to it. */
+  unloggedPort: number | null
 }
 
 /** Why the log's copy was not made, or a folder not taken: `logcopy::Why`. */

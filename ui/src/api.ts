@@ -2835,15 +2835,17 @@ export async function resetLotwCursor(): Promise<void> {
 
 /** Sign + upload the unsent, unconfirmed QSOs to LoTW via the operator's installed TQSL.
  *  `noCall`: the operator's answer about those that record no station call (features/lotwNoCall);
- *  without one, a batch that holds any sends nothing and answers the question. */
-export async function uploadLotwReport(noCall?: LotwNoCallAnswer): Promise<UploadReport> {
-  return invoke<UploadReport>('upload_lotw_report', { indices: null, noCall })
+ *  without one, a batch that holds any sends nothing and answers the question.
+ *  `logbook`, here and on every upload below: the yes a window on its profile's own logbook asks for first, by that
+ *  logbook's name (`askUpload`, features/ownLogbook); the station refuses the upload there without it. */
+export async function uploadLotwReport(noCall?: LotwNoCallAnswer, logbook?: string): Promise<UploadReport> {
+  return invoke<UploadReport>('upload_lotw_report', { indices: null, noCall, logbook })
 }
 
 /** `uploadLotwReport` for the contacts these ids name (SPEC-2 v2 §3) — ids a view was handed with
  *  the rows, never positions. Refused if an id is not one the backend handed out. */
-export async function uploadLotwReportByIds(ids: string[], noCall?: LotwNoCallAnswer): Promise<UploadReport> {
-  return invoke<UploadReport>('upload_lotw_report', { indices: null, ids, noCall })
+export async function uploadLotwReportByIds(ids: string[], noCall?: LotwNoCallAnswer, logbook?: string): Promise<UploadReport> {
+  return invoke<UploadReport>('upload_lotw_report', { indices: null, ids, noCall, logbook })
 }
 
 /** #163: the ids of the past satellite QSOs that went to LoTW with the wrong band (the downlink's)
@@ -2854,8 +2856,8 @@ export async function lotwSatBandFixes(): Promise<string[]> {
 
 /** #163: correct those satellite QSOs (each bird's uplink filled in) and re-upload them to LoTW
  *  through TQSL — only ever on the operator's click. Answers as an ordinary LoTW upload does. */
-export async function lotwFixSatBands(ids: string[], noCall?: LotwNoCallAnswer): Promise<UploadReport> {
-  return invoke<UploadReport>('lotw_fix_sat_bands', { ids, noCall })
+export async function lotwFixSatBands(ids: string[], noCall?: LotwNoCallAnswer, logbook?: string): Promise<UploadReport> {
+  return invoke<UploadReport>('lotw_fix_sat_bands', { ids, noCall, logbook })
 }
 
 /** Ask the engine one of the UI's log questions (SPEC-2 v3 C17a): a page of the Logbook, where a
@@ -3209,8 +3211,8 @@ export async function clublogTestConnection(): Promise<string> {
 }
 
 /** Push one logged QSO to the operator's QRZ logbook. */
-export async function qrzPushQso(record: LoggedQso): Promise<QrzPushResult> {
-  return invoke<QrzPushResult>('qrz_push_qso', { record })
+export async function qrzPushQso(record: LoggedQso, logbook?: string): Promise<QrzPushResult> {
+  return invoke<QrzPushResult>('qrz_push_qso', { record, logbook })
 }
 
 /** What the operator is asked to approve before ONE contact is corrected at QRZ. The
@@ -3236,8 +3238,9 @@ export async function qrzCorrectPreview(
 export async function qrzCorrectApply(
   record: LoggedQso,
   selected: number,
+  logbook?: string,
 ): Promise<QrzCorrectResult> {
-  return invoke<QrzCorrectResult>('qrz_correct_apply', { record, selected })
+  return invoke<QrzCorrectResult>('qrz_correct_apply', { record, selected, logbook })
 }
 
 /** Delete the duplicate a missed replace created — the only delete Nexus can send to QRZ, and
@@ -3259,13 +3262,13 @@ export async function clearClublogPassword(): Promise<void> {
 }
 
 /** Push one logged QSO to ClubLog (realtime). */
-export async function clublogPushQso(record: LoggedQso): Promise<ClubLogPushResult> {
-  return invoke<ClubLogPushResult>('clublog_push_qso', { record })
+export async function clublogPushQso(record: LoggedQso, logbook?: string): Promise<ClubLogPushResult> {
+  return invoke<ClubLogPushResult>('clublog_push_qso', { record, logbook })
 }
 
 /** Upload one logged QSO to eQSL.cc (ImportADIF). */
-export async function eqslPushQso(record: LoggedQso): Promise<UploadReport> {
-  return invoke<UploadReport>('eqsl_push_qso', { record })
+export async function eqslPushQso(record: LoggedQso, logbook?: string): Promise<UploadReport> {
+  return invoke<UploadReport>('eqsl_push_qso', { record, logbook })
 }
 
 /** Store the HRDLog.net upload code in the OS keychain (write-only; empty clears). */
@@ -3285,8 +3288,8 @@ export async function clearWrlKey(): Promise<void> {
 }
 
 /** Push one logged QSO to World Radio League. */
-export async function wrlPushQso(q: LoggedQso): Promise<{ result: string; message?: string }> {
-  return invoke('wrl_push_qso', { record: q })
+export async function wrlPushQso(q: LoggedQso, logbook?: string): Promise<{ result: string; message?: string }> {
+  return invoke('wrl_push_qso', { record: q, logbook })
 }
 
 /** Remove the stored HRDLog.net upload code from the OS keychain (idempotent). */
@@ -3298,8 +3301,9 @@ export async function clearHrdlogCode(): Promise<void> {
  *  source — this never earns DXCC/WAS credit. */
 export async function hrdlogPushQso(
   record: LoggedQso,
+  logbook?: string,
 ): Promise<import('./types').HrdLogPushResult> {
-  return invoke<import('./types').HrdLogPushResult>('hrdlog_push_qso', { record })
+  return invoke<import('./types').HrdLogPushResult>('hrdlog_push_qso', { record, logbook })
 }
 
 /** Store the Cloudlog/Wavelog instance API key in the OS keychain (write-only; empty clears). */

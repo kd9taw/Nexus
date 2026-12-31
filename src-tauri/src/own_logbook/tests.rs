@@ -972,3 +972,132 @@ fn contacts_held_for_the_stations_log_never_go_into_an_own_logbook() {
     assert_eq!(logged.contains("W1AW"), !own, "{child}: {logged}");
     assert_eq!(held.exists(), own, "{child}: what waits is kept");
 }
+
+/// Whether the window of `EVENT-2026` warns, by what the settings of each window say and by who
+/// listens on the station's port now.
+#[test]
+fn it_warns_only_while_nobody_takes_what_other_programs_send_to_the_station() {
+    let root = root("unlogged");
+    let warns = || unlogged_port(&root, "EVENT-2026");
+    let says = |dir: &str, text: &str| {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("settings.json"), text).unwrap();
+    };
+    // Any window of the station holds this while it listens, its radio windows too.
+    let listens = |port: u16| {
+        let lease = root.join(format!("tempo/contact-port-{port}.lock"));
+        let file = std::fs::File::create(lease).unwrap();
+        file.try_lock().unwrap();
+        file
+    };
+    assert_eq!(warns(), Some(2239), "no window of the station is open");
+    let open = listens(2239);
+    assert_eq!(warns(), None, "one is open");
+    assert_eq!(warns(), None, "and looking took nothing from it");
+    // However it ends, the system lets go of the lock; the file stays.
+    drop(open);
+    assert_eq!(warns(), Some(2239), "it is gone");
+
+    says("tempo-EVENT-2026", r#"{"freedvLog":false}"#);
+    says("tempo", r#"{"freedvLogPort":2250}"#);
+    let elsewhere = listens(2239);
+    assert_eq!(warns(), Some(2250), "the port the station has now");
+    drop(elsewhere);
+    says("tempo", r#"{"freedvLog":false}"#);
+    assert_eq!(warns(), None, "the station takes none either");
+
+    says("tempo", "{}");
+    says("tempo-EVENT-2026", r#"{"freedvLogPort":2239}"#);
+    assert_eq!(warns(), Some(2239), "the station's port is refused here");
+    says("tempo-EVENT-2026", r#"{"freedvLogPort":2240}"#);
+    assert_eq!(warns(), None, "a port of its own");
+    says(
+        "tempo-EVENT-2026",
+        r#"{"freedvLog":false,"source":"companion","companionAddr":"127.0.0.1:2237"}"#,
+    );
+    assert_eq!(warns(), None, "it follows a program on a port of its own");
+}
+
+/// Three contacts that were sent nowhere.
+const UNSENT: &str = "<EOH>\n\
+    <CALL:5>W1OLD<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20190601<TIME_ON:6>120000<EOR>\n\
+    <CALL:5>W2OLD<BAND:3>40m<MODE:2>CW<QSO_DATE:8>20190602<TIME_ON:6>120000<EOR>\n\
+    <CALL:5>W3OLD<BAND:3>20m<MODE:3>SSB<QSO_DATE:8>20190603<TIME_ON:6>120000<EOR>\n";
+
+/// What saving a QRZ key over one already `stored` queues to send, with the operator's answer.
+fn queued_by_a_login(stored: bool, answer: Option<bool>) -> usize {
+    let mut engine = Engine::new("K2DEF", "FN31", 0);
+    engine.import_adif(UNSENT);
+    let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(engine));
+    let login = crate::UploadLogin {
+        leg: tempo_app::engine::upload_legs::QRZ,
+        service: "QRZ Logbook",
+        toggle: crate::UploadToggle::Qrz,
+        saved: "saved",
+        lead_in: "saved",
+    };
+    crate::save_upload_login(&engine, login, || Ok(stored), || Ok(()), answer).unwrap();
+    let sent = crate::engine_lock(&engine).take_pending_uploads().len();
+    sent
+}
+
+/// ⛔ An upload by hand, and a login saved by hand, in a window on its own logbook and in the same
+/// profile on the station's.
+#[test]
+fn nothing_goes_up_by_hand_from_an_own_logbook_without_the_yes_that_names_it() {
+    let test = "nothing_goes_up_by_hand_from_an_own_logbook_without_the_yes_that_names_it";
+    let Ok(child) = std::env::var(CHILD) else {
+        return in_a_window_of_its_own(test);
+    };
+    std::fs::create_dir_all(config_base().join("tempo")).unwrap();
+    let own = child == "own";
+    if own {
+        choose(&config_base(), active_profile(), None, true).unwrap();
+    }
+    assert_eq!(upload_by_hand(None).is_err(), own);
+    assert_eq!(upload_by_hand(Some("FIELD-DAY")).is_err(), own);
+    assert_eq!(upload_by_hand(Some("EVENT-2026")), Ok(()));
+
+    // The computer's login is stored already: here that says nothing of these contacts.
+    let mut engine = Engine::new("K2DEF", "FN31", 0);
+    engine.import_adif(UNSENT);
+    let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(engine));
+    let asks = crate::backlog_question(
+        &engine,
+        tempo_app::engine::upload_legs::QRZ,
+        "QRZ Logbook",
+        Ok(true),
+        tempo_app::station::backlog_count,
+    );
+    assert_eq!(asks, Ok(own.then_some(3)));
+    assert_eq!(queued_by_a_login(true, None), if own { 0 } else { 3 });
+    assert_eq!(queued_by_a_login(true, Some(true)), 3, "Send them");
+    assert_eq!(
+        queued_by_a_login(true, Some(false)),
+        if own { 0 } else { 3 }
+    );
+}
+
+/// Every command that uploads at a press asks for the yes before it does anything.
+#[test]
+fn every_upload_by_hand_asks_for_the_yes_first() {
+    let src = include_str!("../lib.rs");
+    for command in [
+        "upload_lotw_report",
+        "lotw_fix_sat_bands",
+        "qrz_push_qso",
+        "qrz_correct_apply",
+        "clublog_push_qso",
+        "eqsl_push_qso",
+        "hrdlog_push_qso",
+        "wrl_push_qso",
+    ] {
+        let from = &src[src.find(&format!("\nasync fn {command}(")).expect(command)..];
+        let body = &from[from.find("> {\n").expect("a body") + 4..];
+        let first = body.lines().next().unwrap().trim();
+        assert_eq!(
+            first, "own_logbook::upload_by_hand(logbook.as_deref())?;",
+            "`{command}`"
+        );
+    }
+}

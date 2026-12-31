@@ -3,6 +3,7 @@
 // log. Which logbook is open is decided once, as Nexus starts, so it is asked once and kept.
 import { useEffect, useState } from 'react'
 import { getOwnLogbook } from '../api'
+import { confirmDialog, type ConfirmOptions } from '../confirm'
 import { t } from '../i18n'
 import type { OwnLogbook } from '../types'
 
@@ -42,6 +43,27 @@ export function useOwnLogbook(): string | null {
     }
   }, [])
   return name
+}
+
+/** The operator's yes to an upload, as the call that sends takes it after its own arguments: nothing in a window on the
+ *  station's logbook; on a profile's own, that profile's name, without which the station refuses the upload. */
+export type UploadYes = [] | [logbook: string]
+
+/** Before an upload the operator pressed. On a profile's own logbook it asks, naming the logbook, how many contacts
+ *  and the service; anywhere else it asks nothing. `asks` is the question the button has in every window: on an own
+ *  logbook that one names the logbook, so that nobody is asked twice. null: nothing may be sent. */
+export async function askUpload(service: string, count: number, asks?: ConfirmOptions): Promise<UploadYes | null> {
+  const name = await ask()
+  if (name === null) return !asks || (await confirmDialog(asks)) ? [] : null
+  const whose = t('ownLogbook.upload.body', { service })
+  const yes = await confirmDialog({
+    confirmLabel: t('ownLogbook.upload.send'),
+    cancelLabel: t('logbook.lotw.noCall.cancel'),
+    ...asks,
+    title: t('ownLogbook.upload.title', { count, name, service }),
+    body: asks?.body ? `${asks.body} ${whose}` : whose,
+  })
+  return yes ? [name] : null
 }
 
 export const waitingWords = (own: OwnLogbook, file: string): string =>

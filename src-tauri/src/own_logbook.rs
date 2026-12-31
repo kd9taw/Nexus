@@ -31,10 +31,14 @@
 //! Remote and the shared station log serve the station's log under the station's keys: a window on
 //! its own logbook starts neither, and says so ([`shares_nothing`]).
 //!
+//! What the operator sends by hand asks first, by the logbook's name, and is refused without that
+//! yes ([`upload_by_hand`]). A login saved by hand sends nothing older without an answer either.
+//!
 //! Contacts come in only for the log they are meant for. One port has one listener, so a port on
 //! which another logbook's window takes contacts from other programs is never this window's
-//! ([`port_of_another_logbook`]), whichever starts first. A contact not logged yet is kept with its
-//! log (`crate::contacts_waiting_dir`).
+//! ([`port_of_another_logbook`]), whichever starts first. While no window of the station listens
+//! there, those contacts are logged nowhere, and this window says so ([`unlogged_port`]). A contact
+//! not logged yet is kept with its log (`crate::contacts_waiting_dir`).
 //!
 //! ## A folder that is not there
 //!
@@ -558,19 +562,26 @@ pub(crate) fn shares_nothing() -> Result<(), &'static str> {
     }
 }
 
-/// The ports on which the window in `dir` takes contacts from other programs, as its settings say.
-/// Read as they are, never through [`Settings::load`], which may write.
-fn contact_ports(dir: &Path) -> Vec<u16> {
+/// The settings of the window in `dir`, as they are: never through [`Settings::load`], which may
+/// write.
+fn said_in(dir: &Path) -> serde_json::Value {
     let text = std::fs::read(dir.join("settings.json")).unwrap_or_default();
-    let said: serde_json::Value = serde_json::from_slice(&text).unwrap_or_default();
-    let mut ports = Vec::new();
-    if said["freedvLog"].as_bool() != Some(false) {
-        let port = said["freedvLogPort"].as_u64().map(u16::try_from);
-        ports.push(match port {
-            Some(Ok(port)) => port,
-            _ => tempo_app::freedv::DEFAULT_LOG_PORT,
-        });
-    }
+    serde_json::from_slice(&text).unwrap_or_default()
+}
+
+/// The port of **Accept contacts other programs log**, while that switch is on.
+fn contact_port(said: &serde_json::Value) -> Option<u16> {
+    let port = said["freedvLogPort"].as_u64().map(u16::try_from);
+    (said["freedvLog"].as_bool() != Some(false)).then(|| match port {
+        Some(Ok(port)) => port,
+        _ => tempo_app::freedv::DEFAULT_LOG_PORT,
+    })
+}
+
+/// The ports on which the window in `dir` takes contacts from other programs, as its settings say.
+fn contact_ports(dir: &Path) -> Vec<u16> {
+    let said = said_in(dir);
+    let mut ports = Vec::from_iter(contact_port(&said));
     if said["source"] == "companion" {
         let at = said["companionAddr"].as_str().unwrap_or("127.0.0.1:2237");
         ports.extend(port_in(at));
@@ -619,6 +630,32 @@ pub(crate) fn may_follow(settings: &Settings) -> Result<(), String> {
     }
 }
 
+/// An upload pressed by hand. On a profile's own logbook it goes only on the operator's yes to a
+/// question that named that logbook (`features/ownLogbook.ts`), which `yes` brings back, so that a
+/// button that forgot to ask sends nothing. `Ok` in every other window.
+pub(crate) fn upload_by_hand(yes: Option<&str>) -> Result<(), String> {
+    match crate::log_in_use().own {
+        Some(own) if yes != Some(own.as_str()) => Err(format!(
+            "Nothing was uploaded: this window works on the logbook of {own}, and the question \
+             about sending from it was not answered"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The port of the station's logbook whose contacts nobody takes now, for the warning in `profile`'s
+/// window on its own logbook: no Nexus window listens there, and this one takes none on a port of its
+/// own. `None`: nothing to warn of.
+fn unlogged_port(root: &Path, profile: &str) -> Option<u16> {
+    let main = root.join(profile_dir_name(None));
+    let port = contact_port(&said_in(&main))?;
+    let takes_its_own = contact_ports(&root.join(profile_dir_name(Some(profile))))
+        .into_iter()
+        .any(|own| !taken_for_another(root, profile, own));
+    let nobody = !takes_its_own && !tempo_app::freedv::port_held_by_a_window(&main, port);
+    nobody.then_some(port)
+}
+
 /// The choice as Settings shows it, in a window whose profile has it.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -636,6 +673,8 @@ pub(crate) struct OwnLogbook {
     waiting: Option<String>,
     /// The port that brings contacts from other programs to the station's logbook, if one does.
     station_port: Option<u16>,
+    /// That port, while its contacts are logged nowhere ([`unlogged_port`]).
+    unlogged_port: Option<u16>,
 }
 
 /// The choice, for Settings, the top bar and the Logbook. `null` in the main window and the radio
@@ -659,6 +698,7 @@ pub(crate) fn get_own_logbook() -> Result<Option<OwnLogbook>, String> {
         station_port: contact_ports(&root.join(profile_dir_name(None)))
             .first()
             .copied(),
+        unlogged_port: open.then(|| unlogged_port(&root, profile)).flatten(),
     }))
 }
 

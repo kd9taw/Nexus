@@ -35237,6 +35237,14 @@ tr.sel .aprs-sym {
   color: inherit;
   cursor: pointer;
 }
+/* Contacts from other programs are logged nowhere now (OwnLogbookWarning.tsx): the same strip, one sentence. */
+.own-log-warning {
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+  background: var(--bg-elev);
+  border-bottom: 2px solid var(--state-warn);
+  font-size: var(--fs-body);
+}
 /* The banner of a computer driving another station (client mode): an in-flow strip at the top of
    `.app`, its own height taken from the shell below, so it covers nothing — no cockpit control,
    Stop included, is ever under it. Amber while the link is not live, control is elsewhere, or the

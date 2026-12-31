@@ -2838,9 +2838,12 @@ brings that window forward.
 **Contacts from WSJT-X and other programs.** The port they come to (2239, **Accept contacts other
 programs log**) belongs to the station's logbook. A window on its own logbook never takes it,
 whichever window you started first, so while no window of the station is open, those contacts are
-not logged in Nexus. To log a program's contacts in the profile's logbook, turn the switch on in
-that window with another port, and set the same port in the program. Following another program's
-decodes works by the same rule.
+not logged in Nexus. The window then says so in a strip across the top, on every screen, until a
+window of the station is open or this window has a port of its own. The strip is there whether or
+not a program is sending, and the sending program is not told: these programs send a contact
+without waiting for an answer, so it can look logged there. To log a program's contacts in the
+profile's logbook, turn the switch on in that window with another port, and set the same port in
+the program. Following another program's decodes works by the same rule.
 
 ⚠️ **Automatic uploads and sending start switched off after a change.** Your logins (QRZ,
 LoTW, Club Log, eQSL and the rest) are the computer's, so a contact made for the event would
@@ -2849,8 +2852,14 @@ Nexus switches off its automatic uploads and downloads, its sending to other pro
 N3FJP, DXKeeper, WSJT-X UDP and the others) and its sharing with the Open Spotting Network. In
 **Services**, turn on the ones that belong to this logbook, after checking the login each one
 uses. An address you had typed for N3FJP, N1MM, DXKeeper, a TCP logger or a club log host is
-cleared too, and has to be typed again. The buttons you press yourself, such as **Upload to
-LoTW**, still work, with the computer's logins. ⚠️ **Sync QRZ** adds every contact in the QRZ
+cleared too, and has to be typed again.
+
+The upload buttons you press yourself still work, with the computer's logins, and each one asks
+first: the question names the logbook, how many contacts would go and the service, and nothing is
+sent unless you answer **Upload**. That holds for **Upload to LoTW** and the satellite band
+correction, for the uploads and the QRZ correction of a single contact in the Logbook, and for the
+buttons in Awards. Saving a login for QRZ Logbook, Club Log or eQSL here asks the same before it
+sends contacts you already have. A window on the station's logbook does not ask. ⚠️ **Sync QRZ** adds every contact in the QRZ
 logbook that its key opens. With the station's key those are the station's contacts, so leave that
 button alone unless the key is for the event's own QRZ logbook.
 

@@ -502,7 +502,7 @@ pub(crate) fn take_port_lease(dir: &std::path::Path, port: u16) -> Option<std::f
 /// Is contact port `port` held by another Nexus window of this install, by its lease? Only a
 /// lock that is really held says so; a missing or free lease file, or a folder that cannot be
 /// read, is "no" (the refusal stays the error it was).
-pub(crate) fn port_held_by_a_window(dir: &std::path::Path, port: u16) -> bool {
+pub fn port_held_by_a_window(dir: &std::path::Path, port: u16) -> bool {
     let Ok(file) = std::fs::File::open(port_lease_path(dir, port)) else {
         return false;
     };

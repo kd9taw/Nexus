@@ -318,6 +318,7 @@ import { PounceBanner } from './components/PounceBanner'
 import { UpdateBanner } from './components/UpdateBanner'
 import { ClientBanner } from './components/ClientBanner'
 import { KeyConfirmBanner } from './components/KeyConfirmBanner'
+import { OwnLogbookWarning } from './components/OwnLogbookWarning'
 import { useSelfUpdate } from './useSelfUpdate'
 import { usePounce, type PounceAlert } from './usePounce'
 import { useStationAlerts } from './useStationAlerts'
@@ -4949,6 +4950,8 @@ function App() {
         <>
           <ClientBanner />
           <KeyConfirmBanner />
+          {/* A window on its profile's own logbook: contacts from other programs are logged nowhere now. */}
+          <OwnLogbookWarning />
           {/* The window's one station card: a call clicked anywhere on screen opens it (CallCard.tsx). */}
           <CallCardHost snap={snap} spots={allSpots} needAlertsByCall={needAlertsByCall} />
           {/* And its Best times card, from a call menu's Best times item (BestTimesCard.tsx). */}
