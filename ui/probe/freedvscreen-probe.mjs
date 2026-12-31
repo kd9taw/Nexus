@@ -24,9 +24,14 @@
 //   (h) A PRESS ON PTT THAT THE STATION REFUSES IN RADEV2 (no call set, the longest reason), in every language: no ON AIR while
 //       it is held, no key sent, the reason whole on screen and over none of PTT, Tune and Stop TX; the release goes out. With
 //       nothing against it the same press keys, in RADEV2 and in SSB.
+//   (i) THE QUESTION ABOUT FREEDV STATIONS (src/useFreedvListAsk.ts), which follows a real click on RADEV2: whole on screen,
+//       both buttons on top of whatever is under them, and over none of PTT, Lock, Stop TX and Tune, in every language and
+//       text size; nothing moves as it comes. With it up a real click on Stop TX and on Tune, a held PTT and a held Space
+//       reach the station, and Esc stops (and closes it, as Not now does). A click on Not now closes it and saves nothing; one on Show saves the setting.
+//       Below the floor it may scroll, and only the transmit controls are checked. PROBE_SET=ask runs this part alone.
 // THE CONTROLS, run every time: a dock made one line taller in FreeDV must be caught by (a), the mode group made to
 // hold its six in one line by (c), a label held to 3em by (d), a title that cannot drop its rest by (d), and a line too
-// long for the row by (f), and a Stop TX that is covered or dead by (g).
+// long for the row by (f), a Stop TX that is covered or dead by (g), and a message laid over PTT by (i).
 //
 // FREEDV_SHOTS=<dir> also writes the pictures a reader looks at (and FREEDV_SHOTS_ONLY=1 writes only those).
 //
@@ -50,6 +55,11 @@ const asked: string[] = []
 export async function haltTx(): Promise<any> { asked.push('stop'); return snapshot }
 export async function setTune(on: boolean): Promise<any> { asked.push('tune ' + on); return snapshot }
 export async function setPtt(on: boolean): Promise<any> { asked.push('ptt ' + on); return snapshot }
+// The desktop app's own window, for (i) alone: only there is the question about FreeDV stations asked.
+export function isTauri(): boolean { return localStorage.getItem('probe.tauri') === '1' }
+let settingsNow: any = settingsFixture
+export async function getSettings(): Promise<any> { return settingsNow }
+export async function setSettings(s: any): Promise<any> { settingsNow = s; asked.push('freedvList ' + s.freedvList); return snapshot }
 export function subscribeSnapshot(fn: any): () => void {
   let last = ''
   const t = setInterval(() => { const now = localStorage.getItem('probe.freedv') ?? ''; if (now !== last) { last = now; fn({ ...snapshot }) } }, 200)
@@ -171,6 +181,27 @@ const HELD = `(() => {
   return out
 })()`
 
+/** The question about FreeDV stations: its words, where its buttons are, and what is wrong with where it stands. */
+const ASK = `(() => {
+  const t = [...document.querySelectorAll('.ui-toast')].find((x) => x.querySelector('.ui-toast-msg').textContent.includes('qso.freedv.org'))
+  if (!t) return { up: false }
+  const q = t.getBoundingClientRect(), v = t.closest('.ui-toast-viewport').getBoundingClientRect(), m = t.querySelector('.ui-toast-msg')
+  const mid = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }
+  const [show, not] = t.querySelectorAll('.ui-toast-action')
+  const seen = { left: Math.max(q.left, v.left), top: Math.max(q.top, v.top), right: Math.min(q.right, v.right), bottom: Math.min(q.bottom, v.bottom) }
+  return {
+    up: true, words: m.textContent.slice(0, 60) + '… [' + show.textContent + '] [' + not.textContent + ']', box: [q.left, q.top, q.width, q.height].map(Math.round),
+    whole: q.left >= 0 && q.top >= v.top - 0.5 && q.right <= innerWidth + 0.5 && q.bottom <= Math.min(v.bottom, innerHeight) + 0.5 && m.scrollWidth <= m.clientWidth + 1 && [show, not].every((b) => b.scrollWidth <= b.clientWidth + 1),
+    top: [show, not].every((b) => document.elementFromPoint(...mid(b)) === b), focus: t.contains(document.activeElement),
+    over: ['.ph-ptt', '.ph-lock', '.op-btn.stop', '.op-btn.tune'].filter((s) => { const p = document.querySelector('main.board-frame ' + s).getBoundingClientRect(); return Math.min(p.right, seen.right) > Math.max(p.left, seen.left) && Math.min(p.bottom, seen.bottom) > Math.max(p.top, seen.top) }),
+    show: mid(show), not: mid(not),
+  }
+})()`
+/** The desktop's window with every launch dialog answered. */
+const DESKTOP = { 'probe.tauri': '1', ...Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen',
+  'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen', 'nexus.shell.osnHeardSeen'].map((k) => [k, '1'])) }
+const asksNow = async (p) => { for (let i = 0; i < 40; i++) { if ((await p.evaluate(ASK)).up) break; await sleep(150) } await sleep(400); return app.settle(p, ASK) }
+
 /** Storage that puts a board without the pane on the Phone screen. The own board is made below, as an operator makes one. */
 const WITHOUT = { 'Simple board': { 'nexus-layout': 'simple' } }
 
@@ -191,8 +222,69 @@ async function press(p, name) {
 }
 const moved = (a, b) => Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => `${k} ${JSON.stringify(a[k])} -> ${JSON.stringify(b[k])}`)
 
+async function question() {
+  console.log('(i) the question about FreeDV stations')
+  const key = (p, type, k, code, vk) => p.call('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk })
+  const runs = [...LOCALES.flatMap((l) => ['normal', 'larger'].map((t) => [FLOOR, t, l])), ...[MID, FHD, QHD, BELOW_FLOOR].map((s) => [s, 'normal', 'de'])]
+  await pool(runs.map(([size, text, locale]) => async () => {
+    const tag = `${css(size)} text ${text} ${locale}`
+    const p = await open(size, { freedv: native('listening', { selected: false }), text, locale, extra: DESKTOP })
+    const was = await app.settle(p, READ)
+    check(!(await p.evaluate(ASK)).up && !(await p.evaluate(`!!document.querySelector('.ui-dialog')`)), `${tag}: nothing is asked in SSB, and no dialog is up`)
+    check(await press(p, 'RADEV2'), `${tag}: the RADEV2 button takes the press`)
+    const q = await asksNow(p), now = await app.settle(p, READ), k = await p.evaluate(KEYS)
+    const best = size === BELOW_FLOOR
+    check(q.up && q.over.length === 0 && !q.focus && (best || (q.whole && q.top)) && !k.stop.bad && !k.tune.bad && moved(was, now).length === 0, `${tag}: ${q.words} at ${q.box}`, JSON.stringify([q, k, moved(was, now)]))
+    if (text === 'normal' && (locale === 'en' || size !== FLOOR)) {
+      await take(p)
+      await click(p, k.stop.at); await click(p, k.tune.at); await sleep(150)
+      check((await take(p)) === 'stop, tune true', `${tag}: with it up a click on Stop TX and on Tune reaches the station`)
+      const { at } = await p.evaluate(HELD)
+      await click(p, at, ['mouseMoved', 'mousePressed']); await sleep(300)
+      const held = await take(p)
+      await click(p, at, ['mouseReleased']); await sleep(200)
+      check(held === 'ptt true' && /^ptt false/.test(await take(p)), `${tag}: …and PTT keys and lets go`, held)
+      await key(p, 'keyDown', ' ', 'Space', 32); await sleep(200)
+      const talk = await take(p)
+      await key(p, 'keyUp', ' ', 'Space', 32); await sleep(200)
+      check(talk === 'ptt true' && /^ptt false/.test(await take(p)), `${tag}: …and Space`, talk)
+      const not = size === FHD, b = await p.evaluate(ASK)
+      if (size === FLOOR || best) {
+        await key(p, 'keyDown', 'Escape', 'Escape', 27); await key(p, 'keyUp', 'Escape', 'Escape', 27); await sleep(200)
+        check((await take(p)) === 'stop' && !(await p.evaluate(ASK)).up, `${tag}: …and Esc stops, closes it as Not now does, and saves nothing`)
+        await p.close()
+        return
+      }
+      // The pointer leaving PTT is a release too: off it first, so that what is counted is what the click sends.
+      await click(p, [2, 2], ['mouseMoved']); await sleep(200); await take(p)
+      await click(p, not ? b.not : b.show); await sleep(500)
+      const saved = await take(p), gone = !(await p.evaluate(ASK)).up
+      check(gone && saved === (not ? '' : 'freedvList true'), `${tag}: a click on ${not ? 'Not now closes it and saves nothing' : 'Show turns the list on'}`, JSON.stringify([gone, saved]))
+    }
+    await p.close()
+  }), 3)
+  const c = await open(FLOOR, { freedv: native('listening', { selected: false }), extra: DESKTOP })
+  await press(c, 'RADEV2'); await asksNow(c)
+  await c.evaluate(`(() => { const r = document.querySelector('.ph-ptt').getBoundingClientRect(), s = document.createElement('style'); s.textContent = '.ui-toast-viewport { inset: auto auto auto ' + r.left + 'px !important; top: ' + (r.top - 20) + 'px !important; max-height: none !important }'; document.head.appendChild(s); return 1 })()`)
+  await sleep(300)
+  check((await c.evaluate(ASK)).over.includes('.ph-ptt'), 'control: a message laid over PTT is caught by (i)')
+  if (SHOTS) for (const [f, size, locale, theme] of [['dark', FLOOR, 'en', 'dark'], ['light', FLOOR, 'en', 'light'], ['german-larger-text', FLOOR, 'de', 'dark'], ['full-hd', FHD, 'en', 'dark']]) {
+    await mkdir(SHOTS, { recursive: true })
+    const p = await open(size, { freedv: native('listening', { selected: false }), locale, theme, text: f.includes('larger') ? 'larger' : 'normal', extra: DESKTOP })
+    await press(p, 'RADEV2'); await asksNow(p)
+    const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
+    await writeFile(join(SHOTS, `question-${f}-${size.w}x${size.h}.png`), Buffer.from(data, 'base64'))
+    await p.close()
+  }
+  await c.close()
+}
+
 let code = 0
 try {
+  if (process.env.PROBE_SET === 'ask') {
+    await question()
+    throw null
+  }
   // One tick in ⊞ Panels in SSB makes a board of the operator's own from the factory board, without the FreeDV pane.
   const o = await open(FHD, { freedv: native('listening', { selected: false }) })
   await o.evaluate(`document.querySelector('.shell-row .panels-menu-btn')?.click(), 1`)
@@ -345,6 +437,8 @@ try {
       await p.close()
     }), 3)
 
+    await question()
+
     console.log('the controls')
     const h = await open(FLOOR, { freedv: native('call heard'), extra: WITHOUT['Simple board'] })
     const before = await app.settle(h, LINE)
@@ -400,8 +494,10 @@ try {
     console.log(`${shots.length} pictures in ${SHOTS}`)
   }
 } catch (e) {
-  console.log(String(e?.stack ?? e))
-  code = 2
+  if (e !== null) {
+    console.log(String(e?.stack ?? e))
+    code = 2
+  }
 } finally {
   await app.stop()
 }

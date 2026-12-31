@@ -15648,6 +15648,10 @@ export const EN = {
   'phone.freedvNative.absent.more': "This computer's version of Nexus was built without it. SSB, FM and AM work as always.",
   'phone.freedvNative.hidden': "RADEV2 panel is hidden",
   'phone.freedvNative.hidden.show': "Show",
+  // Asked once, when RADEV2 is picked; the switch's own sentence follows (useFreedvListAsk).
+  'phone.freedvList.ask': 'Show FreeDV stations in Spots?',
+  'phone.freedvList.ask.show': 'Show',
+  'phone.freedvList.ask.notNow': 'Not now',
   'phone.freedvNative.starting': "Starting RADEV2…",
   'phone.freedvNative.listening': "Listening. No RADEV2 signal.",
   'phone.freedvNative.receiving': "Receiving",

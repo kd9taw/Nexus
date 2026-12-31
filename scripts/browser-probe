@@ -700,8 +700,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop freedvscreen RADEV2 as a mode of the Phone screen, on a made-up answer of the station's: a press
                         on its mode button and PTT, Stop TX, Tune, the transmit strip, the dock and the scope keep
                         their boxes at five windows and every text size; six mode buttons inside their group; no
-                        label of the pane cut in nine languages and every state; Stop TX topmost. A taller dock, six
-                        buttons in one line and a cut label must be caught (controls)
+                        label of the pane cut in nine languages and every state; Stop TX topmost; the question
+                        about FreeDV stations that follows the press over no transmit control (PROBE_SET=ask runs that
+                        part alone). A taller dock, six buttons in one line and a cut label must be caught (controls)
                         (ui/probe/freedvscreen-probe.mjs; it builds nothing)
   --desktop started     a contact started and not logged, on Phone and CW in the real app at 1366×768 and 1920×1080,
                         in English, German and Russian at every text size and in every theme: Start, the folded Form

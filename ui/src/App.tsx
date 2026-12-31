@@ -70,6 +70,7 @@ import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { useCrashReportNotice } from './useCrashReportNotice'
 import { usePlugInMessage } from './usePlugInMessage'
+import { useFreedvListAsk } from './useFreedvListAsk'
 import { isSetUp } from './features/usbDevices'
 import { ReportProblemDialog } from './components/ReportProblemDialog'
 import type { ReportSectionId } from './api'
@@ -3424,6 +3425,12 @@ function App() {
     if (saved) setSettings(await getSettings())
   }, [])
 
+  // Show, on the question about FreeDV stations (useFreedvListAsk). A failed save rejects, which keeps the question.
+  const showFreedvStations = useCallback(async () => {
+    await patchSettings(() => ({ freedvList: true }))
+    setSettings(await getSettings())
+  }, [])
+
   // The Open Spotting Network step's yes (shell/osnRule.ts): the ticked boxes' settings on, saved over the
   // settings as the backend holds them (the patch seam), then read back. Only its Continue with a box
   // ticked calls this; a failed save says so, and they stay off. Answers whether it was saved.
@@ -3820,8 +3827,9 @@ function App() {
     snap?.qso?.cqRunning === true ||
     contactOnAir(snap && { ...snap, qso: null, fieldDay: null }, entryCalls, lastModeScreenRef.current) != null
   const radioSetUp = settings != null && [settings, ...(settings.radios ?? [])].some(isSetUp)
+  const atStation = stationAnswered && launchQuiet && isTauri() && surfaceId() === 'main' && !drivesAnotherStation()
   const pluggedIn = usePlugInMessage({
-    ready: stationAnswered && launchQuiet && isTauri() && surfaceId() === 'main' && !drivesAnotherStation(),
+    ready: atStation,
     busy: txNow || contactNow,
     inSettings: showWizard || wizardSaving || effectiveView === 'settings',
     contest: fdActive || snap?.mode === 'fieldDay',
@@ -3832,6 +3840,15 @@ function App() {
       setWizardAsks(false)
       setShowWizard(true)
     },
+  })
+  // RADEV2 PICKED FOR THE FIRST TIME (useFreedvListAsk): one question, whether Spots shows the FreeDV list's stations.
+  // An unassisted entry takes no such spots, so it is not asked either.
+  useFreedvListAsk({
+    ready: atStation && effectiveView === 'phone',
+    picked: snap?.freedvNative?.selected === true,
+    on: settings?.freedvList === true,
+    busy: txNow || fdActive || snap?.mode === 'fieldDay' || settings?.unassistedMode === true,
+    onShow: showFreedvStations,
   })
   if (!snap) {
     return (

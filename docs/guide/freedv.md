@@ -28,6 +28,15 @@ wait for it again, or listen for it by voice. A click on a call puts it in the l
 logged as **FreeDV** while RADEV2 is on: that is this mode's name in ADIF, the format logs are kept
 in. Nexus logs nothing by itself.
 
+The first time you pick RADEV2, a message in the corner asks **Show FreeDV stations in Spots?**
+**Show** turns on **Show stations from the FreeDV list**, and the stations that send FreeDV now stand
+[among your spots](spots.md#freedv-stations). **Not now**, **✕** or **Esc** leaves it off, and Nexus
+connects to nothing for it. Either way it does not ask again; the switch stays in
+[Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you). The
+message goes away while you transmit and comes back the next time you pick RADEV2, until you answer
+it. It does not appear in a contest, in an unassisted entry or while somebody watches the screen over
+Nexus Remote.
+
 **To talk,** you need a microphone at the station's computer and a radio that takes its transmit audio
 from the computer, as it does for FT8:
 

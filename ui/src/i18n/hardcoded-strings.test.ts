@@ -232,6 +232,7 @@ const MIGRATED = [
   // The FreeDV list's switch and its spots' words, born migrated.
   'components/SettingsFreedvList.tsx',
   'features/freedvList.ts',
+  'useFreedvListAsk.ts',
   'components/SettingsSearch.tsx',
   // The help behind the "?", the services' lines and the search in the help: born catalogued.
   'components/SettingsHelp.tsx',
