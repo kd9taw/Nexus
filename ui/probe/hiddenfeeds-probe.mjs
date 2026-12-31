@@ -8,7 +8,7 @@
 //   2. RTTY shown: its Needed board is full. Sorted by call, scrolled deep, left through a refresh and shown again:
 //      in the first frame it has the same scroll, the same row at the top and the same sort;
 //   3. RTTY left every other way, its Spots and Needed lists both scrolled: by working a Needed row with the mouse and
-//      with Enter, by working a spot, by the menu with the keyboard on a row, with a refresh away, and by switches as
+//      with Enter, by working an FT8 spot, by the menu with the keyboard on a row, with a refresh away, and by switches as
 //      fast as the page takes them. Both lists are where they were in the first frame back, the tab stop on its row.
 //      With new stations above them come while away, the scroll is still the one left and the tab stop on its station.
 //      So is a POTA/SOTA box on an RTTY board of the operator's own, left by its HUNT button; and, scrolled away from
@@ -60,6 +60,9 @@ const SPOTS = `document.querySelector('.rtty-host .board-widget[data-widget="spo
 const PLACE = `({ needed: ${GRID}.scrollTop, spots: ${SPOTS}.scrollTop, first: ${LIST}.first, stop: ${GRID}.querySelector('.np-row[tabindex="0"]')?.getAttribute('aria-label') ?? null })`
 /** The Needed row in the middle of what is on screen. */
 const ROW = `(() => { const b = ${GRID}.getBoundingClientRect(); return [...${GRID}.querySelectorAll('.np-row:not(.np-header)')].find((r) => r.getBoundingClientRect().top > b.top + 120) })()`
+/** The first Spots row in view of that mode. A click opens the mode the row names (#823), so on RTTY an RTTY spot
+ *  stays and an FT8 spot leaves. */
+const SPOT = (mode) => `[...${SPOTS}.querySelectorAll('.sp-row')].find((r) => r.getBoundingClientRect().top > ${SPOTS}.getBoundingClientRect().top + 60 && r.querySelector('.np-mode-col').textContent.trim() === '${mode}')`
 const same = (a, b) => a.scroll === b.scroll && a.first === b.first && a.sort === b.sort
 
 const reds = []
@@ -132,7 +135,7 @@ try {
   const WAYS = [
     ['a Needed row worked with the mouse', async () => press(ROW), true],
     ['a Needed row worked with Enter, a refresh away', async () => (await p.evaluate(focusRow), await enter()), true, refreshed],
-    ['a spot worked with the mouse', async () => press(`[...${SPOTS}.querySelectorAll('.sp-row')].find((r) => r.getBoundingClientRect().top > ${SPOTS}.getBoundingClientRect().top + 60)`), false],
+    ['a spot worked with the mouse', async () => press(SPOT('FT8')), false],
     ['the menu, the keyboard on a Needed row', async () => (await p.evaluate(focusRow), await go('operate')), true],
     ["the menu, the keyboard on a spot's button", async () => (await p.evaluate(`([...${SPOTS}.querySelectorAll('.sp-row button')].find((b) => b.getBoundingClientRect().top > ${SPOTS}.getBoundingClientRect().top + 60).focus({ preventScroll: true }), 1)`), await go('operate')), false],
     ['four quick switches, the keyboard on a Needed row', async () => {
@@ -140,6 +143,14 @@ try {
       for (const v of ['operate', 'rtty', 'psk', 'rtty', 'js8', 'rtty', 'operate']) await go(v)
     }, true],
   ]
+  // AN RTTY SPOT, worked on RTTY, stays there.
+  await p.evaluate(`(${SPOTS}.scrollTop = 3000, 1)`)
+  await sleep(800)
+  await press(SPOT('RTTY'))
+  await sleep(2000)
+  const stayed = await p.evaluate(up)
+  console.log(`hiddenfeeds: an RTTY spot worked on RTTY: on screen ${stayed}`)
+  if (stayed !== 'rtty') red(`an RTTY spot worked on RTTY went to ${stayed}`)
   for (const [way, leave, onRow, meanwhile] of WAYS) {
     await p.evaluate(`(${GRID}.scrollTop = 20000, ${SPOTS}.scrollTop = 3000, 1)`)
     await sleep(800)
