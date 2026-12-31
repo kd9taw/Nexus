@@ -148,6 +148,33 @@ describe('the main window’s Log QSO form', () => {
     },
   )
 
+  // The mark, as the RTTY screen's log line logs it; the status gives its distance from the dial only on RTTY.
+  it('on RTTY: logged on the mark, and on the dial again when a repeater holds the radio or RTTY is left', async () => {
+    localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { operate: true, phone: true, cw: true, rtty: true, logbook: true } }))
+    localStorage.setItem('nexus.workspace', 'dx')
+    window.location.hash = '#operate'
+    render(<App />)
+    await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull(), { timeout: 20_000 })
+    await settle()
+    pressNav('RTTY')
+    await waitFor(() => expect(document.title, 'control: RTTY is on show').toContain('RTTY'), { timeout: 10_000 })
+    await settle()
+    const rtty = { operatingMode: 'rtty', band: '20m', dialMhz: 14.085125, rttyMarkOffsetHz: -2125, heldLogMode: '' }
+    await radio(rtty)
+    pressNav('Logbook')
+    await settle()
+    openForm()
+    const shown = () => [field(t('logbook.field.freq.label')).value, field(MODE).value]
+    expect(shown()).toEqual(['14.0830', 'RTTY'])
+    await radio({ ...rtty, band: '2m', dialMhz: 146.94, heldLogMode: 'fm' })
+    expect(shown()).toEqual(['146.9400', 'FM'])
+    await radio({ operatingMode: 'phone', band: '20m', dialMhz: 14.25, phoneMode: 'ssb', heldLogMode: '' })
+    expect(shown()).toEqual(['14.2500', 'SSB'])
+    await radio(rtty)
+    fireEvent.change(field(CALL), { target: { value: 'K1ABC' } })
+    expect(await logged()).toEqual(['20m', 14.083, 'RTTY'])
+  })
+
   it.each([['fm', 'FM'], ['ssb', 'SSB'], ['cw', 'CW']])('a call typed with the radio held in %s, then the hold ends: %s', async (held, want) => {
     await onTheLogbook('ssb')
     openForm()

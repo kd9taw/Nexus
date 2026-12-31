@@ -448,7 +448,7 @@ function drawPath(
   const h = 17 * s
   const mid = legs.length ? [(legs[0][0][0] + legs[0][1][0]) / 2, (legs[0][0][1] + legs[0][1][1]) / 2] : [p[0], p[1] - 18 * s]
   // Beside the line, on the map, and off the picked station and the operator's own mark: off every other mark and
-  // panel too, where there is such a place.
+  // panel too, where there is such a place; else off the panels, which hide them.
   const off = (marks: readonly Mark[]) => ([x, y]: Pt) =>
     marks.every((m) => Math.hypot(Math.max(x - w / 2 - m.x, 0, m.x - x - w / 2), Math.max(y - h / 2 - m.y, 0, m.y - y - h / 2)) >= m.r)
   const two = off([{ x: p[0], y: p[1], r: 21 * s }, { x: o.mePx[0], y: o.mePx[1], r: 12 * s }])
@@ -459,7 +459,7 @@ function drawPath(
     Math.max(h / 2 + 4, Math.min(map.h - h / 2 - 4, y)),
   ]
   const spots = [-14, 14, -34, 34, -54, 54, -80, 80].flatMap((dy) => [0, w / 2 + 14 * s, -w / 2 - 14 * s].map((dx) => hold(mid[0] + dx, mid[1] + dy * s)))
-  const [x, y] = spots.find((q) => two(q) && rest(q) && free(q)) ?? spots.find(two) ?? spots[0]
+  const [x, y] = spots.find((q) => two(q) && rest(q) && free(q)) ?? spots.find((q) => two(q) && free(q)) ?? spots.find(two) ?? spots[0]
   return {
     box: { x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2 },
     draw: () => {
