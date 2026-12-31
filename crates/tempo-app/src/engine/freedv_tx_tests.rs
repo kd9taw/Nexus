@@ -156,7 +156,7 @@ fn cause(e: &Engine) -> Option<PcMicCause> {
     e.snapshot().radio.pc_mic_ended.map(|x| x.cause)
 }
 
-/// ⛔ Every build anyone has: receive only. No press arms, the microphone stays shut, the screen says
+/// ⛔ A build without the feature is receive only: no press arms, the microphone stays shut, the screen says
 /// why, and the radio is told nothing new. No settings file changes that: the whole of a saved file
 /// with every `freedv` word a hand could add gives the same.
 #[test]
@@ -370,6 +370,43 @@ fn every_lock_stands_in_front_of_freedv_as_of_the_microphone() {
     }
     assert!(shut >= 9, "the locks lock: {shut}");
     assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// ⛔ A weather satellite picked locks FreeDV as it does the microphone, on a dial where the over is
+/// allowed, whichever of the two is picked first, and under an over. Let go, the press arms again.
+#[test]
+fn a_receive_only_satellite_picked_locks_freedv_too() {
+    let hold = |e: &mut Engine| {
+        let weather = tempo_core::doppler::Transponder::channel(0, 137_900_000);
+        e.set_sat_transponder(Some(("METEOR M2-4|LRPT".into(), 0, weather)));
+        e.set_sat_receive_only(true);
+    };
+    let the_satellite_first = || {
+        let mut e = ready();
+        e.select_freedv(false);
+        hold(&mut e);
+        e.select_freedv(true);
+        helper(&e, FreedvHelper::Ready);
+        e
+    };
+    let the_satellite_last = || {
+        let mut e = ready();
+        hold(&mut e);
+        e
+    };
+    for (first, mut e) in [(true, the_satellite_first()), (false, the_satellite_last())] {
+        assert!(e.freedv_transmits(), "premise: FreeDV stands, {first}");
+        e.set_ptt(true);
+        assert!(!e.pc_mic_armed() && !e.manual_ptt(), "{first}: armed");
+        assert!(e.snapshot().radio.tx_sat_receive_only, "{first}: said");
+        e.set_ptt(false);
+        e.set_sat_transponder(None);
+        e.set_ptt(true);
+        assert!(e.freedv_over().is_some(), "{first}: control, let go");
+    }
+    let mut s = Over::keyed(ready());
+    hold(&mut s.e);
+    s.off_at_once("a satellite that only sends");
 }
 
 /// ⛔ The ten minutes of one over and the transmit watchdog, which turns TX off too. The modem goes on
