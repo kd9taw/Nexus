@@ -617,14 +617,23 @@ mod tests {
         d.deliver_held(now, 960);
         d.deliver_held(now, 1_100);
         assert_eq!(all(&reader, now).len(), 960, "what was there before");
-        // Another radio's sound card, on its own thread, meets the same moment: never mixed in.
+        // Another radio's sound card, on its own thread, meets the same moment: never mixed in, nor
+        // does it push out what is kept. Neither does one that began while its source was the right one.
         let other = ReceiveSource {
             epoch: 9,
             ..d.source
         };
         let held = d.feed.state.lock().unwrap();
-        d.feed.publish(other, now, &[-1.0; 960]);
+        for _ in 0..12 {
+            d.feed.publish(other, now, &[-1.0; 960]);
+        }
         drop(held);
+        d.feed.late.lock().unwrap().push(ReceiveBlock {
+            source: other,
+            published_at: now,
+            missing: 0,
+            samples: vec![-1.0; 960],
+        });
         d.deliver(now, 960);
         let heard = all(&reader, now);
         assert!(heard == (1_920..4_940).map(|i| i as f32).collect::<Vec<_>>());
@@ -667,9 +676,11 @@ mod tests {
         for turn in 0..20_000 {
             now += Duration::from_millis(u64::from(random(30)));
             let samples = 1 + random(2_000) as usize;
-            let held = turn < 19_999 && random(4) == 0;
+            // Now and then for longer than anything is kept.
+            let held = turn < 19_999 && (random(4) == 0 || turn % 1_000 > 960);
+            let feed = d.feed.clone();
+            let lock = held.then(|| feed.state.lock().unwrap());
             match random(50) {
-                _ if held => d.deliver_held(now, samples),
                 // Longer than all that is kept.
                 0 => d.deliver(now, 12_000 + samples),
                 1 => {
@@ -679,7 +690,10 @@ mod tests {
                 }
                 _ => d.deliver(now, samples),
             }
-            assert!(d.feed.late.lock().unwrap().samples <= 9_600);
+            drop(lock);
+            let late = d.feed.late.lock().unwrap();
+            assert!(late.samples <= 9_600 && late.blocks.len() <= MAX_BLOCKS);
+            drop(late);
             // Mostly in time, and now and then not for a while.
             if turn % 1_000 < 900 || turn > 19_900 {
                 while let Some(block) = reader.read(now).unwrap() {
