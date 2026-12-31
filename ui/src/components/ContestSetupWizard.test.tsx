@@ -947,6 +947,14 @@ describe('a portable call in Field Day and RTTY Roundup messages', () => {
     expect(screen.getByText(hint('/P'))).toBeTruthy()
   })
 
+  it('an answer with no list of banned modes bans none: the line shows, and the setup stands', async () => {
+    api.get('previewFdRuleset').mockImplementation((patch: Partial<Settings>) =>
+      Promise.resolve({ ...preview(patch), bannedModes: undefined }),
+    )
+    await sendsStep('W1AW/P', 'arrlfd')
+    expect(screen.getByText(hint('/P'))).toBeTruthy()
+  })
+
   it('a contest of your own says it when it sends the RTTY Roundup messages, not with standard ones', async () => {
     installed(own({ ft_roundup: true }), 'rtty_roundup')
     await sendsStep('W1AW/P', 'custom_club_ru')

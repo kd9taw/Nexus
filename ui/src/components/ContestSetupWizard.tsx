@@ -389,7 +389,7 @@ export function ContestSetupWizard({
   }, [ownDef])
   const ownMessages = ownFt?.id === event ? ownFt.messages : undefined
   const noSlashMessages = isFieldDay(event)
-    ? preview?.event === event && !['FT8', 'FT4'].every((m) => preview.bannedModes.includes(m))
+    ? preview?.event === event && !['FT8', 'FT4'].every((m) => (preview.bannedModes ?? []).includes(m))
     : ownMessages === 'field_day' || ownMessages === 'rtty_roundup'
   const callEnding = noSlashMessages ? /\/(P|R|M|QRP)$/i.exec((base?.mycall ?? '').trim())?.[0].toUpperCase() : undefined
   // The movable boxes this contest really shows: a slot that is not one of its sent location boxes
