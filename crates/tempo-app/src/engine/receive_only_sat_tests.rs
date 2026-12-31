@@ -451,6 +451,52 @@ fn each_release_is_taken_under_the_lock() {
     }
 }
 
+/// ⛔ …and each end of a TCI program's key: its own release, its Tune off, its connection lost and
+/// Stop TX end the same key with the lock on as with it off, and nothing is on the air once the
+/// satellite is let go.
+#[test]
+fn each_end_of_a_tci_programs_key_is_taken_under_the_lock() {
+    use tempo_net::tci::server::{KeyKind, Mic};
+    type Act = fn(&mut Engine);
+    let over: Act = |e| e.tci_key(1, KeyKind::Tci, true).expect("keyed");
+    let mic: Act = |e| {
+        e.tci_key(1, KeyKind::Mic(Mic::Selected), false)
+            .expect("keyed");
+    };
+    let tune: Act = |e| e.tci_tune_on(1).expect("tune");
+    let release: Act = |e| {
+        e.tci_release(1);
+    };
+    let ends: [(&str, Act, Act); 7] = [
+        ("over, its release", over, release),
+        ("over, connection lost", over, |e| e.tci_disconnected(1)),
+        ("over, Stop TX", over, |e| e.halt_tx()),
+        ("microphone key, its release", mic, release),
+        ("Tune, its release", tune, release),
+        ("Tune, its Tune off", tune, |e| e.tci_tune_off(1)),
+        ("Tune, Stop TX", tune, |e| e.halt_tx()),
+    ];
+    for (what, key, end) in ends {
+        for locked in [false, true] {
+            let what = format!("{what}, locked: {locked}");
+            let mut e = memory_channel_tests::station("phone", 14.250, "20m", "USB");
+            e.settings.tci_server_tx = true;
+            let usb = tempo_net::tci::wire::Word::new("usb").expect("a word");
+            e.tci_note_modulation(1, &usb);
+            key(&mut e);
+            assert_eq!(e.tci_owner(), Some(1), "scene: {what}");
+            if locked {
+                hold(&mut e);
+            }
+            end(&mut e);
+            assert_eq!(e.tci_owner(), None, "{what}: still its key");
+            assert!(!e.tuning(), "{what}: still tuning");
+            e.set_sat_transponder(None);
+            assert!(!e.on_air(), "{what}: on the air when let go");
+        }
+    }
+}
+
 /// ⛔ A press made while the pick still waits, too late to key: the pick is made ahead of it and shuts
 /// it out, and letting the satellite go later keys nothing by itself.
 #[test]
@@ -536,6 +582,39 @@ fn only_letting_it_go_opens_transmit() {
     shut_for_it(&e, "in another section, still picked");
     e.end_sat_pass("METEOR M2-4");
     assert!(e.tx_allowed(), "the pass is over");
+}
+
+/// ⛔ Saving the settings does not let it go, so it does not open transmit.
+#[test]
+fn a_settings_save_does_not_open_transmit() {
+    let mut e = station("extra");
+    pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("held");
+    radio_answers(&mut e);
+    let saved = e.settings().clone();
+    e.apply_settings(saved);
+    assert!(e.sat_transponder_held().is_some(), "still picked");
+    shut_for_it(&e, "the settings saved");
+    key_again_is_refused(&mut e, "the settings saved");
+}
+
+/// ⛔ Nor does the change to another radio, or back.
+#[test]
+fn a_change_of_radio_does_not_open_transmit() {
+    let mut e = station("extra");
+    let first = e.settings.active_radio;
+    let mut other = e.settings.radios[0].clone();
+    other.id = 77;
+    other.name = "HF".into();
+    e.settings.radios.push(other);
+    pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("held");
+    radio_answers(&mut e);
+    for radio in [77, first] {
+        e.set_active_radio(radio);
+        assert_eq!(e.settings.active_radio, radio, "scene");
+        assert!(e.sat_transponder_held().is_some(), "still picked");
+        shut_for_it(&e, "another radio");
+        key_again_is_refused(&mut e, "another radio");
+    }
 }
 
 /// A restart lets every satellite go, this one too: the dial stays, and transmit is what it is there
