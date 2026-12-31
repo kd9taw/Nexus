@@ -6074,6 +6074,12 @@ export interface Settings {
   beaconRrSlots: number
   /** JT65 submode 0/1/2 for A/B/C (tone spacing 1x/2x/4x). */
   jt65Submode: number
+  /** WSJT-X's "Enable VHF and submode features", off at first: JT65 and Q65 decoded the moonbounce way. Receive only.
+   *  Absent from a station of an earlier version. */
+  vhfFeatures?: boolean
+  /** WSJT-X's "Decode after EME delay", off at first: Q65 found up to 5.5 s late, JT65 and Q65-30 decoded a little
+   *  later. Receive only. Absent from a station of an earlier version. */
+  emeDelay?: boolean
   /** JS8 TRANSMIT speed as an index: 0 Slow (30 s) | 1 Normal (15 s) | 2 Fast (10 s) |
    * 3 Turbo / JS8 40 (6 s) | 4 Ultra / JS8 60 (4 s). Receive decodes every speed in
    * `js8RxSpeeds` regardless. */

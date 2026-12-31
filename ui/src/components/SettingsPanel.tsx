@@ -7474,6 +7474,7 @@ export function SettingsPanel({
               tab={tab}
               form={form}
               updateNum={updateNum}
+              updateBool={updateBool}
               locked={locked}
               setAtStation={setAtStation}
             />

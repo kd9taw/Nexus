@@ -102,6 +102,7 @@ fn decode_file(
             activity: false,
             partial: false,
             jtdx: None,
+            eme: None,
         };
         let mut decs = src.decode(&req);
         decs.sort_by(|a, b| {

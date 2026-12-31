@@ -648,6 +648,9 @@ typedef struct {
  *   mycall/hiscall : NUL/space-terminated callsigns for AP (may be "")
  *   hisgrid    : NUL/space-terminated 6-char grid for AP (may be "")
  *   nfqso      : QSO/RX audio freq (Hz). 0 / out of [nfa,nfb] = band mid
+ *   nvhf       : 1 = WSJT-X's VHF way (moonbounce), 0 = the ordinary way
+ *   ntol       : nvhf only: F Tol (Hz) either side of nfqso; 1000 = all of [nfa,nfb]
+ *   minsync    : nvhf only: Sync threshold (dB); a row below it has no text
  *   out        : caller array of jt65_decode_t (capacity max_out)
  *   max_out    : capacity of out
  *
@@ -659,6 +662,7 @@ int jt65_decode_frame(const int16_t *iwave /*[JT65_NMAX]*/,
                       const char *mycall, const char *hiscall,
                       const char *hisgrid,
                       int nfqso,
+                      int nvhf, int ntol, int minsync,
                       jt65_decode_t *out, int max_out);
 
 /*===========================================================================
@@ -760,7 +764,7 @@ typedef struct {
     float dt;            /* time offset, seconds (about -1.0 .. +1.0)    */
     float freq;          /* audio frequency, Hz                          */
     char  message[38];   /* NUL-terminated decoded message text          */
-    int   dtype;         /* 0 = ordinary decode, 1..4 = AP decode type n */
+    int   dtype;         /* 0 = ordinary decode, 1..3 = AP decode type n */
     int   reserved;      /* unused, always 0                             */
 } ft2_decode_t;
 
@@ -964,6 +968,10 @@ typedef struct {
  *   nqso_progress : QSO progress index (AP pass schedule)
  *   nfqso         : QSO/RX audio freq (Hz) being worked; the deep AP passes
  *                   center on it. 0 / out of [nfa,nfb] = band mid
+ *   ntol          : F Tol (Hz) either side of nfqso, with the full-AP message list;
+ *                   0 = 20 Hz and no list
+ *   emedelay      : "Decode after EME delay": 2.5 on, 0 off. On, a signal is found
+ *                   up to 5.5 s late (4 s at 15 s) instead of 1 s
  *   out           : caller array of q65_decode_t (capacity max_out)
  *   max_out       : capacity of out
  *
@@ -981,7 +989,8 @@ int q65_decode_frame(const int16_t *iwave /*[ntrperiod*12000]*/,
                      int nfa, int nfb, int ndepth,
                      const char *mycall, const char *hiscall,
                      const char *hisgrid,
-                     int nqso_progress, int nfqso,
+                     int nqso_progress, int nfqso, int ntol,
+                     float emedelay,
                      q65_decode_t *out, int max_out);
 
 /*===========================================================================
