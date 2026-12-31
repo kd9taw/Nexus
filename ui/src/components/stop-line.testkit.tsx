@@ -48,6 +48,9 @@ import {
   type PaneMove,
   type PanePlacement,
 } from '../features/panelPlace'
+import type { FreedvActions } from '../features/freedvNative'
+import { surfaceSet } from '../features/windowScope'
+import { idleFreedv } from './freedvNative.testkit'
 import type { AppSnapshot, FieldDayStatus } from '../types'
 
 /** A panel record with every id shown but `removed`, and the placement given: the record's own, or, for a
@@ -460,6 +463,42 @@ export const phoneFramed: Case<(typeof PHONE_PANEL_IDS)[number]> = {
       ),
     ),
 }
+/** Phone WITH FREEDV THE MODE: a sixth mode button and its pane on screen, the keying controls the same. Its pane is
+ *  shown by the mode and closed by a record of its own, so a hide of `freedv` is written there as a click would. */
+const freedvActions: FreedvActions = {
+  select: async () => {},
+  setSquelch: async () => {},
+  setHearBand: async () => {},
+  turnSpeakerOn: async () => {},
+  startAgain: async () => {},
+}
+const freedvSnap = { ...snap, freedvNative: idleFreedv(Math.floor(Date.now() / 1000)) } as unknown as AppSnapshot
+const freedvCase = (framed: boolean): Case<(typeof PHONE_PANEL_IDS)[number]> => ({
+  ...phone,
+  cockpit: framed ? 'Phone in FreeDV, in its board frame' : 'Phone in FreeDV',
+  render: (panels) => {
+    surfaceSet('nexus.phone.freedvClosed', panels.stateOf('freedv') === 'removed' ? '1' : '0')
+    withFeeds(() =>
+      render(
+        <PhoneCockpit
+          snap={freedvSnap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+          freedvPane
+          freedvActions={freedvActions}
+          framed={framed}
+        />,
+      ),
+    )
+  },
+})
+export const phoneFreedv = freedvCase(false)
+export const phoneFreedvFramed = freedvCase(true)
+
 export const cwFramed: Case<(typeof CW_PANEL_IDS)[number]> = {
   ...cw,
   cockpit: 'CW in its board frame',
@@ -602,12 +641,12 @@ export const operateRoster = operateCase('roster')
  *  (stop-line.test.tsx's transmitter alarm). */
 export const CASE_SNAPS: AppSnapshot[] = [snap, dualSnap, operateSnap as unknown as AppSnapshot]
 
-export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster]
+export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, phoneFreedv, phoneFreedvFramed, cwFramed, operateClassic, operateRoster]
 
 /** Each case by the name it is exported under: how stop-line.test.tsx reads which case a sweep file sweeps
  *  (its coverage checks), so a file that sweeps the wrong cockpit, or none, is red there. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster }
+export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, phoneFreedv, phoneFreedvFramed, cwFramed, operateClassic, operateRoster }
 
 /** Let a mount's own promises land. A test whose budget runs out is reported by vitest but goes on running,
  *  and its next `cleanup()` would unmount the screen of the test after it, which then reads a stop control

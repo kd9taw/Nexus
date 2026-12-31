@@ -137,6 +137,10 @@ pub mod decoder_screens;
 #[cfg(test)]
 mod eme_decode_tests;
 mod field_day_display;
+#[cfg(test)]
+mod freedv_key_tests;
+mod freedv_mode;
+pub mod freedv_tx;
 /// The CQ word picked for Tx6 (the dock's CQ chip) reaches the engine whatever it is doing, and a
 /// POTA or SOTA activation calls its own.
 #[cfg(test)]
@@ -2721,6 +2725,9 @@ enum TxDialUnknown {
     /// …because the radio, or Nexus for it, refused that uplink: SPLIT on only asks for it again.
     SatUplinkRefused,
 }
+/// Why nothing but Tune keys while FreeDV is Phone's mode ([`Engine::freedv_tx_refusal`]).
+const FREEDV_RECEIVES_ONLY: &str = "Nexus cannot transmit RADEV2 yet. To transmit, pick another \
+     mode in Phone.";
 /// The TX lock of a B press the radio has not confirmed ([`vfo_b_lock`]), at a press.
 const VFO_B_LOCKED: &str = "TX locked — you pressed B, and the radio has not confirmed that it \
      transmits on VFO B. Some radios cannot confirm it. Press A in Nexus to transmit on VFO A.";
@@ -4582,6 +4589,9 @@ struct DialResidency {
     /// whatever `settings.sideband` happened to hold, which on a cross-band knob move is
     /// the departed band's; the restore resolves the band/mode default instead.
     sideband: Option<String>,
+    /// It was tuned with RADEV2 as Phone's mode, which remembers its dials apart from Phone's own
+    /// ([`Engine::radev2_in`]).
+    radev2: bool,
 }
 
 /// How many slots a partner the run has ALREADY LEFT may still be answered on (#170, #153).
@@ -6492,6 +6502,9 @@ pub struct Engine {
     /// sideband was chosen here" and the restore resolves the band/mode default.
     freq_memory:
         std::collections::HashMap<(String, crate::settings::OperatingMode), (f64, Option<String>)>,
+    /// The same for the dials tuned with RADEV2 as Phone's mode, by band: its stations are on
+    /// channels of their own, and Phone goes back to where Phone was.
+    radev2_dials: std::collections::HashMap<String, (f64, Option<String>)>,
     /// The operator's CURRENT dial residency — recorded at the write (with its band, mode,
     /// dial and sideband), consumed by the first leave-event. `None` = there is nothing of
     /// the operator's to bank: the dial belongs to machinery, the last residency was already
@@ -7120,6 +7133,11 @@ pub struct Engine {
     /// FreeDV's own app beside Nexus: its listeners, last contact, notice and heard calls
     /// ([`crate::freedv`]). Written by the FreeDV listeners; read by the snapshot.
     freedv: crate::freedv::FreedvDto,
+    /// FreeDV inside Nexus: shared with its receive thread ([`crate::freedv_native`]).
+    freedv_native: std::sync::Arc<crate::freedv_native::Link>,
+    /// ⛔ This build can transmit FreeDV (`engine/freedv_tx.rs`). Set where the engine is made and by
+    /// nothing after it.
+    freedv_transmit_built: bool,
     scope_error: Option<String>,
     /// See `RadioStatus::scope_span_refused`.
     scope_span_refused: Option<String>,
@@ -9909,6 +9927,7 @@ impl Engine {
             vfo_select_out: None,
             sideband_override: None,
             freq_memory: std::collections::HashMap::new(),
+            radev2_dials: std::collections::HashMap::new(),
             // NO boot residency. settings.json records the dial but never who wrote it, and
             // the machinery verbs persist theirs (aprs_tune, repeater_tune, tune_channel all
             // save dial/band/sideband on the way out), so the persisted dial may be the
@@ -10091,6 +10110,8 @@ impl Engine {
             tci_spots: tci_spots::PanadapterSpots::default(),
             tci_program_spots: tci_spots::ProgramSpots::default(),
             freedv: crate::freedv::FreedvDto::default(),
+            freedv_native: Default::default(),
+            freedv_transmit_built: cfg!(feature = "freedv-transmit"),
             scope_error: None,
             scope_span_refused: None,
             scope_rate: None,
@@ -12073,6 +12094,7 @@ impl Engine {
         // connected the whole time, so use where it ACTUALLY is — the operator may have hand-tuned it),
         // else its persisted last tune, else the mirrored dial. `band` follows the chosen dial.
         let tune = radio_selection::incoming_tune(&self.settings, self.radio_live.get(&id));
+        self.sideband_override = self.sideband_after_a_change(tune.dial_mhz);
         // A band change by the rule the tune and knob paths use (`context_band_changed`): from a
         // radio listening off the bands (WWV) to one on the band that listen left is a return,
         // not a change. Read before the tune is applied, while the context is the outgoing one.
@@ -12416,6 +12438,7 @@ impl Engine {
         self.machinery_tune(dial, band, mode);
         self.sat_pick_waiting = waits;
         if hold_fm {
+            self.end_freedv_for_fm();
             self.fm_channel = true;
             // One of the app's own channels: simplex, no tone (`fm_channel_simplex`).
             self.fm_channel_simplex = true;
@@ -12710,7 +12733,9 @@ impl Engine {
         // Reads the SAME verdict as the clears above rather than recomputing it: an off-band
         // listen keeps the operator's mode pick, exactly as it does on the knob path.
         if band_changed {
-            self.sideband_override = None;
+            self.sideband_override = self.sideband_after_a_change(dial_mhz);
+        } else {
+            self.freedv_moves_within_the_band(dial_mhz);
         }
         // A QSY — band change OR a same-band dial move (band picker, MHz entry, or
         // working a needed spot, which funnels through here) — lands on a different
@@ -12982,6 +13007,7 @@ impl Engine {
             Moved::Knob
         };
         self.repeater_follows_dial(mhz, how);
+        self.freedv_moves_within_the_band(mhz);
         self.settings.dial_mhz = mhz;
         // `None` = the knob left the ham bands entirely; `context_band_changed` reads that as
         // a listen rather than a QSY, and remembers the band being left.
@@ -13008,7 +13034,7 @@ impl Engine {
                                         // A knob QSY across bands drops the transient mode override too, exactly like an
                                         // app-commanded band change (set_frequency) — so the tooltip's "until you change
                                         // bands" holds however the QSY happened, and the auto sideband re-asserts.
-                self.sideband_override = None;
+                self.sideband_override = self.sideband_after_a_change(mhz);
             }
             self.settings.band = band.to_string();
         } else if leaving_the_bands {
@@ -13629,6 +13655,15 @@ impl Engine {
         match origin {
             DialOrigin::Operator | DialOrigin::OperatorKnob => {
                 self.machinery_park = None;
+                let radev2 = self.radev2_in(self.settings.operating_mode);
+                // One mode's dial does not end the other's unremembered.
+                if self
+                    .dial_residency
+                    .as_ref()
+                    .is_some_and(|r| r.radev2 != radev2)
+                {
+                    self.bank_dial_memory();
+                }
                 // JTTY keeps no dial memory: an entry or a band pick lands on WSJT-X's JTTY
                 // frequency (`jtty_channel`). So a JTTY dial is never a residency, and never
                 // banked into the (band, Keyboard) cell, which is PSK's: both modems are the
@@ -13639,6 +13674,7 @@ impl Engine {
                     dial_mhz: self.settings.dial_mhz,
                     sideband: matches!(origin, DialOrigin::Operator)
                         .then(|| self.settings.sideband.clone()),
+                    radev2,
                 })
             }
             DialOrigin::Machinery => {
@@ -13667,6 +13703,10 @@ impl Engine {
             if r.band.is_empty() {
                 return;
             }
+            if r.radev2 {
+                self.radev2_dials.insert(r.band, (r.dial_mhz, r.sideband));
+                return;
+            }
             self.freq_memory
                 .insert((r.band, r.mode), (r.dial_mhz, r.sideband));
         }
@@ -13687,7 +13727,12 @@ impl Engine {
         band: &str,
         om: crate::settings::OperatingMode,
     ) -> Option<(f64, String)> {
-        let (dial, sideband) = self.freq_memory.get(&(band.to_string(), om))?.clone();
+        let cell = if self.radev2_in(om) {
+            self.radev2_dials.get(band)
+        } else {
+            self.freq_memory.get(&(band.to_string(), om))
+        };
+        let (dial, sideband) = cell?.clone();
         self.resolve_dial_memory(band, om, dial, sideband)
     }
 
@@ -13706,7 +13751,8 @@ impl Engine {
         };
         (self.emission_allowed(om, dial, &sideband)
             && self.recall_fits_the_radio(band, om, dial)
-            && self.recall_fits_the_ft_window(band, om, dial))
+            && self.recall_fits_the_ft_window(band, om, dial)
+            && (!self.radev2_in(om) || self.radev2_licensed(dial)))
         .then_some((dial, sideband))
     }
 
@@ -13746,7 +13792,7 @@ impl Engine {
         let memory = if let Some(r) = self
             .dial_residency
             .as_ref()
-            .filter(|r| r.band == band && r.mode == om)
+            .filter(|r| r.band == band && r.mode == om && r.radev2 == self.radev2_in(om))
         {
             self.resolve_dial_memory(band, om, r.dial_mhz, r.sideband.clone())
         } else {
@@ -13765,6 +13811,11 @@ impl Engine {
         om: crate::settings::OperatingMode,
     ) -> Option<(f64, String)> {
         use crate::settings::OperatingMode;
+        if self.radev2_in(om) {
+            if let Some(channel) = self.radev2_home(band) {
+                return Some(channel);
+            }
+        }
         match om {
             // THE ROW THE PHONE/CW PICKER LISTED, read from the same function that lists it
             // (`Engine::licensed_band_plan`), so a listed band always tunes. These arms used to
@@ -14026,6 +14077,7 @@ impl Engine {
         } else {
             self.prepare_band_pick(&band, om)
         };
+        let radev2 = self.radev2_in(om);
         if let Some((dial, sideband)) = target {
             // Arms the retune, and opens the residency this pick should be remembered by.
             self.tune_dial_with_reset(dial, &band, &sideband, DialOrigin::Operator, reset);
@@ -14038,6 +14090,7 @@ impl Engine {
                 self.dial_residency = None;
             } else if let Some(r) = self.dial_residency.as_mut() {
                 r.mode = om;
+                r.radev2 = radev2;
             }
         }
     }
@@ -14247,6 +14300,8 @@ impl Engine {
         // Whether this entry LEAVES another section: a re-assert of Digital is not one.
         let was_digital = self.settings.operating_mode == OperatingMode::Digital;
         self.settings.operating_mode = om;
+        // Back in Phone with FreeDV still its mode: a key held in the section left ends here.
+        self.end_keys_for_freedv();
         // The Keyboard section's modem is named by the entry ("keyboard" is PSK, "jtty" JTTY);
         // every other section leaves it as it was.
         if let Some(modem) = entry.modem {
@@ -14330,6 +14385,7 @@ impl Engine {
                 mode: om,
                 dial_mhz: self.settings.dial_mhz,
                 sideband,
+                radev2: self.radev2_in(om),
             });
         }
         // ⭐ THE DIGITAL SECTION RE-DERIVES ITS SIDE EVEN WHEN IT DOES NOT QSY —
@@ -14590,7 +14646,7 @@ impl Engine {
         // Working a spot carries explicit mode intent — drop any manual override (even same-band)
         // so the spot's band-auto sideband applies (10 m mixes FM + SSB, so a stale FM override
         // must not key FM onto an SSB spot).
-        self.sideband_override = None;
+        self.worked_in_its_own_mode();
         if let Some(up) = split_up_khz {
             // ⛔ JUDGED WHEN IT IS ASKED, like the operator's press: a split outside the licence
             // is never queued, keyed or not (the loop sees a front-panel key only at its next
@@ -14685,7 +14741,7 @@ impl Engine {
         // A cockpit sideband override describes the section being LEFT, not this channel
         // (work_spot's rule) — without this a stale Phone-cockpit FM pick would key FM
         // onto an SSB image frequency.
-        self.sideband_override = None;
+        self.worked_in_its_own_mode();
         // An FM calling channel (145.800 ISS downlink, 144.500 VHF calling) must command
         // FM whatever the station-wide `phone_mode` says — the same re-arm as the repeater
         // tune, because `set_frequency` just cleared the hold. Dial-gated ≥ 29 MHz inside
@@ -15260,7 +15316,7 @@ impl Engine {
             }
         }
         if mode_waiting {
-            self.sideband_override = None;
+            self.sideband_override = self.sideband_after_a_change(hz as f64 / 1e6);
         }
         if !split_kept && self.split_dirty && self.split_tx_mhz.is_some() {
             self.split_tx_mhz = None;
@@ -16007,6 +16063,8 @@ impl Engine {
     pub fn request_sideband_override(&mut self, mode: Option<&str>) {
         self.remote_actuation.revoke();
         self.note_before_retune();
+        self.freedv_native.select(false);
+        self.dial_is_radev2s_and_phones();
         // Whitelist the Phone voice modes — a broker/devtools caller can't smuggle "CW" etc. in.
         self.sideband_override = mode
             .map(|m| m.trim().to_ascii_uppercase())
@@ -16207,8 +16265,7 @@ impl Engine {
             .as_deref()
             .filter(|_| self.settings.band.eq_ignore_ascii_case(band))
             .is_some_and(|m| m.eq_ignore_ascii_case("fm"));
-        let policy_fm = self.settings.phone_mode.eq_ignore_ascii_case("fm") && dial_mhz >= 29.0;
-        override_fm || policy_fm
+        override_fm || self.settings.phone_fm_at(dial_mhz)
     }
 
     /// The radio loop's judgement that this radio's CAT link does not take the SSB DATA word
@@ -16283,6 +16340,10 @@ impl Engine {
                 } else {
                     "PKTUSB"
                 });
+            }
+            // FreeDV's signal comes from the sound card as SSTV's does.
+            if self.freedv_transmits() {
+                return self.settings.plain_ssb_if_configured("PKTUSB");
             }
             if let Some(m) = &self.sideband_override {
                 return m.clone();
@@ -17893,7 +17954,7 @@ impl Engine {
     /// ⚠️ NEEDS-BENCH: verified by unit test only. There is no rig on the dev box, so the
     /// commanded level has not been read back off real hardware.
     pub fn active_power_ceiling(&self) -> f32 {
-        if self.sstv_sending || self.sstv_tx.is_some() {
+        if self.sstv_sending || self.sstv_tx.is_some() || self.freedv_transmits() {
             self.settings.rf_power_ceiling_high_duty()
         } else if self.am_in_force() {
             self.settings.rf_power_ceiling_am()
@@ -30931,7 +30992,7 @@ Pick the one you operate from on the Contests page in Settings.",
             // "it's staying in FM". A pick made DURING this pass still wins:
             // `request_sideband_override` sets `sat_mode_released`, and the
             // override arm sits above the satellite arm.
-            self.sideband_override = None;
+            self.drop_phone_mode_pick();
             binding.pending_downlink_mhz = Some(down_mhz);
         }
         // The licence refused the uplink (below): the rail says so, whatever else the pick did.
@@ -31251,8 +31312,16 @@ Pick the one you operate from on the Contests page in Settings.",
         }
     }
 
-    /// [`Self::tx_dial_unknown`] in the log's words.
+    /// [`Self::dial_unknown_log`], and before it that FreeDV refuses every key.
     fn dial_lock_log(&self) -> Option<&'static str> {
+        if self.freedv_tx_refusal().is_some() {
+            return Some(FREEDV_RECEIVES_ONLY);
+        }
+        self.dial_unknown_log()
+    }
+
+    /// [`Self::tx_dial_unknown`] in the log's words.
+    fn dial_unknown_log(&self) -> Option<&'static str> {
         self.tx_dial_unknown().map(|why| match why {
             TxDialUnknown::VfoB => {
                 "B was pressed, and the radio has not confirmed that it transmits on VFO B"
@@ -32524,7 +32593,7 @@ Pick the one you operate from on the Contests page in Settings.",
             self.tune_over_refused_at = None; // a press that got past the over answers anew
             self.tuned_unset_at = None;
         }
-        if on && !self.tuning && self.tx_allowed() && !self.tune_tone_allowed() {
+        if on && !self.tuning && self.tx_allowed_but_for_freedv() && !self.tune_tone_allowed() {
             // The cockpit says so beside Tune for as long as it holds (`tune_tone_refused`).
             tempo_core::applog::info(
                 "tx",
@@ -32621,7 +32690,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// 14.0230 MHz with the TX offset at 2000 Hz had the frame judged at 14.0250 and the carrier
     /// sent at 14.0245, below the class's edge.
     fn tune_allowed(&self) -> bool {
-        self.tx_allowed()
+        self.tx_allowed_but_for_freedv()
             && (self.flex_tune.is_none() || self.tx_allowed_as(crate::settings::OperatingMode::Cw))
             && self.tune_tone_allowed()
     }
@@ -33705,6 +33774,7 @@ Pick the one you operate from on the Contests page in Settings.",
         // 2 m dial", and declaring it here banks the dial this tune displaces even when the
         // move is IN-band (146.520 → 144.390 fires no band-change event).
         self.machinery_tune(dial_mhz, band, "FM");
+        self.end_freedv_for_fm();
         self.aprs_fm = true;
         self.aprs_band = band;
         self.aprs_channel_hz = Some((dial_mhz * 1e6).round() as u64);
@@ -33866,6 +33936,7 @@ Pick the one you operate from on the Contests page in Settings.",
         let was = self.fm_settings();
         self.note_before_retune();
         self.repeater_replaced();
+        self.freedv_native.select(false);
         self.settings.phone_mode = "fm".to_string();
         self.settings.rptr_shift = shift.to_string();
         self.settings.rptr_offset_override_hz = offset_hz;
@@ -37389,7 +37460,16 @@ contact yourself."
     ///
     /// A data over is judged as the frame the operator's next over keys, on the TX offset and as
     /// wide as its mode ([`Self::tx_data_frame`]).
+    ///
+    /// ⛔ And nothing keys while FreeDV is Phone's mode ([`Self::freedv_tx_refusal`]), whoever asks,
+    /// with one exception: Tune ([`Self::tune_allowed`]).
     pub fn tx_allowed(&self) -> bool {
+        self.freedv_tx_refusal().is_none() && self.tx_allowed_but_for_freedv()
+    }
+
+    /// [`Self::tx_allowed`] without its FreeDV term: what Tune asks, and what the screens show as
+    /// the licence's and the connection's answer.
+    fn tx_allowed_but_for_freedv(&self) -> bool {
         self.tx_allowed_for(self.tx_data_frame())
     }
 
@@ -37529,7 +37609,7 @@ contact yourself."
                 self.settings.license_class,
                 self.tx_source_verdict().emission_mhz,
             )
-            && !self.tx_allowed()
+            && !self.tx_allowed_but_for_freedv()
             // The gate with a USB pick: the band convention is USB on 60 m too, so the one
             // phone model asked of USB is the whole of what it would judge.
             && self.every_tx_frequency(OperatingMode::Phone, |mhz| {
@@ -37608,7 +37688,7 @@ contact yourself."
         use crate::settings::OperatingMode;
         let class = self.settings.license_class;
         self.settings.operating_mode == OperatingMode::Phone
-            && !self.tx_allowed()
+            && !self.tx_allowed_but_for_freedv()
             && self.every_tx_frequency(OperatingMode::Phone, |mhz| {
                 crate::privileges::cw_and_ssb_voice_only(class, mhz)
                     && self.phone_emission_allowed(mhz, "USB")
@@ -37962,6 +38042,9 @@ contact yourself."
     /// What a section says of a send the licence gate dropped: `usual`, its own sentence about the
     /// frequency shown, unless the VFO or split asked for, a memory channel or another dial is the reason.
     pub(crate) fn refused_dial_words(&self, usual: &'static str) -> &'static str {
+        if self.freedv_tx_refusal().is_some() {
+            return FREEDV_RECEIVES_ONLY;
+        }
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => REFUSED_VFO_B,
             Some(TxDialUnknown::VfoA) => REFUSED_VFO_A,
@@ -37979,6 +38062,9 @@ contact yourself."
     /// The words when the VFO or split asked for is not confirmed, the radio is on a memory channel, or
     /// the other dial is the whole reason: which one, and never the licence where the radio has not said what it is.
     pub fn other_dial_lock_text(&self) -> Option<String> {
+        if self.freedv_tx_refusal().is_some() {
+            return Some(FREEDV_RECEIVES_ONLY.to_string());
+        }
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => return Some(VFO_B_LOCKED.to_string()),
             Some(TxDialUnknown::VfoA) => return Some(VFO_A_LOCKED.to_string()),
@@ -38197,7 +38283,7 @@ contact yourself."
     ///
     /// DISPLAY ONLY: it picks the words for a refusal [`Self::tx_allowed`] has already made.
     fn other_dial_refused(&self) -> Option<OtherDial> {
-        if self.tx_allowed() {
+        if self.tx_allowed_but_for_freedv() {
             return None;
         }
         let frame = self.tx_data_frame();
@@ -40282,7 +40368,7 @@ contact yourself."
         s.chat_cq = self.chat_cq_state().to_string();
         s.radio.tx_enabled = self.tx_enabled;
         s.radio.qso_recording = self.qso_recording;
-        s.radio.tx_allowed = self.tx_allowed();
+        s.radio.tx_allowed = self.tx_allowed_but_for_freedv();
         s.radio.tx_refusal = self
             .connection_tx_refusal()
             .or_else(|| self.ft_held_call_refusal())
@@ -40389,8 +40475,8 @@ contact yourself."
         s.radio.flex_radio_has_mic = self.flex_radio_has_mic;
         s.radio.flex_tune = self.flex_tune;
         s.radio.flex_tune_refused =
-            self.flex_tune.is_some() && self.tx_allowed() && !self.tune_allowed();
-        s.radio.tune_tone_refused = self.tx_allowed() && !self.tune_tone_allowed();
+            self.flex_tune.is_some() && self.tx_allowed_but_for_freedv() && !self.tune_allowed();
+        s.radio.tune_tone_refused = self.tx_allowed_but_for_freedv() && !self.tune_tone_allowed();
         // PTT Method VOX sends no key (`Rig::key` under `PttMode::Vox`); TCI keys through the SDR
         // program whatever it says (the radio loop's `keys_through_the_tci_client`). With this
         // computer's microphone the press plays the operator's voice ([`Self::set_ptt`] arms it on
@@ -40950,6 +41036,11 @@ contact yourself."
         s.contest_tx_now = self.contest_tx_now();
         s.tx_on_air = self.tx_on_air();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
+        s.freedv_native = self.freedv_native.dto(
+            self.settings.monitor_enabled,
+            self.freedv_press_refusal(),
+            self.radev2_channels(),
+        );
         s.pending_log = self.pending_log_shown().map(Into::into);
         s.spotted_park_logged = self.spotted_park_logged.clone();
         s.pending_qso_log_key = self.pending_qso_log_key();
@@ -42405,7 +42496,7 @@ contact yourself."
         Some(Limits {
             cores: crate::decode_load::logical_cores(),
             cores_free: CoresFree::Automatic,
-            share: None,
+            share: self.share_beside_freedv(),
             max_rung,
             chosen_ceiling: true,
         })

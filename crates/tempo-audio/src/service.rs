@@ -36,9 +36,11 @@ use tempo_core::tempo_fast;
 use tempo_core::timing::{now_unix_ms, SlotClock};
 
 use crate::backend::AudioBackend;
+use crate::capture_resample::CaptureResampler;
 use crate::device::CpalBackend;
 use crate::fake_it_split::{FakeItSplit, LinkChange};
 use crate::frames::RxRing;
+use crate::freedv_proc::{FreedvProc, NotSent};
 use crate::level_hold::LevelHold;
 use crate::rig::tuning::{
     hamlib_mode_width, newcat_split_tx_write, passband_for, retune_passband, same_named_band,
@@ -6109,6 +6111,25 @@ struct AfterTune {
 /// The band and the mode a power belongs to.
 type PowerPlace = (Option<&'static str>, String);
 
+/// The longest a press in FreeDV may wait for its key on the mode it wrote.
+const FREEDV_MODE_STANDS_MS: f64 = 1_000.0;
+
+/// ⛔ The longest wait on the radio, from the key, that is not counted as the modem's silence
+/// ([`Engine::freedv_key_waited`]): PTT's hold at a key without an amplifier TX delay.
+const FREEDV_KEY_WAIT_MS: f64 =
+    (PC_MIC.lead_in_ms + PC_MIC.ahead_ms) as f64 + crate::slot::TX_TAIL_MS;
+
+/// An over of ours that FreeDV's program carries ([`RadioLoop::freedv_over`]).
+struct FreedvOver {
+    /// The press it is for (`Engine::freedv_over`), and the program ([`FreedvProc::carries`]).
+    press: u64,
+    program: u32,
+    /// The program has been told of its end.
+    ended: bool,
+    /// From the modem's rate to the transmit route's.
+    to_route: CaptureResampler,
+}
+
 struct RadioLoop {
     cur_tier: Tier,
     /// The slot period the clock + capture ring were BUILT for. Tracked alongside
@@ -6643,6 +6664,8 @@ struct RadioLoop {
     pc_mic_keyed: bool,
     /// When that over's audio already queued runs out (loop ms).
     pc_mic_busy_until: f64,
+    /// When the key of that over went out (loop ms).
+    pc_mic_key_ms: f64,
     /// The last PTT hold ran out ([`Self::tx_until_ms`]) with no new one taken since. An over found
     /// unkeyed behind it was not stopped by anyone: this words its end, and decides nothing.
     hold_ran_out: bool,
@@ -7425,6 +7448,12 @@ struct RadioLoop {
     scope_rate_logged: Option<(std::time::Instant, tempo_app::dto::ScopeRate)>,
     /// The wait-free tee the rx-dsp thread drains. Republished on every audio (re)open.
     rx_tap: Arc<crate::rxtap::RxTap>,
+    /// FreeDV's receiver, made on the first tick. It runs nothing until FreeDV is Phone's mode.
+    freedv: Option<crate::freedvrx::FreedvRx>,
+    /// The over of ours that FreeDV's program carries ([`Self::freedv_over`]).
+    freedv_over: Option<FreedvOver>,
+    /// When a press in FreeDV last wrote the radio's mode (loop clock).
+    freedv_mode_at: f64,
     /// The live meter bus. The rx-dsp thread writes the RX level; THIS loop writes the CAT
     /// S-meter at every place it observes/clears the engine mirror, so the lock-free reader
     /// (`get_meters`) and the snapshot can never disagree.
@@ -7835,6 +7864,7 @@ impl RadioLoop {
             program_over_keyed: false,
             pc_mic_keyed: false,
             pc_mic_busy_until: 0.0,
+            pc_mic_key_ms: 0.0,
             hold_ran_out: false,
             pc_mic_open: None,
             program_over_busy_until: 0.0,
@@ -8074,6 +8104,9 @@ impl RadioLoop {
             scope_rate_shown: false,
             scope_rate_logged: None,
             rx_tap: cfg.rx_tap.clone(),
+            freedv: None,
+            freedv_over: None,
+            freedv_mode_at: 0.0,
             meter_feed: cfg.meter_feed.clone(),
             level_supported: [None; N_LEVELS],
             level_misses: [0; N_LEVELS],
@@ -9637,7 +9670,7 @@ impl RadioLoop {
     /// being the source, or the sound card is rebuilt with another monitor, the monitor plays the
     /// sound card again.
     fn feed_flex_monitor<B: AudioBackend>(&mut self, backend: &B, dax: Option<&[f32]>) {
-        let feed = dax.and_then(|_| backend.monitor_feed());
+        let feed = dax.and_then(|_| self.radio_monitor(backend));
         if let Some((held, _)) = &self.flex_monitor {
             if !feed.as_ref().is_some_and(|f| f.is(held)) {
                 held.set_active(false);
@@ -9658,6 +9691,102 @@ impl RadioLoop {
         if held.open() && !samples.is_empty() {
             held.push(&resampler.process(samples));
         }
+    }
+
+    /// The headphone monitor's second way in, for the radio's own sound; `None` while it is FreeDV's.
+    fn radio_monitor<B: AudioBackend>(&self, backend: &B) -> Option<crate::monitor::MonitorFeed> {
+        let freedv = self.freedv.as_ref().is_some_and(|f| f.has_speaker());
+        backend.monitor_feed().filter(|_| !freedv)
+    }
+
+    /// FreeDV's receiver: its thread runs while FreeDV is Phone's mode, and has the headphones while it
+    /// decodes, once the Flex or the TCI session has let go of them.
+    fn reconcile_freedv<B: AudioBackend>(&mut self, engine: &Arc<Mutex<Engine>>, backend: &B) {
+        let audio = self.rx_tap.freedv_audio();
+        let freedv = self.freedv.get_or_insert_with(|| {
+            let link = engine_lock(engine).freedv_link();
+            link.provide(crate::freedv_proc::in_this_build());
+            crate::freedvrx::FreedvRx::new(link, audio)
+        });
+        let free =
+            self.flex_monitor.is_none() && self.tci_rx.as_ref().is_none_or(|t| t.monitor.is_none());
+        let feed = freedv.has_speaker().then(|| backend.monitor_feed());
+        freedv.tick(feed.flatten(), free);
+    }
+
+    /// The operator's voice through FreeDV's modem (`tempo_app::engine::freedv_tx`), once a tick,
+    /// before the engine decides about the over: what the modem has made of it, to the over; what the
+    /// microphone brought, to the modem. Nothing here keys, and nothing here waits: it moves samples
+    /// between the engine and two queues. A program that is gone, or takes no more, ends the over.
+    fn freedv_over(&mut self, eng: &mut Engine, now: Instant) {
+        let program = self.freedv.as_ref().and_then(|f| f.program());
+        let press = eng.freedv_over();
+        if let Some(over) = self.freedv_over.take_if(|o| Some(o.press) != press) {
+            // That one has ended: the modem's goes too, and nobody hears what it still says. Until it
+            // has, there is no other, and no reception.
+            let behind = program.as_ref().is_some_and(|p| {
+                !over.ended && p.carries(over.program) && p.tx_end() == Err(NotSent::Behind)
+            });
+            self.freedv_over = behind.then_some(over);
+        }
+        if press.is_none() {
+            return;
+        }
+        if self.freedv_voice(eng, program.as_deref(), now).is_none() {
+            eng.freedv_modem_failed();
+        }
+    }
+
+    /// [`Self::freedv_over`] for the over there is. `None`: the program does not carry it.
+    fn freedv_voice(
+        &mut self,
+        eng: &mut Engine,
+        program: Option<&FreedvProc>,
+        now: Instant,
+    ) -> Option<()> {
+        let (press, program) = (eng.freedv_over()?, program?);
+        if let Some(over) = &mut self.freedv_over {
+            if over.press != press || !program.carries(over.program) {
+                return None;
+            }
+            for answer in program.take_to_send() {
+                let audio: Vec<f32> = answer
+                    .audio
+                    .iter()
+                    .map(|s| f32::from(*s) / 32_768.0)
+                    .collect();
+                let mut air = over.to_route.process(&audio);
+                if answer.last {
+                    // What the filter still holds of the signal's end.
+                    air.extend(over.to_route.process(&[0.0; 80]));
+                }
+                eng.push_freedv_air(air, answer.last, now);
+            }
+        }
+        let speech = eng.freedv_speech()?;
+        for piece in &speech.pieces {
+            if self.freedv_over.is_none() {
+                self.freedv_over = Some(FreedvOver {
+                    press,
+                    program: program.tx_begin(&speech.call).ok()?,
+                    ended: false,
+                    to_route: CaptureResampler::full_band(
+                        crate::freedvrx::RADIO_RATE,
+                        PC_MIC.rate_hz,
+                    ),
+                });
+            }
+            program.tx_speech(piece).ok()?;
+        }
+        if let Some(over) = self
+            .freedv_over
+            .as_mut()
+            .filter(|o| speech.ended && !o.ended)
+        {
+            program.tx_end().ok()?;
+            over.ended = true;
+        }
+        Some(())
     }
 
     /// The Flex's native audio leaves the headphones with its client, wherever the client goes (a
@@ -9703,16 +9832,24 @@ impl RadioLoop {
                 .current()
                 .is_some_and(|s| Arc::ptr_eq(&s.ring, ring))
         };
-        let monitor = backend.monitor_feed();
+        let monitor = self.radio_monitor(backend);
         let same_monitor = |held: &Option<crate::monitor::MonitorFeed>| match (held, &monitor) {
             (Some(a), Some(b)) => a.is(b),
             (None, None) => true,
             _ => false,
         };
-        if let (Some(rx), Some(d)) = (&self.tci_rx, want) {
-            if is_receive_of(d, &rx.receive) && on_the_tap(&rx.ring) && same_monitor(&rx.monitor) {
+        if let (Some(rx), Some(d)) = (&mut self.tci_rx, want) {
+            if is_receive_of(d, &rx.receive) && on_the_tap(&rx.ring) {
                 if let Some(r) = d.receive() {
                     r.set_gain(self.applied.rx_gain);
+                    // Only the speaker changes hands, to FreeDV or back: the decoders hear on.
+                    if !same_monitor(&rx.monitor) {
+                        r.set_monitor(monitor.clone());
+                        if let Some(m) = &rx.monitor {
+                            m.set_active(false);
+                        }
+                        rx.monitor = monitor;
+                    }
                 }
                 // The headphones are the source's every tick, as the Flex's are: a source that
                 // left and switched the monitor off on its way does not leave them on the card.
@@ -15458,6 +15595,7 @@ impl RadioLoop {
         );
         // The headphone monitor plays what the decoders hear: the DAX audio, while it is the source.
         self.feed_flex_monitor(&*backend, dax_is_the_source.then_some(captured.as_slice()));
+        self.reconcile_freedv(engine, &*backend);
         // ⚠️ RX FLOOR. Taking DAX audio means IGNORING the sound card, so a DAX source that never
         // streams (wrong IP, firewall, DAX off on the radio, slice never bound) — or one that
         // streamed and then STOPPED (a WAN drop, a radio reboot, SmartSDR restarted) — leaves the
@@ -23414,6 +23552,11 @@ impl RadioLoop {
                     Some(Err(_)) => eng.pc_mic_device_failed(true),
                     None => {}
                 }
+                self.freedv_over(&mut eng, mono);
+                // ⛔ A radio that took longer over the key gets no allowance.
+                if now < self.pc_mic_key_ms + FREEDV_KEY_WAIT_MS {
+                    eng.freedv_key_waited(mono);
+                }
                 let queued = (self.pc_mic_busy_until - now).max(0.0);
                 // The sound card gets the audio already here well ahead: a meter read below waits
                 // for the radio, and the card must not run dry behind it (`MicMode::reach_ms`). A
@@ -23471,6 +23614,9 @@ impl RadioLoop {
                         let _ = eng.take_pc_mic_abort();
                     }
                     MicTick::Key => {
+                        // FreeDV's mode was written at the press; again for one that waited.
+                        self.mode_adopted_unwritten |= self.freedv_over.is_some()
+                            && now - self.freedv_mode_at > FREEDV_MODE_STANDS_MS;
                         self.ensure_commanded(rig); // read-only launch: assert before key
                         self.publish_tx_intent_now(); // before keying — the fail-safe must know
 
@@ -23506,6 +23652,7 @@ impl RadioLoop {
                         } else {
                             self.pc_mic_keyed = true;
                             self.pc_mic_busy_until = now;
+                            self.pc_mic_key_ms = sent;
                             // The hold runs from the moment the key went out (as the Remote
                             // microphone's). An amplifier TX delay is a longer lead-in, counted
                             // from the radio's answer (`keyed_at`): PTT is held across it.
@@ -23538,9 +23685,9 @@ impl RadioLoop {
             // Only now, with anything this tick stopped already unkeyed, the device: closed when no
             // over wants it (or it died, or a new over replaced the one it was opened for), and
             // opened for an armed over, which keys on nothing until a later tick's audio.
-            let want = engine_lock(engine)
-                .pc_mic_source()
-                .map(|w| (w.device, w.gen));
+            let source = engine_lock(engine).pc_mic_source();
+            let rate_hz = source.as_ref().map_or(PC_MIC.rate_hz, |w| w.rate_hz);
+            let want = source.map(|w| (w.device, w.gen));
             let died = matches!(captured, Some(Err(_)));
             // ⛔ Never while this loop still holds the rig keyed for an over. A stop that landed
             // DURING this tick (the release or Stop TX while `key_over` waited on the radio's
@@ -23550,7 +23697,7 @@ impl RadioLoop {
             // (`died` ended the over on this tick, so `pc_mic_keyed` is already false with it.)
             let keyed_here = self.pc_mic_keyed && !died;
             if !keyed_here && self.pc_mic_open.is_some() && (died || want != self.pc_mic_open) {
-                let _ = backend.set_pc_mic(None);
+                let _ = backend.set_pc_mic(None, rate_hz);
                 self.pc_mic_open = None;
             }
             if let Some((device, gen)) = want.filter(|_| !keyed_here && self.pc_mic_open.is_none())
@@ -23584,7 +23731,19 @@ impl RadioLoop {
                     );
                     engine_lock(engine).pc_mic_refused(tempo_app::dto::PcMicCause::TxAudio);
                 } else {
-                    match backend.set_pc_mic(Some(&device)) {
+                    // ⛔ FreeDV's audio goes out in DATA, whatever mode the radio was put in by hand:
+                    // in USB the radio may send its own microphone. Phone does not watch for that
+                    // hand, so every press writes the mode, and owes it to the key where it could
+                    // not. Here and not at the key: an over does not outlive a wait for a slow radio
+                    // there, and the voice that came in meanwhile would stand before the end signal.
+                    if engine_lock(engine).freedv_over().is_some() {
+                        self.mode_adopted_unwritten = true;
+                        if !rig.keyed && !self.cat_key_waits {
+                            self.ensure_commanded(rig);
+                            self.freedv_mode_at = now_in_tick(now, tick_started);
+                        }
+                    }
+                    match backend.set_pc_mic(Some(&device), rate_hz) {
                         Ok(()) => self.pc_mic_open = Some((device, gen)),
                         Err(e) => {
                             tempo_core::applog::warn(
@@ -25149,6 +25308,7 @@ impl RadioLoop {
         self.aprs_on_air &= self.tx_until_ms.is_some();
         eng.set_aprs_on_air(self.aprs_on_air);
         eng.feed_rx_audio(&captured);
+        eng.freedv_tick();
         // JTTY's PSK Reporter spots join the batch the flush below sends ([`jtty_psk_reports`]).
         station
             .psk_spots
@@ -31256,6 +31416,8 @@ mod tests {
     mod failed_unkey;
     mod filter_width;
     mod flex_audio;
+    mod freedv_keys;
+    mod freedv_tx;
     #[cfg(feature = "serial")]
     mod fsk_port_log;
     mod ft2_deep_late;

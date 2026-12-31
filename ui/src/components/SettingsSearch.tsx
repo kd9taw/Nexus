@@ -49,6 +49,8 @@ function panelHint(query: string): string | null {
   if (tx.some((w) => words.has(w)) || q === t('phone.panel.txmeters').toLowerCase()) {
     return t('settings.search.panelHint.txMeters')
   }
+  // RADEV2 is a mode of the Phone screen and has no setting. Many operators know it as FreeDV.
+  if (['radev2', 'rade', 'freedv'].some((w) => words.has(w))) return t('settings.search.panelHint.radev2')
   return null
 }
 

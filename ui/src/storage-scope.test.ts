@@ -94,6 +94,8 @@ export const PER_SURFACE = [
   // `useLogFormOpen`): the same kind as the keyer's fold.
   'nexus.phone.dock.logForm',
   'nexus.cw.dock.logForm',
+  // Whether the operator closed the FreeDV pane while FreeDV was the mode, in THIS window (features/freedvNative).
+  'nexus.phone.freedvClosed',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',

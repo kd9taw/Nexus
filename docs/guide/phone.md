@@ -75,7 +75,8 @@ and a split stay as they are. Three cases differ. On a repeater, an APRS channel
 that Nexus tuned for you, it brings back your own frequency on that band. If you gave the band
 to another of your radios, it switches to that radio. And while the radio does not answer over
 CAT, or you have none, it sets the band like any other button. The band menu does the same, and
-so do both on CW.
+so do both on CW. While **RADEV2** is the mode, both go to that mode's own channels, and the band
+menu lists them under each band ([RADEV2](freedv.md#listening-in-nexus-radev2)).
 
 **Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
 band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on
@@ -305,7 +306,8 @@ heads the first column only while your radio streams its own scope (CI-V or a Fl
 - **Recent contacts** lists what you have just logged, each call with its country's flag where there is room for one.
 
 **⊞ Panels** ticks the others in: **Needed** (the [Needed](needed-dx.md) board, opening on
-the phone needs), **Stats**, **FreeDV**, **TX Meters, large** and **Dashboard rail**.
+the phone needs), **Stats**, **FreeDV** (it reads **RADEV2** while that is the mode), **TX Meters,
+large** and **Dashboard rail**.
 **Rig Scope Controls** is ticked already. The menu also holds a tick for each part of the
 head: Scope, TX Meters, Receiver (Filter · DSP and the Receive levels), Transmitter (the
 Transmit levels), Band Activity (the markers on the dials), S / PO meter, Meters, VFO B and
@@ -313,8 +315,9 @@ Contact. A line under an entry says
 what you would want to know before you tick: that your radio is not streaming its own
 scope, say, or that the TX meters read only on transmit. **Undo last change** and
 **Reset layout** are at the foot of the menu. A panel's own **✕** hides it, and the tick in ⊞
-Panels brings it back. Each panel keeps its own filters, apart from the Spots and Needed
-screens'.
+Panels brings it back. While RADEV2 is the mode and its panel is not on your board, the line
+**RADEV2 panel is hidden** stands beside ⊞ Panels, and its **Show** button adds the panel. Each
+panel keeps its own filters, apart from the Spots and Needed screens'.
 
 ![The ⊞ Panels menu on the Phone screen.](../img/manual/phone-panels-menu.webp)
 
@@ -323,6 +326,9 @@ screens'.
 The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
 heard; click a call to put it in the log line. It is switched on in
 [Settings ▸ Other programs ▸ Contacts other programs log](settings-reference.md#contacts-other-programs-log).
+While **RADEV2** is the mode, the panel is RADEV2's own: Nexus receives this digital voice itself,
+without the FreeDV program. It only receives, so choose USB or LSB to talk; see
+[Listening in Nexus](freedv.md#listening-in-nexus-radev2).
 
 To move, resize or swap panels, or to add a Conditions panel such as the Clock or Space
 weather, use **⠿ Arrange**. The first change makes a board of your own; the factory board

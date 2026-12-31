@@ -105,6 +105,8 @@ pub enum Refusal {
     ContextHold,
     /// The radio's connection cannot transmit (item 4).
     Connection,
+    /// FreeDV is Phone's mode, which Nexus receives only: anything but Tune would send plain USB.
+    FreeDv,
     /// A `tci` key while the radio takes its transmit audio from its own microphone (item 4): the
     /// program's audio would not reach the air, and the microphone would carry the over.
     RadioMic,
@@ -178,6 +180,9 @@ impl Refusal {
             Refusal::WatchdogTrip => "the TX watchdog has tripped",
             Refusal::ContextHold => "a band or radio change holds programs' keys",
             Refusal::Connection => "this radio's connection cannot transmit",
+            Refusal::FreeDv => {
+                "Nexus cannot transmit RADEV2 yet: pick another mode in Phone to transmit"
+            }
             Refusal::RadioMic => "the radio takes its transmit audio from its own microphone",
             Refusal::Licence => "outside the license",
             Refusal::OnMemory => {

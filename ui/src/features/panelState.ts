@@ -1366,7 +1366,10 @@ export const SSTV_PANELS: PanelVocabulary<SstvPanelId> = {
  *  to Nexus, the last contact it put in the log, and the calls it heard — a click on one fills the
  *  log strip's call. A feed like Needed: no stop control, no sender (nothing in it keys, logs or
  *  tunes), a hide that ends nothing, so its entry carries no note and it ships hidden. It stands
- *  under Spots in the leading column, the other feed there, and after Needed below three tracks. */
+ *  under Spots in the leading column, the other feed there, and after Needed below three tracks.
+ *  While FreeDV is the Phone screen's own mode, the same id is FreeDV inside Nexus (FreedvNativePane): shown by
+ *  the mode, closed by a record of its own (this one is not written), and it may tune the dial. It keys and stops
+ *  nothing there either, so the rest of this note holds. */
 export const PHONE_PANEL_IDS = [
   SCOPE_PANEL_ID,
   'rigscope',

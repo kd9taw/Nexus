@@ -20,7 +20,7 @@
 //! |---|---|---|
 //! | 2 | "Programs on TCI may transmit" is on; for CW, the CW tier as well | `Switch`, `Tier` |
 //! | 3 | no Stop held, no watchdog trip, TX armed, no context hold | `StopHold`, `WatchdogTrip`, `Disarmed`, `ContextHold` |
-//! | 4 | the radio's connection can transmit; for a `tci` over, a radio that takes the audio Nexus plays, not its own microphone | `Connection`, `RadioMic` |
+//! | 4 | the radio's connection can transmit; not in FreeDV, but Tune; for a `tci` over, a radio that takes the audio Nexus plays, not its own microphone | `Connection`, `FreeDv`, `RadioMic` |
 //! | 5 | the licence: a `tci` over across its whole passband, a microphone key as Nexus's own, Tune at its carrier, CW as Nexus's own CW; no `tci` over or microphone key where the class may send only CW and single-sideband voice, whatever the radio's mode | `Licence`, `VoiceOnly` |
 //! | 6 | nothing else owns the transmitter (a program re-asserting its own key passes, and its CW queues behind its own) | `Owner` |
 //! | 7 | no clock repair and no sign-in transmit hold (neither drops a key already held; CW is never admitted under either) | `ClockRepair`, `OnHold` |
@@ -251,6 +251,9 @@ impl Engine {
         }
         if self.connection_tx_refusal().is_some() {
             return Err(Refusal::Connection);
+        }
+        if ask != Ask::Tune && self.freedv_tx_refusal().is_some() {
+            return Err(Refusal::FreeDv);
         }
         if ask == Ask::Over && !self.tci_over_routed() {
             return Err(Refusal::RadioMic);

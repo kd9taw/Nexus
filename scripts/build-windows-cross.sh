@@ -42,6 +42,8 @@ for a in "$@"; do
     # A test build only: the switch that blocks one road to the shack at a time, for the bench.
     # Never a release: src-tauri's tests fail if a release workflow names it.
     --bench-road-switch) FEATURES+=,bench-road-switch ;;
+    # A test build only, like the one above: FreeDV can transmit.
+    --freedv-transmit) FEATURES+=,freedv-transmit ;;
     -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option: $a" ;;
   esac
@@ -200,6 +202,13 @@ ok "target/$TARGET/release/examples/win_smoke.exe"
 
 if [ "$MODEM_ONLY" = 1 ]; then bold "Modem exes done (--modem)."; exit 0; fi
 
+# 4b — nexus-radev2.exe, the program that decodes RADEV2, static like win_smoke. Here and not with
+# the GUI, so that release.yml builds its C sources in the step that has no key, as it does FFTW's;
+# the GUI run finds it built.
+bold "4b/5  FreeDV helper (nexus-radev2.exe)"
+bash "$REPO/scripts/build-freedv-helper.sh" "$TARGET"
+ok "nexus-radev2.exe staged"
+
 # 5 — the GUI app + offline installer (tempo.exe + NSIS) ---------------------
 if [ "$GUI" = 1 ]; then
   bold "5/5  GUI app + installer (Nexus.exe, NSIS)"
@@ -265,6 +274,16 @@ if [ "$GUI" = 1 ]; then
   no_sign=(); [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || no_sign=(--no-sign)
   ( cd "$REPO/src-tauri" && cargo tauri build --target "$TARGET" --features "$FEATURES" --bundles nsis "${no_sign[@]}" )
   ok "Nexus.exe + installer"
+  # Is the FreeDV helper in what was just made? Looked up in the installer itself, by its bytes.
+  if sevenzip=$(command -v 7z || command -v 7zz); then
+    setup=$(ls -t "${CARGO_TARGET_DIR:-$REPO/src-tauri/target}/$TARGET/release/bundle/nsis"/*-setup.exe | head -1)
+    unpacked="$(mktemp -d)"
+    "$sevenzip" x -y "-o$unpacked" "$setup" >/dev/null || die "could not unpack $setup"
+    bash "$REPO/scripts/check-freedv-package.sh" "$unpacked" "$REPO/src-tauri/resources/freedv/nexus-radev2.exe"
+    rm -rf "$unpacked"
+  else
+    warn "no 7z here: the installer was not opened to look for the FreeDV helper"
+  fi
 fi
 
 bold "Done ✓  Windows artifacts:"

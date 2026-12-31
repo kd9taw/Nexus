@@ -56,12 +56,22 @@ impl Engine {
             // On same-mode entry that would replace the cell being read. Peek
             // at that exact replacement without consuming or banking it here.
             let remembered = match self.dial_residency.as_ref() {
-                Some(r) if !r.band.is_empty() && &r.band == band && r.mode == mode => {
+                Some(r)
+                    if !r.band.is_empty()
+                        && &r.band == band
+                        && r.mode == mode
+                        && r.radev2 == self.radev2_in(mode) =>
+                {
                     self.resolve_dial_memory(band, mode, r.dial_mhz, r.sideband.clone())
                 }
                 _ => self.recall_dial_memory(band, mode),
             };
-            remembered.or_else(|| self.mode_home(mode))
+            let channel = || {
+                self.radev2_in(mode)
+                    .then(|| self.radev2_home(band))
+                    .flatten()
+            };
+            remembered.or_else(channel).or_else(|| self.mode_home(mode))
         } else {
             None
         };

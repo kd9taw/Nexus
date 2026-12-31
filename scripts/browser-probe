@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|moonpanel|cardheight|started|updatebanner|cardplace1|cardplace2|cardclose|wxcards|stripalarm|screenpopout|about
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|freedvscreen|moonpanel|cardheight|started|updatebanner|cardplace1|cardplace2|cardclose|wxcards|stripalarm|screenpopout|about
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -675,6 +675,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         a problem, and with the pointer on a menu's item; with Lock on it presses once and keys
                         nothing. A planted press must be caught (control) (ui/probe/spaceptt-probe.mjs; it builds
                         nothing)
+  --desktop freedvscreen RADEV2 as a mode of the Phone screen, on a made-up answer of the station's: a press
+                        on its mode button and PTT, Stop TX, Tune, the transmit strip, the dock and the scope keep
+                        their boxes at five windows and every text size; six mode buttons inside their group; no
+                        label of the pane cut in nine languages and every state; Stop TX topmost. A taller dock, six
+                        buttons in one line and a cut label must be caught (controls)
+                        (ui/probe/freedvscreen-probe.mjs; it builds nothing)
   --desktop started     a contact started and not logged, on Phone and CW in the real app at 1366×768 and 1920×1080,
                         in English, German and Russian at every text size and in every theme: Start, the folded Form
                         key and the tabs are marked until it is logged, the marks move nothing, Stop TX and PTT keep
@@ -767,8 +773,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         edge, inside the window, scrolling to the ticked band where it is too long (above
                         its button, with all the height there, where two rows do not fit below); one Esc
                         closes it and stops, and Stop TX is there again; a press on a heading closes it;
-                        no scroll bar, and no press anywhere on the list leaves it open
-                        (ui/probe/bandmenu-probe.mjs)
+                        no scroll bar, and no press anywhere on the list leaves it open; the same with
+                        RADEV2's channels under Phone's bands, whole in every language, the locked ones
+                        dead (ui/probe/bandmenu-probe.mjs)
   --desktop settings    Settings in the real app: every registry section, picked from the panel's
                         search, lands in view on its tab; every screen's gear names where it goes
                         and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the
@@ -862,7 +869,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext moonpanel cardheight about cardclose)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen moonpanel cardheight about cardclose)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (18), and ci.yml's matrix is 0..17; scripts/gates.test.mjs
@@ -1017,6 +1024,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # list 9: about 2010 s and 2100 s, at most 72 % of the cap with setup.
 # cardclose (2026-12-30) joined list 12, the lightest (1775 s), at one local run's time (about two minutes).
 # cqdxmenu (list 12) opens the Countries menu in nine languages as well since 2026-12-30: about 25 s in one local run, from 15 s.
+# freedvscreen (2026-12-30) joined list 12, among the lightest (1775 s), at one local run's time (about five minutes).
 DESKTOP_SHARDS=(
   "settings journeys profiles freeboard tempotall"
   "radioframestage sstvlayout contestpick globefills contestlog"
@@ -1030,7 +1038,7 @@ DESKTOP_SHARDS=(
   "shell1 satstop logbook rttyfit seamdrag mail"
   "boardeditwide topbar guided logwaiting radiosetup rotor"
   "shell2 ftdock radioframematrix overflow recallcard journeygrid"
-  "bandmenu radioframestagecw header moonpanel potastay cqdxmenu cardclose"
+  "bandmenu radioframestagecw header moonpanel potastay cqdxmenu cardclose freedvscreen"
   "boardsafety simplestop started wxcards freestage callcard"
   "overlaystop cardplace1 cardplace2 space txmeters jtty"
   "ftline digishell stopabove boardedit4k awardsstate radioswitch"
@@ -1221,6 +1229,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = mapkeys ] && exec node "$ROOT/ui/probe/mapkeys-probe.mjs"
   [ "$DESKTOP" = wxcards ] && exec node "$ROOT/ui/probe/wxcards-probe.mjs"
   [ "$DESKTOP" = spaceptt ] && exec node "$ROOT/ui/probe/spaceptt-probe.mjs"
+  [ "$DESKTOP" = freedvscreen ] && exec node "$ROOT/ui/probe/freedvscreen-probe.mjs"
   [ "$DESKTOP" = potastay ] && exec node "$ROOT/ui/probe/potastay-probe.mjs"
   [ "$DESKTOP" = started ] && exec node "$ROOT/ui/probe/started-probe.mjs"
   [ "$DESKTOP" = spotrev ] && exec node "$ROOT/ui/probe/spotrev-probe.mjs"

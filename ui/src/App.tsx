@@ -65,6 +65,7 @@ import { ALARM_CELL_VIEWS } from './features/alarmCellViews'
 import { keptFileMessage } from './features/keptFiles'
 import { intakeToast } from './features/logIntake'
 import { flexVoiceNeedsDax } from './features/flexDaxNote'
+import { FREEDV_ACTIONS } from './features/freedvActions'
 import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { useCrashReportNotice } from './useCrashReportNotice'
@@ -3966,7 +3967,7 @@ function App() {
     // and mode it is spotted on? If so, Hide worked leaves it alone.
     needAlerts: boardAlerts,
     // The Spot me in the board's head (SpotsSpotMe): the station's mode, which its comment names.
-    spotMe: { section: snap.radio.operatingMode, keyboardMode: snap.radio.keyboardMode, sideband: snap.radio.sideband, tier },
+    spotMe: { section: snap.radio.operatingMode, keyboardMode: snap.radio.keyboardMode, sideband: snap.radio.sideband, tier, radev2: snap.freedvNative?.selected },
   }
   const neededBoard = {
     // Un-gated by MODE FEATURE — the board's own per-mode toggles decide what shows,
@@ -4207,6 +4208,7 @@ function App() {
       pendingWork={pendingWork?.view === 'phone' ? pendingWork : null}
       // FreeDV's listeners are the station computer's own, and this is its window.
       freedvPane
+      freedvActions={FREEDV_ACTIONS}
       onConsumeWork={() => setPendingWork(null)}
       onSnap={setSnap}
       fieldDay={snap.fieldDay}

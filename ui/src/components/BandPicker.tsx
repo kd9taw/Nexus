@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import type { AppSnapshot, BandChannel } from '../types'
 import { getLicensedBandPlan, pickBand } from '../api'
 import { bandChipInk, bandColor } from '../bandColors'
-import { BandMenu, type BandMenuItem } from './BandMenu'
+import { BandMenu, type BandMenuChannel, type BandMenuItem } from './BandMenu'
 import { t } from '../i18n'
 import { showWhenDriving } from '../features/drivingRefusal'
 import { phoneOutsideBandPlan } from '../bandPlanAdvice'
@@ -25,6 +25,8 @@ interface Props {
   /** Open the Satellites screen on the bird with this NORAD id. Given, the menu ends with a
    * QO-100 row; absent (Satellites switched off, a window with no Satellites screen), it does not. */
   onOpenSatellite?: (norad: number) => void
+  /** The channels to list under a band (RADEV2's, on Phone). */
+  channels?: (band: string) => BandMenuChannel[]
 }
 
 /** QO-100 (Es'hail-2). Its row OPENS THE SATELLITES SCREEN on the bird rather than tuning here:
@@ -71,7 +73,7 @@ export function useLicensedBandPick(mode: string, radioId: AppSnapshot['activeRa
  * outside privileges (transmit hard-blocked by the engine). Open-mode operators see all bands
  * and never the lock.
  */
-export function BandPicker({ snap, mode, onSnap, onOpenSatellite }: Props) {
+export function BandPicker({ snap, mode, onSnap, onOpenSatellite, channels }: Props) {
   const { plan, pick } = useLicensedBandPick(mode, snap.activeRadioId, onSnap)
 
   const onPick = (band: string) => {
@@ -120,7 +122,7 @@ export function BandPicker({ snap, mode, onSnap, onOpenSatellite }: Props) {
         items={[
           ...(!known && snap.radio.band ? [snap.radio.band] : []),
           ...plan.map((c) => c.band),
-        ].map((band): BandMenuItem => ({ value: band, label: band, conditionBand: band })).concat(
+        ].map((band): BandMenuItem => ({ value: band, label: band, conditionBand: band, channels: channels?.(band) })).concat(
           onOpenSatellite
             ? [{ value: QO100_ITEM, label: t('bandPicker.qo100.label'), conditionBand: '3cm', title: t('bandPicker.qo100.title') }]
             : [],

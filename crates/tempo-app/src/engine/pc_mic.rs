@@ -49,9 +49,12 @@
 //! hold has no length of its own: it ends with the over, by every stop above, and the client puts
 //! the mic back only after the radio has proved the unkey. The voice keyer's switch is the same
 //! switch, bounded by its message instead.
+//!
+//! ## In FreeDV
+//! The same over, with FreeDV's modem between the microphone and the feed: `engine/freedv_tx.rs`.
 use super::{now_unix_millis, now_unix_secs, Engine};
 use crate::dto::{PcMicCause, PcMicEnded};
-use crate::mic::{MicDrop, MicFeed, MicFrame, MicGates, MicLatch, MicTick, PC_MIC};
+use crate::mic::{MicDrop, MicFeed, MicFrame, MicGates, MicLatch, MicMode, MicTick, PC_MIC};
 use crate::settings::OperatingMode;
 use std::time::Instant;
 
@@ -79,7 +82,11 @@ const SILENT_PRESS: std::time::Duration = std::time::Duration::from_millis(1_000
 /// The computer microphone's over and what it needs.
 pub(crate) struct PcMicState {
     pub(crate) over: MicLatch,
-    feed: MicFeed,
+    /// Its numbers, and its name in the log: [`PC_MIC`], or FreeDV's.
+    mode: MicMode,
+    /// The way through FreeDV's modem, for an over that takes it. `None`: a voice over.
+    pub(super) modem: Option<super::freedv_tx::ToModem>,
+    pub(super) feed: MicFeed,
     /// One-shot abort: the loop flushes the output ring and unkeys, then clears it.
     abort: bool,
     /// The radio the over armed on: a switch to another radio ends it.
@@ -87,13 +94,13 @@ pub(crate) struct PcMicState {
     /// The device the over armed with: choosing another ends it.
     device: String,
     /// The microphone's own sample clock since the arm, and its frame sequence.
-    media: u64,
+    pub(super) media: u64,
     seq: u64,
     /// Audio short of a whole frame, carried to the next delivery.
-    partial: Vec<f32>,
+    pub(super) partial: Vec<f32>,
     /// Moves at every arm: the radio loop closes and reopens the microphone for a new over, so
     /// nothing captured before a quick re-press reaches it, and the old over's stop is taken first.
-    gen: u64,
+    pub(super) gen: u64,
     /// When the keyed over's unbroken run of digital silence began ([`DIGITAL_SILENCE_LIMIT_MS`]).
     silent_since: Option<Instant>,
     /// Why the last over ended or never keyed, when the operator did not choose it (the status lane).
@@ -110,6 +117,8 @@ pub(crate) struct PcMicState {
     /// When the over armed (the press): a release of an over that never keyed says why only when
     /// PTT was held [`SILENT_PRESS`] or more.
     pub(super) armed_at: Option<Instant>,
+    /// The over's last tick ([`Engine::poll_pc_mic`]).
+    pub(super) polled_at: Option<Instant>,
     /// What this over has handed the transmitter: samples, and the loudest of them (full scale 1.0),
     /// for the diagnostic log's line at its end. A "PTT keys but no audio goes out" report reads
     /// there whether any voice reached the sound card, and how loud.
@@ -121,6 +130,8 @@ impl Default for PcMicState {
     fn default() -> Self {
         Self {
             over: MicLatch::new(PC_MIC),
+            mode: PC_MIC,
+            modem: None,
             feed: MicFeed::new(&PC_MIC),
             abort: false,
             radio: None,
@@ -136,6 +147,7 @@ impl Default for PcMicState {
             dax_hold: None,
             on_dax: false,
             armed_at: None,
+            polled_at: None,
             sent: 0,
             peak: 0.0,
         }
@@ -149,6 +161,8 @@ pub struct PcMicSource {
     pub device: String,
     /// The over this capture is for ([`PcMicState::gen`]): a new one is a new capture.
     pub gen: u64,
+    /// The rate its audio is wanted at: the transmit route's, or FreeDV's speech.
+    pub rate_hz: u32,
 }
 
 /// What the device guard says of two input names (`tempo_audio::notify_sound::same_input`).
@@ -162,9 +176,20 @@ pub enum SameInput {
 
 impl Engine {
     /// Whether the operator's PTT press feeds this computer's microphone: the active radio's switch
-    /// is on, and the station is in Phone. Nothing else (FT, CW, the keyboard modes) ever does.
+    /// is on, and the station is in Phone. Nothing else (FT, CW, the keyboard modes) ever does. In
+    /// FreeDV it does whatever the switch says: the modem has no other way to the operator's voice.
     pub fn pc_mic_wanted(&self) -> bool {
-        self.settings.pc_mic && self.settings.operating_mode == OperatingMode::Phone
+        (self.settings.pc_mic && self.settings.operating_mode == OperatingMode::Phone)
+            || self.freedv_transmits()
+    }
+
+    /// The licence and the connection for the over a press makes now ([`Self::tx_allowed`]). In
+    /// FreeDV that term refuses every key, and this over alone is judged without it, as Tune is.
+    fn pc_mic_tx_allowed(&self) -> bool {
+        match self.freedv_transmits() {
+            true => self.freedv_license_allows(),
+            false => self.tx_allowed(),
+        }
     }
 
     /// Whether a computer-microphone over is armed or keyed.
@@ -190,13 +215,20 @@ impl Engine {
             // arms, on its own capture, as a quick re-press always has.
             self.drop_pc_mic();
         }
+        let freedv = self.freedv_transmits();
+        let mode = if freedv { crate::mic::FREEDV } else { PC_MIC };
+        // FreeDV refuses every key but this one; the radio's own locks refuse this one too.
+        let dial_lock = match freedv {
+            true => self.dial_unknown_log(),
+            false => self.dial_lock_log(),
+        };
         let gate = if !self.pc_mic_wanted() {
             Some("not in Phone with the switch on")
         } else if !self.tx_enabled {
             Some("TX is off")
-        } else if let Some(why) = self.dial_lock_log() {
+        } else if let Some(why) = dial_lock {
             Some(why)
-        } else if !self.tx_allowed() {
+        } else if !self.pc_mic_tx_allowed() {
             Some("transmit is not allowed here (license or connection)")
         } else if self.tuning {
             Some("a tune is running")
@@ -204,12 +236,14 @@ impl Engine {
             Some("a clock repair holds transmit")
         } else if self.remote_transmit_held() {
             Some("a newly signed-in device holds transmit")
+        } else if let Some(why) = self.connection_tx_refusal() {
+            Some(why)
         } else {
-            self.connection_tx_refusal()
+            freedv.then(|| self.freedv_not_ready()).flatten()
         };
         if let Some(gate) = gate {
             // The cockpit says each of these on screen at the press; the log keeps it too.
-            tempo_core::applog::info("tx", &format!("{} over not armed: {gate}", PC_MIC.name));
+            tempo_core::applog::info("tx", &format!("{} over not armed: {gate}", mode.name));
             return false;
         }
         // Something else holds the transmitter (a voice-keyer message queued or playing among
@@ -219,7 +253,7 @@ impl Engine {
                 "tx",
                 &format!(
                     "{} over refused: {owner:?} holds the transmitter",
-                    PC_MIC.name
+                    mode.name
                 ),
             );
             self.note_pc_mic(PcMicCause::Busy);
@@ -234,6 +268,10 @@ impl Engine {
             self.note_pc_mic(cause);
             return false;
         }
+        self.pc_mic.mode = mode;
+        self.pc_mic.over = MicLatch::new(mode);
+        self.pc_mic.feed = MicFeed::new(&mode);
+        self.pc_mic.modem = self.freedv_modem_for_an_over();
         self.pc_mic.over.arm();
         self.pc_mic.gen += 1;
         self.pc_mic.feed.open();
@@ -254,10 +292,7 @@ impl Engine {
             "tx",
             &format!(
                 "{} over armed: microphone {:?}, gain {:+.1} dB, TX audio level {:.2}",
-                PC_MIC.name,
-                self.pc_mic.device,
-                self.settings.pc_mic_gain_db,
-                self.settings.tx_level
+                mode.name, self.pc_mic.device, self.settings.pc_mic_gain_db, self.settings.tx_level
             ),
         );
         self.pc_mic.on_dax = false;
@@ -310,12 +345,33 @@ impl Engine {
             let waits_on_dax = self.pc_mic.dax_hold.is_some() && !self.pc_mic.on_dax;
             // Nor while it waited on the radio's answer, which the status line says.
             let silent = self.pc_mic.over.active() && held_long && !waits_on_dax && !self.key_waits;
+            if silent && self.freedv_modem_owes() {
+                self.freedv_modem_failed();
+                return;
+            }
             self.drop_pc_mic();
             if silent {
                 self.note_pc_mic(PcMicCause::Silent);
             }
             return;
         }
+        // In FreeDV what the modem still owes the over comes after this, its end signal last.
+        let tail_ms = if self.end_freedv_speech() {
+            super::freedv_tx::RELEASE_TAIL_MS
+        } else {
+            self.keep_for_the_tail(at);
+            RELEASE_TAIL_MS
+        };
+        // An over held back by the amplifier TX delay plays behind the microphone by the delay plus
+        // the radio's key time, so its release lets exactly that much more play out: 200 ms + the
+        // delay + the key time, and every word spoken up to the release still goes.
+        let until = at + std::time::Duration::from_millis(tail_ms) + self.pc_mic.over.behind();
+        self.pc_mic.over.release_by(until);
+        self.pc_mic.tail = Some(until);
+    }
+
+    /// The microphone's audio up to the release at `at` stays for the over, and the feed closes.
+    fn keep_for_the_tail(&mut self, at: Instant) {
         // The part of a frame captured before the release, made whole with silence.
         if !self.pc_mic.partial.is_empty() {
             let mut frame = std::mem::take(&mut self.pc_mic.partial);
@@ -324,13 +380,6 @@ impl Engine {
         }
         self.pc_mic.held = self.pc_mic.feed.take();
         self.pc_mic.feed.close();
-        // An over held back by the amplifier TX delay plays behind the microphone by the delay plus
-        // the radio's key time, so its release lets exactly that much more play out: 200 ms + the
-        // delay + the key time, and every word spoken up to the release still goes.
-        let until =
-            at + std::time::Duration::from_millis(RELEASE_TAIL_MS) + self.pc_mic.over.behind();
-        self.pc_mic.over.release_by(until);
-        self.pc_mic.tail = Some(until);
     }
 
     /// End the computer-microphone over NOW: the ONE kill path. The feed closes first, so nothing
@@ -342,7 +391,7 @@ impl Engine {
                 "tx",
                 &format!(
                     "{} over closed: {}, {} ms of audio sent, peak {}",
-                    PC_MIC.name,
+                    self.pc_mic.mode.name,
                     if self.pc_mic.over.keyed() {
                         "keyed"
                     } else {
@@ -354,6 +403,7 @@ impl Engine {
             );
         }
         self.pc_mic.feed.close();
+        self.pc_mic.modem = None;
         self.pc_mic.partial.clear();
         self.pc_mic.held.clear();
         self.pc_mic.tail = None;
@@ -364,7 +414,7 @@ impl Engine {
     }
 
     /// [`Self::drop_pc_mic`], recording why for the operator.
-    fn drop_pc_mic_for(&mut self, cause: PcMicCause) {
+    pub(super) fn drop_pc_mic_for(&mut self, cause: PcMicCause) {
         // In the release's tail the over was ending by the operator's own act: only a watchdog
         // trip, which also turned TX off, is worth the operator's attention.
         let note = self.pc_mic.over.active()
@@ -378,7 +428,10 @@ impl Engine {
     fn note_pc_mic(&mut self, cause: PcMicCause) {
         tempo_core::applog::info(
             "tx",
-            &format!("{} over not keyed or ended: {cause:?}", PC_MIC.name),
+            &format!(
+                "{} over not keyed or ended: {cause:?}",
+                self.pc_mic.mode.name
+            ),
         );
         self.pc_mic.ended = Some(PcMicEnded {
             at: now_unix_secs(),
@@ -476,6 +529,11 @@ impl Engine {
         self.pc_mic.dax_hold.filter(|_| self.pc_mic.over.active())
     }
 
+    /// The over on the DAX hold may not key yet: the radio does not take Nexus's DAX.
+    pub(super) fn pc_mic_waits_on_dax(&self) -> bool {
+        self.pc_mic.dax_hold.is_some() && !self.pc_mic.on_dax
+    }
+
     /// The radio loop's word, before each [`Self::poll_pc_mic`], on whether the radio takes the
     /// over on the DAX hold's audio from Nexus's DAX: before the key, it reports DAX on Nexus's own
     /// transmit stream, the route is in, and nothing is keyed; while keyed, it still reports DAX on
@@ -509,6 +567,10 @@ impl Engine {
         self.pc_mic.over.active().then(|| PcMicSource {
             device: self.pc_mic.device.clone(),
             gen: self.pc_mic.gen,
+            rate_hz: match self.pc_mic.modem {
+                Some(_) => super::freedv_tx::SPEECH_RATE,
+                None => PC_MIC.rate_hz,
+            },
         })
     }
 
@@ -522,13 +584,24 @@ impl Engine {
         });
     }
 
-    /// Audio the microphone delivered (12 kHz mono, as captured), arriving `at`: the gain applied,
+    /// Audio the microphone delivered (mono at [`PcMicSource::rate_hz`]), arriving `at`: the gain applied,
     /// clipped to full scale, and offered to the over in 20 ms frames. The feed takes nothing while
     /// no over is armed, so audio captured before the press or after the release goes nowhere.
     pub fn push_pc_mic(&mut self, samples: &[f32], at: Instant) {
-        if !self.pc_mic.feed.is_open() {
+        if !self.pc_mic.feed.is_open() || self.pc_mic.tail.is_some() {
             return;
         }
+        let freedv = self.pc_mic.modem.is_some();
+        if freedv && self.freedv_key_waits() {
+            // The modem hears nothing the radio may not send yet.
+            self.pc_mic.partial.clear();
+            return;
+        }
+        let whole = if freedv {
+            super::freedv_tx::SPEECH
+        } else {
+            FRAME
+        };
         let gain_db = self.settings.pc_mic_gain_db;
         let gain_db = if gain_db.is_finite() {
             gain_db.clamp(GAIN_DB_MIN, GAIN_DB_MAX)
@@ -543,8 +616,8 @@ impl Engine {
                 0.0
             }
         }));
-        while self.pc_mic.partial.len() >= FRAME {
-            let rest = self.pc_mic.partial.split_off(FRAME);
+        while self.pc_mic.partial.len() >= whole {
+            let rest = self.pc_mic.partial.split_off(whole);
             let frame = std::mem::replace(&mut self.pc_mic.partial, rest);
             // Digital silence (every sample exactly zero) never STARTS an over: a stalled or muted
             // device that keeps calling back with zeros keys nothing. Once the over is keyed it is
@@ -561,17 +634,20 @@ impl Engine {
             } else {
                 self.pc_mic.silent_since = None;
             }
-            self.offer_pc_mic_frame(frame, at);
+            match &mut self.pc_mic.modem {
+                Some(modem) => modem.speak(&frame),
+                None => self.offer_pc_mic_frame(frame, at),
+            }
         }
     }
 
     /// Offer one whole frame to the over's feed, next on its sample clock. A frame the feed
     /// refuses (closed, or full: the loop stopped reading) is a moment of silence, as a lost one
     /// is; the gap ends an over that gets none.
-    fn offer_pc_mic_frame(&mut self, samples: Vec<f32>, at: Instant) {
+    pub(super) fn offer_pc_mic_frame(&mut self, samples: Vec<f32>, at: Instant) {
         self.pc_mic.seq += 1;
         let media = self.pc_mic.media;
-        self.pc_mic.media += FRAME as u64;
+        self.pc_mic.media += samples.len() as u64;
         let _ = self.pc_mic.feed.push(MicFrame {
             seq: self.pc_mic.seq,
             media,
@@ -603,11 +679,16 @@ impl Engine {
         let was_keyed = self.pc_mic.over.keyed();
         let same_source = self.pc_mic.radio == Some(self.settings.active_radio)
             && self.settings.pc_mic_device.trim() == self.pc_mic.device;
+        // FreeDV picked or left under the over, or the station's call changed: it is another's.
+        let same_mode = self.freedv_carries_this_over();
         let gates = MicGates {
             tx_enabled: self.tx_enabled,
-            tx_allowed: self.tx_allowed(),
+            tx_allowed: self.pc_mic_tx_allowed(),
             tuning: self.tuning,
-            in_section: self.pc_mic_wanted() && same_source && (hold || !self.flex_radio_has_mic),
+            in_section: self.pc_mic_wanted()
+                && same_mode
+                && same_source
+                && (hold || !self.flex_radio_has_mic),
             // The operator's own hold: the release ends the over directly, so while it is armed
             // the hold is held.
             presence: true,
@@ -633,6 +714,7 @@ impl Engine {
         }
         let budget_ms = budget_ms.clamp(0.0, PC_MIC.max_push_ms as f64);
         let budget = (budget_ms * f64::from(PC_MIC.rate_hz) / 1000.0) as usize;
+        self.pc_mic.polled_at = Some(now);
         let mut res = self.pc_mic.over.tick(gates, arrived, budget);
         // A gap the latch raised with the microphone's audio still arriving is the station's own
         // stall, where the loop came back to the over late. (The digital-silence limit below raises
@@ -666,17 +748,20 @@ impl Engine {
                 res.tick = MicTick::Idle;
             } else if res.drop == Some(MicDrop::Drained)
                 && now < until
-                && self
-                    .pc_mic
-                    .over
-                    .fed_until()
-                    .is_some_and(|played| now < played)
+                && (self.freedv_end_owed()
+                    || self
+                        .pc_mic
+                        .over
+                        .fed_until()
+                        .is_some_and(|played| now < played))
             {
-                // Everything is fed and still playing: stay keyed until it has.
+                // Everything is fed and still playing, or FreeDV's end signal is still to come:
+                // stay keyed until it has.
                 res.drop = None;
                 res.tick = MicTick::Ahead;
             }
         }
+        let modem_silent = res.drop == Some(MicDrop::AudioGap) && self.freedv_modem_owes();
         if res.drop.is_none()
             && self.pc_mic.tail.is_none()
             && self.pc_mic.over.keyed()
@@ -701,6 +786,8 @@ impl Engine {
                 }
                 MicDrop::Ceiling => self.drop_pc_mic_for(PcMicCause::Ceiling),
                 MicDrop::AudioGap if stalled => self.pc_mic_stalled(now),
+                // The modem's silence, not the microphone's.
+                MicDrop::AudioGap if modem_silent => self.freedv_modem_failed(),
                 MicDrop::AudioGap => self.drop_pc_mic_for(PcMicCause::NoAudio),
                 // A gate went down under the over (TX Off, a QSY out of the licence, a tune,
                 // leaving Phone, the switch, another radio or microphone, a new transmit route,
@@ -714,12 +801,15 @@ impl Engine {
                 // the hold is the operator's own.)
                 MicDrop::Presence | MicDrop::Drained => self.drop_pc_mic(),
             }
-            tempo_core::applog::info("tx", &format!("{} over ended: {why:?}", PC_MIC.name));
+            tempo_core::applog::info(
+                "tx",
+                &format!("{} over ended: {why:?}", self.pc_mic.mode.name),
+            );
         }
         match &res.tick {
             MicTick::Key => {
                 self.pc_mic.ended = None; // this over keyed: the last one's reason is old news
-                tempo_core::applog::info("tx", &format!("{} over keying", PC_MIC.name));
+                tempo_core::applog::info("tx", &format!("{} over keying", self.pc_mic.mode.name));
             }
             MicTick::Samples(buf) => {
                 self.pc_mic.sent += buf.len();

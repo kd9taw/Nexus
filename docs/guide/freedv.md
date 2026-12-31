@@ -1,7 +1,8 @@
 # FreeDV beside Nexus
 
-[FreeDV](https://freedv.org) is free digital voice for HF. Nexus does not encode or decode FreeDV
-itself: you run FreeDV's own app (freedv-gui) beside Nexus. Nexus owns the radio and shares it with
+[FreeDV](https://freedv.org) is free digital voice for HF. To **listen**, Nexus needs nothing else:
+**RADEV2** on the Phone screen receives it ([below](#listening-in-nexus-radev2)). To **talk**, you run
+FreeDV's own app (freedv-gui) beside Nexus. Nexus owns the radio and shares it with
 FreeDV; FreeDV does the digital voice. When you log a contact in FreeDV, it lands in the Nexus log
 by itself, and the Phone screen can list the calls FreeDV hears.
 
@@ -11,6 +12,51 @@ FreeDV 3.0 and FreeDV 2.4; where they differ, both are given.
 **FreeDV 3.0 and 2.4 cannot hear each other.** FreeDV 3.0 has one digital mode, RADE V2. RADE V1
 and the older FreeDV modes are gone from it, and 2.4 has no RADE V2. Agree on the version with the
 station you want to work.
+
+## Listening in Nexus: RADEV2
+
+On the Phone screen press **RADEV2**, the sixth mode button. Nexus sets the radio to USB, on every
+band, and you hear the decoded voice where you hear the radio's receive audio (**Settings ▸ Radio ▸
+Receive audio on this computer ▸ Play receive audio here**; the panel says so when that is off, with
+a button). RADEV2 is FreeDV 3.0's mode; FreeDV 2.4 and older cannot be heard with it. A gray
+RADEV2 button means that your build of Nexus came without it.
+
+The **RADEV2** panel shows whether a station is received, its signal, how far off tune it is
+(**Center** moves the dial), the squelch, and the calls heard. **Voice** and **Band** switch between
+the decoded voice and the band as it is. A call that is dimmed and says **heard once** may be wrong:
+wait for it again, or listen for it by voice. A click on a call puts it in the log line. Contacts are
+logged as **FreeDV** while RADEV2 is on: that is this mode's name in ADIF, the format logs are kept
+in. Nexus logs nothing by itself.
+
+**RADEV2 only receives.** PTT, the Space bar, the voice keyer, a logger and Nexus Remote are all
+refused while it is on, and a press says so: choose USB or LSB to talk. **Tune** still sends
+its plain carrier, and Stop TX stops it.
+
+- **The radio's own microphone key, a foot switch at the radio and the radio's VOX are not Nexus's.**
+  They key the radio in RADEV2 too, and what goes out is plain USB voice. Nexus cannot stop them.
+  While one of them is on, the panel says **Your radio is sending plain USB voice, not RADEV2.** It
+  can say so only where the radio reports its PTT to Nexus over CAT; with one that does not, nothing
+  on the screen shows it.
+- **RADEV2 stays on** when you press a band button, change to your other radio, or go to CW or FT8 and
+  come back to Phone. It ends when you press another mode button, click a phone spot, or tune to a
+  repeater, an FM channel or an SSTV channel.
+- **The band menu lists the channels** while RADEV2 is the mode: FreeDV's own list
+  ([below](#7-where-freedv-is-the-channels)), each under its band. A press tunes there and stays in
+  RADEV2; the panel has the same channels of the band you are on as buttons. A channel with a lock
+  cannot be picked, and the row says why: your license does not cover it, or it is outside the band
+  where your call sign is from. **only where allowed** means that some countries do not allow it and
+  Nexus does not know whether yours does. The menu shows the bands it always shows: a band your
+  license has no phone on is listed too, with its channels locked.
+- **A band button takes you to the band's first channel** that you may use for certain, until you
+  have tuned the band yourself in RADEV2; from then on it brings you back to where you were. On a
+  band with no such channel it goes where it goes in USB and LSB.
+  Nexus remembers RADEV2's frequencies apart from those of USB and LSB, until it is closed.
+- **If RADEV2 stops,** Nexus starts it again, three times at most. It is a program of its own that
+  comes with Nexus, **nexus-radev2** in Task Manager. If it does not come back, the panel says so and you hear the radio's plain sound again. PTT is still refused then: choose USB
+  or LSB, or press **Start again** in the panel.
+- **Listen in Nexus Remote** carries the band as the radio hears it, not the decoded voice.
+
+The rest of this page is about FreeDV's own app beside Nexus.
 
 ## 1. Rig control: FreeDV talks to the radio through Nexus
 
