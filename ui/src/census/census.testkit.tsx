@@ -432,7 +432,9 @@ async function mount(job: Job): Promise<void> {
   // App names the window after the section on screen; a section that fell back to another one (it is
   // switched off, or its hash is not honoured) would otherwise be read as itself.
   const label = job.section === 'connect' ? t('features.connect.windowTitle') : featureById(job.section as FeatureId)?.label
-  const title = t('shell.windowTitle', { section: label ?? job.section })
+  const section = label ?? job.section
+  const own = (await f.answers.getOwnLogbook?.()) as { profile: string } | undefined
+  const title = own ? t('shell.windowTitle.ownLogbook', { section, name: own.profile }) : t('shell.windowTitle', { section })
   if (document.title !== title) throw new Error(`census: #${job.section} did not open ${job.section} in the ${job.fixture} fixture (the window reads "${document.title}")`)
   // Settings' list keeps the mode pages in a fold until the operator is on one or opens it. It is opened here, by its
   // own key, so those pages are walked as deep as the others; the key itself is counted with the rest.

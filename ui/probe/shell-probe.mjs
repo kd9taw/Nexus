@@ -784,6 +784,8 @@ try {
       const stops = [...document.querySelectorAll('.op-btn.stop')].filter((b) => !b.closest('[hidden]') && b.getBoundingClientRect().width > 0)
       const out = []
       if (!whole(strip.getBoundingClientRect()) || !onTop(strip) || strip.scrollWidth > strip.clientWidth + 1) out.push('the sentence is not whole on screen')
+      const hide = strip.querySelector('button')
+      if (!hide || !whole(hide.getBoundingClientRect()) || !onTop(hide) || hide.scrollWidth > hide.clientWidth + 1) out.push('Hide is not whole on screen')
       if (!stops.length) out.push('Stop TX is not drawn')
       for (const b of stops) {
         if (!whole(b.getBoundingClientRect())) out.push('Stop TX is not whole in the window')

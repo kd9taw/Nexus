@@ -10,7 +10,7 @@ import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, use
 import { confirmDialog } from '../confirm'
 import { oneLineTyped } from '../typedInput'
 import { t } from '../i18n'
-import { askUpload, useOwnLogbook } from '../features/ownLogbook'
+import { askQrzSync, askUpload, useOwnLogbook } from '../features/ownLogbook'
 import { T } from '../i18n/T'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Activation, ImportStats, LogExport, LoggedActivation, LoggedQso, UploadReport, UploadStatus } from '../types'
@@ -3189,7 +3189,9 @@ export function Logbook({
               // Two-way QRZ Logbook sync existed but hid in Settings — the operator asked
               // for exactly this and couldn't find it (2026-07-21). Same command, surfaced
               // where log work happens; needs the per-logbook API key from Settings.
-              const r = await withErrorToast(() => syncQrz(), t('logbook.qrzSync.failed'))
+              const yes = await askQrzSync()
+              if (!yes) return
+              const r = await withErrorToast(() => syncQrz(...yes), t('logbook.qrzSync.failed'))
               if (r) {
                 pushToast(
                   t('logbook.qrzSync.done', {

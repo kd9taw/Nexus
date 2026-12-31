@@ -1005,6 +1005,13 @@ fn it_warns_only_while_nobody_takes_what_other_programs_send_to_the_station() {
     drop(elsewhere);
     says("tempo", r#"{"freedvLog":false}"#);
     assert_eq!(warns(), None, "the station takes none either");
+    // Port 0 is "off", as it is to the listener.
+    says("tempo", r#"{"freedvLogPort":0}"#);
+    assert_eq!(warns(), None, "the station's port 0 takes none");
+    says("tempo-EVENT-2026", r#"{"freedvLogPort":0}"#);
+    assert_eq!(warns(), None, "both on port 0");
+    says("tempo", "{}");
+    assert_eq!(warns(), Some(2239), "this window's port 0 takes none");
 
     says("tempo", "{}");
     says("tempo-EVENT-2026", r#"{"freedvLogPort":2239}"#);
@@ -1078,25 +1085,70 @@ fn nothing_goes_up_by_hand_from_an_own_logbook_without_the_yes_that_names_it() {
     );
 }
 
-/// Every command that uploads at a press asks for the yes before it does anything.
+/// ⛔ Sync QRZ, against a pretend QRZ whose book holds one contact, in a window on its own logbook and
+/// in the same profile on the station's: without the yes QRZ is asked nothing and nothing is added.
 #[test]
-fn every_upload_by_hand_asks_for_the_yes_first() {
+fn a_qrz_book_is_copied_into_an_own_logbook_only_on_the_yes_that_names_it() {
+    let test = "a_qrz_book_is_copied_into_an_own_logbook_only_on_the_yes_that_names_it";
+    let Ok(child) = std::env::var(CHILD) else {
+        return in_a_window_of_its_own(test);
+    };
+    std::fs::create_dir_all(config_base().join("tempo")).unwrap();
+    let own = child == "own";
+    if own {
+        choose(&config_base(), active_profile(), None, true).unwrap();
+    }
+    // What the press leaves behind: how often QRZ was asked, and how many contacts came in.
+    let press = |yes: Option<&str>| {
+        let asked = std::cell::Cell::new(0);
+        let qrz = |_: String| {
+            asked.set(asked.get() + 1);
+            Ok(
+                "RESULT=OK&COUNT=1&ADIF=&lt;CALL:4&gt;W1AW&lt;BAND:3&gt;20m&lt;MODE:3&gt;FT8\
+                &lt;QSO_DATE:8&gt;20261201&lt;TIME_ON:6&gt;120000&lt;APP_QRZLOG_LOGID:4&gt;1000\
+                &lt;EOR&gt;"
+                    .to_string(),
+            )
+        };
+        let engine = Engine::new("K2DEF", "FN31", 0);
+        let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(engine));
+        let added = sync_by_hand(yes).map(|()| {
+            crate::sync_qrz_with(&engine, ("a-book", 0), "not-a-key", &qrz, false, true)
+                .map_err(|f| f.message.into_string())
+                .expect("the pretend QRZ answers")
+                .added
+        });
+        (asked.get(), added.ok())
+    };
+    let copied = (1, Some(1));
+    for no in [None, Some("FIELD-DAY")] {
+        assert_eq!(press(no), if own { (0, None) } else { copied }, "{no:?}");
+    }
+    assert_eq!(press(Some("EVENT-2026")), copied);
+}
+
+/// Every command that uploads at a press, or copies a QRZ logbook in, asks for the yes before it does
+/// anything.
+#[test]
+fn every_press_that_needs_the_yes_asks_for_it_first() {
     let src = include_str!("../lib.rs");
-    for command in [
-        "upload_lotw_report",
-        "lotw_fix_sat_bands",
-        "qrz_push_qso",
-        "qrz_correct_apply",
-        "clublog_push_qso",
-        "eqsl_push_qso",
-        "hrdlog_push_qso",
-        "wrl_push_qso",
+    for (command, asks) in [
+        ("upload_lotw_report", "upload_by_hand"),
+        ("lotw_fix_sat_bands", "upload_by_hand"),
+        ("qrz_push_qso", "upload_by_hand"),
+        ("qrz_correct_apply", "upload_by_hand"),
+        ("clublog_push_qso", "upload_by_hand"),
+        ("eqsl_push_qso", "upload_by_hand"),
+        ("hrdlog_push_qso", "upload_by_hand"),
+        ("wrl_push_qso", "upload_by_hand"),
+        ("sync_qrz", "sync_by_hand"),
     ] {
         let from = &src[src.find(&format!("\nasync fn {command}(")).expect(command)..];
         let body = &from[from.find("> {\n").expect("a body") + 4..];
         let first = body.lines().next().unwrap().trim();
         assert_eq!(
-            first, "own_logbook::upload_by_hand(logbook.as_deref())?;",
+            first,
+            format!("own_logbook::{asks}(logbook.as_deref())?;"),
             "`{command}`"
         );
     }

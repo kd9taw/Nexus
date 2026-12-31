@@ -2857,11 +2857,13 @@ brings that window forward.
 programs log**) belongs to the station's logbook. A window on its own logbook never takes it,
 whichever window you started first, so while no window of the station is open, those contacts are
 not logged in Nexus. The window then says so in a strip across the top, on every screen, until a
-window of the station is open or this window has a port of its own. The strip is there whether or
-not a program is sending, and the sending program is not told: these programs send a contact
-without waiting for an answer, so it can look logged there. To log a program's contacts in the
-profile's logbook, turn the switch on in that window with another port, and set the same port in
-the program. Following another program's decodes works by the same rule.
+window of the station is open or this window has a port of its own. **Hide until the next start**
+puts the strip away: it stays hidden until you start Nexus again, even if a window of the station
+opens and closes in the meantime. The strip is there whether or not a program is sending, and the
+sending program is not told: these programs send a contact without waiting for an answer, so it can
+look logged there. To log a program's contacts in the profile's logbook, turn the switch on in that
+window with another port, and set the same port in the program. Following another program's decodes
+works by the same rule.
 
 ⚠️ **Automatic uploads and sending start switched off after a change.** Your logins (QRZ,
 LoTW, Club Log, eQSL and the rest) are the computer's, so a contact made for the event would
@@ -2877,9 +2879,16 @@ first: the question names the logbook, how many contacts would go and the servic
 sent unless you answer **Upload**. That holds for **Upload to LoTW** and the satellite band
 correction, for the uploads and the QRZ correction of a single contact in the Logbook, and for the
 buttons in Awards. Saving a login for QRZ Logbook, Club Log or eQSL here asks the same before it
-sends contacts you already have. A window on the station's logbook does not ask. ⚠️ **Sync QRZ** adds every contact in the QRZ
-logbook that its key opens. With the station's key those are the station's contacts, so leave that
-button alone unless the key is for the event's own QRZ logbook.
+sends contacts you already have, while that service's upload switch is off. With the switch already
+on, the switch is the yes, and saving the login sends them without asking. A window on the station's
+logbook does not ask.
+
+⚠️ **Sync QRZ** in the Logbook, and **Sync from QRZ now** in Settings, go the other way: they add
+every contact in the QRZ logbook that its key opens. With the station's key those are the station's
+contacts. So here they ask first, and the question names both logbooks: your QRZ logbook and this
+profile's. Nothing is fetched or added unless you answer **Copy**. **Pull confirmations
+automatically** adds the same contacts and does not ask: turn it on here only if the key is for the
+event's own QRZ logbook.
 
 Two things are not offered in such a window, because they give access to the station: Remote
 and the shared station log. Use the main Nexus window for both. A copy made by **Automatic log

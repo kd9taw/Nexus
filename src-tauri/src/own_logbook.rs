@@ -32,7 +32,9 @@
 //! its own logbook starts neither, and says so ([`shares_nothing`]).
 //!
 //! What the operator sends by hand asks first, by the logbook's name, and is refused without that
-//! yes ([`upload_by_hand`]). A login saved by hand sends nothing older without an answer either.
+//! yes ([`upload_by_hand`]). So does Sync QRZ, which copies a whole QRZ logbook in
+//! ([`sync_by_hand`]). A login saved by hand sends nothing older without an answer either, while
+//! that service's upload switch is off; with it on, the switch is the yes.
 //!
 //! Contacts come in only for the log they are meant for. One port has one listener, so a port on
 //! which another logbook's window takes contacts from other programs is never this window's
@@ -569,13 +571,16 @@ fn said_in(dir: &Path) -> serde_json::Value {
     serde_json::from_slice(&text).unwrap_or_default()
 }
 
-/// The port of **Accept contacts other programs log**, while that switch is on.
+/// The port of **Accept contacts other programs log**, while that switch is on. Port 0 is off, as it
+/// is to the listener (`tempo_app::log_intake::wanted`).
 fn contact_port(said: &serde_json::Value) -> Option<u16> {
     let port = said["freedvLogPort"].as_u64().map(u16::try_from);
-    (said["freedvLog"].as_bool() != Some(false)).then_some(match port {
-        Some(Ok(port)) => port,
-        _ => tempo_app::freedv::DEFAULT_LOG_PORT,
-    })
+    (said["freedvLog"].as_bool() != Some(false))
+        .then_some(match port {
+            Some(Ok(port)) => port,
+            _ => tempo_app::freedv::DEFAULT_LOG_PORT,
+        })
+        .filter(|port| *port != 0)
 }
 
 /// The ports on which the window in `dir` takes contacts from other programs, as its settings say.
@@ -638,6 +643,19 @@ pub(crate) fn upload_by_hand(yes: Option<&str>) -> Result<(), String> {
         Some(own) if yes != Some(own.as_str()) => Err(format!(
             "Nothing was uploaded: this window works on the logbook of {own}, and the question \
              about sending from it was not answered"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Sync QRZ pressed by hand: it adds every contact of a QRZ logbook to the log that is open. On a
+/// profile's own logbook it goes only on the yes that named it, as an upload does
+/// ([`upload_by_hand`]), so without one QRZ is asked for nothing. `Ok` in every other window.
+pub(crate) fn sync_by_hand(yes: Option<&str>) -> Result<(), String> {
+    match crate::log_in_use().own {
+        Some(own) if yes != Some(own.as_str()) => Err(format!(
+            "Nothing was copied from QRZ: this window works on the logbook of {own}, and the \
+             question about copying into it was not answered"
         )),
         _ => Ok(()),
     }

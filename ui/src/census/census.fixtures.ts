@@ -18,6 +18,8 @@
 //   transmitting `capable`, with the station on the air (the snapshot says TX on; nothing is sent).
 //   issPath     `capable`, with APRS on the ISS channel and a path the ISS ignores (WIDE1-1), the radio on the
 //               channel: the strip's note offers "Use ARISS".
+//   ownLog      `capable`, in a window on its profile's own logbook with no window of the station open: the strip about
+//               the contacts other programs send, with its Hide.
 //
 // A fixture is DATA only: the snapshot the backend would send, the answers its api calls would give,
 // the settings and the storage keys. Nothing here asserts. The census's manifest is a function of
@@ -37,8 +39,8 @@ import dxpeditions from '../remote-web/__fixtures__/dxpeditions.json'
 import memories from '../remote-web/__fixtures__/memories.json'
 import programming from '../remote-web/__fixtures__/configuration-programming.json'
 
-export type FixtureId = 'bare' | 'capable' | 'contest' | 'activation' | 'satpass' | 'transmitting' | 'issPath'
-export const FIXTURE_IDS: readonly FixtureId[] = ['bare', 'capable', 'contest', 'activation', 'satpass', 'transmitting', 'issPath']
+export type FixtureId = 'bare' | 'capable' | 'contest' | 'activation' | 'satpass' | 'transmitting' | 'issPath' | 'ownLog'
+export const FIXTURE_IDS: readonly FixtureId[] = ['bare', 'capable', 'contest', 'activation', 'satpass', 'transmitting', 'issPath', 'ownLog']
 
 type Answer = (...args: unknown[]) => unknown
 export interface Fixture {
@@ -529,6 +531,14 @@ function issPath(): Fixture {
   return capable({ ...CAPABLE_SNAPSHOT, radio } as unknown as AppSnapshot, { ...CAPABLE_SETTINGS, aprsChannelMhz: 145.825, aprsPath: ['WIDE1-1'] })
 }
 
+/** `capable`, in a window on its profile's own logbook while no window of the station is open: the strip about the
+ *  contacts other programs send, with its button, which nothing else puts on screen. */
+function ownLog(): Fixture {
+  const f = capable()
+  f.answers.getOwnLogbook = answer({ profile: 'EVENT-2026', open: true, next: true, folder: '/own', stationFolder: '/station', waiting: null, stationPort: 2239, unloggedPort: 2239 })
+  return f
+}
+
 /** What the census types into a dialog's empty box, by the box's accessible name, when the walk
  *  inside dialogs reaches it (census.testkit.tsx): the valid answers a wizard needs before its Next
  *  lets it on. Field Day's exchange: a class and an ARRL section. */
@@ -547,6 +557,7 @@ function build(): Record<FixtureId, Fixture> {
     satpass: satpass(),
     transmitting: transmitting(),
     issPath: issPath(),
+    ownLog: ownLog(),
   }
 }
 
