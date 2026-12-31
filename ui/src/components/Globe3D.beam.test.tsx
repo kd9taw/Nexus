@@ -219,6 +219,10 @@ describe('the beam heading on the 3-D globe', () => {
     await pass(3 * ROTATOR_POLL_MS)
     expect(beam(), 'the same heading').toEqual(first)
     expect(fake.frames - frames).toBe(0)
+    // The clock's own tick draws the globe anew, and the beam's lines are still the ones they were.
+    await pass(60_000)
+    expect(fake.frames - frames).toBeGreaterThan(0)
+    expect(beam().map((l, i) => l === first[i])).toEqual([true, true, true, true])
     rot.az = 140
     frames = fake.frames
     await pass(ROTATOR_POLL_MS)
