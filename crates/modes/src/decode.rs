@@ -155,11 +155,11 @@ impl From<ft2::Decode> for Decode {
             dt: d.dt,
             freq: d.freq,
             // ⭐ THE ONE MODE HERE WHOSE AP TYPE IS FT8'S. Unlike Q65's `idec` or
-            // JT65's `ft`, FT2's `nap` IS an iaptype on the same 0..=4 scale — it
-            // is FT4's decoder with a halved symbol time, and it prints the same
-            // `a1`..`a4` annotation. So it goes straight into `nap`, and the decode
-            // row's WSJT-X 'a' marker (`ap: d.nap > 0` in engine.rs) is correct for
-            // it with no further wiring.
+            // JT65's `ft`, FT2's `nap` IS an iaptype: 1 to 3 mean what they mean
+            // there (CQ, my call, my call and the other station's), and FT2 has no
+            // higher ones. The decoder prints it as `a1`..`a3`. So it goes straight
+            // into `nap`, and the decode row's WSJT-X 'a' marker (`ap: d.nap > 0` in
+            // engine.rs) is correct for it with no further wiring.
             nap: d.ap_type,
             // No [0,1] quality metric crosses the ABI (`Ft2DecodeT` has no qual
             // field), so this stays 0.0 rather than inventing a number that would

@@ -295,6 +295,9 @@ mod decode_refill_tests;
 /// The experience answer's one writer (the first-run wizard and Settings ▸ Station).
 #[cfg(test)]
 mod experience_level_tests;
+/// FT2's note that Deep runs late on this computer: when it comes, when it goes, and that it is all.
+#[cfg(test)]
+mod ft2_deep_late_tests;
 #[cfg(test)]
 mod ft4_jtdx_tests;
 /// ⛔ TX Off drops a held PTT, as Stop TX does.
@@ -26769,6 +26772,7 @@ Pick the one you operate from on the Contests page in Settings.",
             }
         }
         self.ft8_period_dropped = false;
+        self.decode_load.deep_afresh();
         // The over owed to a partner the run has already left (#170, #153) is owed on THIS
         // band, in THIS mode. Slot indices from the old context are meaningless for its
         // deadline, and answering a station worked before the switch on the tier or band we
@@ -40647,6 +40651,10 @@ contact yourself."
         s.decode_load = self
             .decode_load
             .readout(self.app.tier(), std::time::Instant::now());
+        // Said of Deep only: picking another depth ends it at once, not at its first pass.
+        if let Some(load) = s.decode_load.as_mut() {
+            load.deep_late &= s.radio.decode_depth == 3;
+        }
         // No AI copy or status from an unassisted entry, however it was declared (`cw_decode`).
         let decoding = self.settings.cw_decoder_active();
         s.ai_cw = crate::dto::AiCwStatus {
@@ -42379,8 +42387,8 @@ contact yourself."
     }
 
     /// The radio loop dropped this period's decode: the worker was still busy at its boundary. For
-    /// the readout ([`crate::decode_load`]), and on FT8 for the pass it was dropped behind, when
-    /// that lands ([`Self::adaptive_step`]).
+    /// the readout ([`crate::decode_load`], which on FT2 also says that Deep runs late), and on FT8
+    /// for the pass it was dropped behind, when that lands ([`Self::adaptive_step`]).
     pub fn note_dropped_decode(&mut self) {
         self.ft8_period_dropped = self.app.tier() == Tier::Ft8;
         self.decode_load
@@ -42750,9 +42758,9 @@ contact yourself."
         // the station we're working, and the QSO-progress index (0..5). Only
         // FT8/FT4/FT2 use WSJT-X AP; FT1 ignores these and stays on the empty/0 path.
         //
-        // ⭐ FT2 IS HERE BECAUSE ITS AP IS FT8'S. `ft2_decode` reports an `nap` on
-        // the same 0..=4 iaptype scale and prints the same `a1`..`a4` annotation —
-        // it is FT4's decoder with a halved symbol time — and it takes the calls
+        // ⭐ FT2 IS HERE BECAUSE ITS AP IS FT8'S. `ft2_decode` reports an `nap` with
+        // FT8's own iaptype numbers, of which it has 1 to 3 (CQ, my call, my call and
+        // the other station's; printed as `a1`..`a3`), and it takes the calls
         // through the same mycall/hiscall path. Leaving FT2 out of this match is not
         // a cosmetic gap: `hiscall` empty is precisely what DISABLES the AP types
         // that need the DX call (see `ft2::decode_frame`), so every FT2 decode would
@@ -42921,6 +42929,12 @@ contact yourself."
         if let Some(m) = result.measured {
             self.decode_load.record(m);
         }
+        // Every pass that lands says so: a period that ended behind another pass is not held against
+        // FT2's own.
+        let ft2 = result.measured.is_some_and(|m| m.spec.tier == Tier::Ft2);
+        let deep = self.settings.decode_depth.clamp(1, 3) == 3;
+        let heard = result.measured.is_some_and(|m| m.decodes > 0);
+        self.decode_load.landed(ft2.then_some(deep), heard);
         let probed = result
             .measured
             .is_some_and(|m| m.spec.kind == crate::decode_load::PassKind::Full);

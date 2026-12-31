@@ -3314,6 +3314,10 @@ export const ZH_HANT: PartialCatalog = {
   // The contour's DATA note (#696): MACHINE TRANSLATIONS, for a native speaker to check.
   "operate.strip.contour.label": "輪廓已開",
   "operate.strip.contour.title": "電台的輪廓已開啟，FT8 可能正透過音訊中的一段衰減或提升接收。Nexus 在 DATA 下從不設定輪廓，因此不會把它關閉：請在話音畫面（USB 或 LSB 下）或電台上關閉。",
+  // FT2 on Deep runs late (#740): MACHINE TRANSLATIONS, for a native speaker to check.
+  "operate.strip.deepLate.words": "深度解碼偏慢。「標準」的運算量較小，但能聽到的極弱電台較少。",
+  "operate.strip.deepLate.short": "深度解碼偏慢",
+  "operate.strip.deepLate.title": "在這台電腦上，FT2 常常在週期結束時仍在解碼，因此電台顯示較晚，你的回覆也可能晚一輪發出。解碼深度「標準」讓電腦的運算量較小：約 -12 dB 以上的電台，聽到的情況與「深度」大致相同，更弱的電台則較少聽到。Nexus 不會自行切換：解碼深度用此畫面上的 快速 / 標準 / 深度 設定，或在 設定 ▸ FT8 和 FT4 中設定。其他模式也使用這個深度。",
   "operate.strip.autoCq.title": "自動 CQ 執行中 — 持續呼叫 CQ，通聯每個應答的電台，然後回到 CQ 呼叫下一個。點選 S&P 停止。",
   "operate.strip.autoCq.contestTitle": "競賽中的定點呼叫正在呼叫 CQ — 它通聯應答的電台，然後在通聯後停止：在再次呼叫 CQ 之前 TX 保持關閉（TX On（開啟 TX）、定點呼叫或呼叫 CQ，FT8 與 FT4）。點選 S&P 停止。",
   "operate.strip.report.title": "收到關於你訊號的報告",

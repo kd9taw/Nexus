@@ -5961,6 +5961,10 @@ pub struct DecodeLoad {
     /// A period was dropped in the last ten minutes.
     #[serde(default)]
     pub dropped_recently: bool,
+    /// FT2 on Decode depth Deep keeps running past the end of its period on this computer
+    /// ([`crate::decode_load`], "FT2 on Deep"): the note on the FT screen, while it does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deep_late: bool,
 }
 
 /// One "My station" profile as the top bar offers it.

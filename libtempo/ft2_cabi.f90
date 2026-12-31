@@ -23,7 +23,7 @@
 ! upstream's own format 1001 (ft2_triggered_decode.f90:428):
 !     format(i4,f5.1,i5,' ~ ',1x,a37,1x,a2)
 ! = snr, dt, freq Hz, a literal ' ~ ' marker, the 37-char message, and a 2-char
-! annotation: 'T ' for the non-AP passes, 'a1'..'a4' for an a-priori decode of
+! annotation: 'T ' for the non-AP passes, 'a1'..'a3' for an a-priori decode of
 ! that AP type. The annotation maps onto the struct's dtype slot.
 !
 ! ⭐ outlines IS A FIXED 100x80 CHARACTER BLOCK, AND THE CALLEE BLANKS ALL OF
@@ -72,7 +72,7 @@ module ft2_cabi
      real(c_float)          :: dt
      real(c_float)          :: freq
      character(kind=c_char) :: message(38)
-     ! 0 = ordinary decode ('T '), 1..4 = a-priori decode of AP type n ('a<n>').
+     ! 0 = ordinary decode ('T '), 1..3 = a-priori decode of AP type n ('a<n>').
      integer(c_int)         :: dtype
      integer(c_int)         :: reserved
   end type ft2_decode_t
@@ -155,7 +155,7 @@ contains
 
   !-------------------------------------------------------------------------
   ! annot_code : the line's 2-char annotation -> the struct's dtype.
-  ! 'T ' (and anything unrecognised) -> 0; 'a1'..'a4' -> 1..4.
+  ! 'T ' (and anything unrecognised) -> 0; 'a<n>' -> n. The decoder writes 1..3.
   !-------------------------------------------------------------------------
   integer function annot_code(annot)
     character(len=*), intent(in) :: annot
