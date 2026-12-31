@@ -394,6 +394,9 @@ struct Panel {
     /// How long the radio takes to answer one question, in ms on the scene's clock: Hamlib asks an
     /// FTDX10 three for a mode, two for a dial, one after a key and one for a meter.
     answer: u64,
+    /// How many meters it has answered, and how long it takes for one of them alone: which, and ms.
+    meters: u64,
+    odd: Option<(u64, u64)>,
     /// The scene's clock: the tick's beginning, and what the radio has added to it since.
     tick: Arc<AtomicU64>,
     began: f64,
@@ -417,6 +420,8 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
         mode: "USB".into(),
         keyed_in: vec![],
         answer: 0,
+        meters: 0,
+        odd: None,
         tick,
         began: 0.0,
         on: None,
@@ -460,7 +465,9 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
                         "RPRT 0\n".into()
                     }
                     "l" => {
-                        radio.takes(radio.answer);
+                        radio.meters += 1;
+                        let odd = radio.odd.filter(|(which, _)| *which == radio.meters);
+                        radio.takes(odd.map_or(radio.answer, |(_, ms)| ms));
                         "0.1\n".into()
                     }
                     _ => "RPRT 0\n".to_string(),
@@ -660,9 +667,11 @@ fn a_press_that_waited_on_a_slow_radio_gets_a_whole_over() {
 }
 
 /// ⛔ The same key with a program that has stopped answering, or a microphone that brings nothing: the
-/// radio is on the air without speech for 770 ms at most, from the key it got to the unkey, also with
-/// answers of 400 ms after the key, and with an amplifier TX delay. A key that took longer than PTT is
-/// held for is off on the first tick after it: that wait is given no allowance.
+/// radio is on the air without speech for 770 ms at most in these scenes, from the key it got to the
+/// unkey, also with answers of 400 ms after the key, and with an amplifier TX delay. A key that took
+/// longer than PTT is held for is off on the first tick after it: that wait is given no allowance.
+///
+/// 770 ms is not the worst there is: one slow meter among quick ones takes longer, below.
 #[test]
 fn a_slow_key_without_speech_is_off_the_air_within_the_bound() {
     const HOLD: u64 = 350;
@@ -697,6 +706,30 @@ fn a_slow_key_without_speech_is_off_the_air_within_the_bound() {
             println!("{what}: {air:.0} ms on the air");
             assert!(air <= most as f64, "{what}: {air} ms");
         }
+    }
+}
+
+/// ⛔ The same where one meter alone takes 400 ms, the second or third after such a key: 920 ms was the
+/// most measured. This scene asks for a meter however little of PTT's hold is left; the program asks for
+/// none then, so it also gives the allowance to keys of up to 270 ms a question, and 925 ms was the
+/// most measured there.
+#[test]
+fn one_slow_meter_after_a_slow_key_keeps_the_radio_up_under_a_second() {
+    for (answer, which) in [(100, 2), (100, 3), (135, 2), (135, 3)] {
+        let (mut s, panel) = a_late_key(answer, answer, true);
+        {
+            let mut radio = panel.lock().unwrap();
+            radio.odd = Some((radio.meters + which, 400));
+        }
+        let from = s.now;
+        while s.rig.keyed && s.now < from + 20_000.0 {
+            s.panel_tick(&panel);
+        }
+        let what = format!("{answer} ms, meter {which} after the key 400 ms");
+        let radio = panel.lock().unwrap();
+        let air = radio.off.expect(&what) - radio.on.expect(&what);
+        println!("{what}: {air:.0} ms on the air");
+        assert!(air <= 950.0, "{what}: {air} ms");
     }
 }
 
