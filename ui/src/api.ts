@@ -4139,7 +4139,7 @@ export async function setSidebandOverride(mode: 'USB' | 'LSB' | 'FM' | 'AM' | nu
   return invoke<AppSnapshot>('set_sideband_override', { mode })
 }
 
-/** FreeDV inside Nexus as Phone's mode, or off, back to the band's own sideband. Receive only. */
+/** FreeDV inside Nexus as Phone's mode, or off, back to the band's own sideband. It keys nothing. */
 export async function selectFreedv(on: boolean): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('select_freedv', { on })
 }

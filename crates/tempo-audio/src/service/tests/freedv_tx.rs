@@ -780,7 +780,7 @@ fn a_rear_data_radio_gets_the_data_key() {
     }
 }
 
-/// Every build anyone has: the same press sends the radio nothing and the program nothing.
+/// A build without the feature: the same press sends the radio nothing and the program nothing.
 #[test]
 fn without_the_feature_a_press_does_nothing() {
     let mut s = Scene::build(Key::Accepts, false);

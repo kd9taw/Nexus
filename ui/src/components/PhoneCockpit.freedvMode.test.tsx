@@ -269,10 +269,10 @@ describe('the mode button, the tag and the scope', () => {
     expect([...document.querySelectorAll('.ph-mode-six .ph-mode-btn.active')].map((b) => b.textContent)).toEqual(['RADEV2'])
   })
 
-  it('the pane is named RADEV2 and says that it only receives, its tab and ⊞ entry RADEV2; the log keeps FREEDV', () => {
+  it('the pane is named RADEV2, digital voice, its tab and ⊞ entry RADEV2; the log keeps FREEDV', () => {
     render(<Live framed native={{}} />)
-    expect(pane()!.getAttribute('aria-label')).toBe('RADEV2 · digital voice, receive only')
-    expect([...pane()!.querySelectorAll('.pane-title > span')].map((e) => e.textContent)).toEqual(['RADEV2', '· digital voice, receive only'])
+    expect(pane()!.getAttribute('aria-label')).toBe('RADEV2 · digital voice')
+    expect([...pane()!.querySelectorAll('.pane-title > span')].map((e) => e.textContent)).toEqual(['RADEV2', '· digital voice'])
     expect(within(openMenu()).getByRole('checkbox', { name: 'RADEV2' })).toBeTruthy()
     expect(document.querySelector('.radio-vfo-tag')!.textContent).toBe('RADEV2')
     expect(log()).toBe('|FREEDV')
@@ -308,9 +308,23 @@ describe('the mode button, the tag and the scope', () => {
     expect(actions.select).not.toHaveBeenCalled()
   })
 
-  it('the button promises to receive, and no microphone', () => {
+  it('the button says which sideband and which microphone, and so does PTT once it is the mode', () => {
     render(<Live native={{ selected: false }} />)
-    expect(modeButton('RADEV2').title).toBe('RADEV2 digital voice: receive only, upper sideband on every band')
+    expect(modeButton('RADEV2').title).toBe('RADEV2 digital voice: upper sideband on every band, your voice from the computer microphone')
+    const mic = () => /You talk on .*$/.exec(document.querySelector<HTMLElement>('.ph-ptt')!.title)?.[0]
+    expect(mic()).toBe("You talk on the rig's mic.")
+    cleanup()
+    render(<Live native={{}} />)
+    expect(mic()).toBe('You talk on the computer microphone.')
+    cleanup()
+    render(<Live native={{}} radio={{ txEnabled: false }} />)
+    expect(mic()).toBe('You talk on the computer microphone.')
+  })
+
+  it('with a satellite picked that only sends, the panel and the press blame the satellite and not the license', () => {
+    render(<Live framed native={{ refusal: 'licence' }} radio={{ txAllowed: false, txSatReceiveOnly: true }} />)
+    expect(pane()!.querySelector('[data-notice="refusal"]')!.textContent).toMatch(/^TX locked — the satellite you picked is receive only/)
+    expect(document.querySelector<HTMLElement>('.ph-ptt')!.title).toMatch(/^TX locked — the satellite you picked is receive only/)
   })
 
   it('in a build without FreeDV the button is gray and says why', () => {
@@ -418,7 +432,7 @@ describe('RADEV2 is the mode and its panel is not on the board: one line with a 
 
 describe.each([false, true])('a press that RADEV2 refuses (board frame: %s)', (framed) => {
   const said = vi.mocked(pushToast)
-  const RECEIVES_ONLY = 'RADEV2 only receives. Choose USB or LSB to talk.'
+  const NOT_FROM_HERE = 'RADEV2 sends only with PTT and the computer microphone at the station. To talk from here, choose USB or LSB.'
   const ptt = () => document.querySelector<HTMLElement>('.ph-ptt')!
   const asked = () => api.setPtt.mock.calls.map((c) => c[0])
   const words = () => said.mock.calls.map((c) => c[0])
@@ -440,7 +454,7 @@ describe.each([false, true])('a press that RADEV2 refuses (board frame: %s)', (f
   it('held: the reason, no ON AIR, no key to the radio; the release goes out', () => {
     begin({ refusal: 'notYet' })
     fireEvent.pointerDown(ptt())
-    expect([words(), asked(), onAir()]).toEqual([[RECEIVES_ONLY], [], false])
+    expect([words(), asked(), onAir()]).toEqual([[NOT_FROM_HERE], [], false])
     fireEvent.pointerUp(ptt())
     expect(asked()).toEqual([false])
   })
@@ -448,7 +462,7 @@ describe.each([false, true])('a press that RADEV2 refuses (board frame: %s)', (f
   it('Space: the same', () => {
     begin({ refusal: 'notYet' })
     space('keyDown')
-    expect([words(), asked(), onAir()]).toEqual([[RECEIVES_ONLY], [], false])
+    expect([words(), asked(), onAir()]).toEqual([[NOT_FROM_HERE], [], false])
     space('keyUp')
     expect(asked().filter(Boolean)).toEqual([])
   })
@@ -466,7 +480,7 @@ describe.each([false, true])('a press that RADEV2 refuses (board frame: %s)', (f
   it('with TX off: the reason, and TX stays off', () => {
     begin({ refusal: 'notYet' }, { txEnabled: false })
     fireEvent.pointerDown(ptt())
-    expect(words()).toEqual([RECEIVES_ONLY])
+    expect(words()).toEqual([NOT_FROM_HERE])
     expect(api.setTxEnabled).not.toHaveBeenCalled()
   })
 
@@ -498,7 +512,7 @@ describe.each([false, true])('a press that RADEV2 refuses (board frame: %s)', (f
     showBoard('phone', PHONE_SIMPLE_BOARD.id)
     begin({ refusal: 'notYet' })
     fireEvent.pointerDown(ptt())
-    expect([words(), asked()]).toEqual([[RECEIVES_ONLY], []])
+    expect([words(), asked()]).toEqual([[NOT_FROM_HERE], []])
   })
 })
 

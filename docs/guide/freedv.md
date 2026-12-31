@@ -1,10 +1,10 @@
 # FreeDV beside Nexus
 
-[FreeDV](https://freedv.org) is free digital voice for HF. To **listen**, Nexus needs nothing else:
-**RADEV2** on the Phone screen receives it ([below](#listening-in-nexus-radev2)). To **talk**, you run
-FreeDV's own app (freedv-gui) beside Nexus. Nexus owns the radio and shares it with
-FreeDV; FreeDV does the digital voice. When you log a contact in FreeDV, it lands in the Nexus log
-by itself, and the Phone screen can list the calls FreeDV hears.
+[FreeDV](https://freedv.org) is free digital voice for HF. For its current mode, RADE V2, Nexus needs
+nothing else: **RADEV2** on the Phone screen receives it and sends it ([below](#radev2-in-nexus)).
+You can also run FreeDV's own app (freedv-gui) beside Nexus, for its older modes for example. Nexus
+owns the radio and shares it with FreeDV; FreeDV does the digital voice. When you log a contact in
+FreeDV, it lands in the Nexus log by itself, and the Phone screen can list the calls FreeDV hears.
 
 This page says what to set in FreeDV, and what Nexus does with what FreeDV sends it. It covers
 FreeDV 3.0 and FreeDV 2.4; where they differ, both are given.
@@ -13,7 +13,7 @@ FreeDV 3.0 and FreeDV 2.4; where they differ, both are given.
 and the older FreeDV modes are gone from it, and 2.4 has no RADE V2. Agree on the version with the
 station you want to work.
 
-## Listening in Nexus: RADEV2
+## RADEV2 in Nexus
 
 On the Phone screen press **RADEV2**, the sixth mode button. Nexus sets the radio to USB, on every
 band, and you hear the decoded voice where you hear the radio's receive audio (**Settings ▸ Radio ▸
@@ -28,10 +28,34 @@ wait for it again, or listen for it by voice. A click on a call puts it in the l
 logged as **FreeDV** while RADEV2 is on: that is this mode's name in ADIF, the format logs are kept
 in. Nexus logs nothing by itself.
 
-**RADEV2 only receives.** PTT, the Space bar, the voice keyer, a logger and Nexus Remote are all
-refused while it is on, and a press says so: choose USB or LSB to talk. **Tune** still sends
-its plain carrier, and Stop TX stops it.
+**To talk,** you need a microphone at the station's computer and a radio that takes its transmit audio
+from the computer, as it does for FT8:
 
+1. Choose the microphone in **Settings ▸ Radio ▸ Computer microphone (Phone)**. Without one the panel
+   says so, with a button that takes you there. **Use this computer's microphone** may stay off:
+   it is for USB, LSB, FM and AM.
+2. Hold **PTT** or the **Space bar** and talk. The radio goes on the air with your first sound, not
+   with the press. The other station misses your first ¼ second.
+3. Let go. The radio goes off the air about 0.3 seconds later, after the signal that ends the over.
+
+Your callsign goes out with your voice, once you have talked for about 4.5 seconds. If you stop
+sooner, the other station does not get it: say it by voice. **Stop TX** and **Esc** stop an over at
+once, and one over lasts ten minutes at most.
+
+- **The radio is in its data mode (DATA-U, USB-D) while RADEV2 is on,** so that it takes the computer's
+  audio and not its own microphone. If the radio transmits but no power comes out, look at which input
+  the radio uses in that mode: it must be USB, or the rear connector your interface is on.
+  With **Data modes use plain SSB** ticked for that radio it stays in plain USB, as it does for FT8.
+- **Power** follows the lower of your limits for Phone and Digital in
+  [Settings](settings-reference.md#power-and-safety).
+- **A press that cannot go out says why:** TX is off, the frequency is outside your license for voice,
+  no callsign or no microphone is set, or RADEV2 is not running. A Novice or Technician may not send
+  it from 28.300 to 28.500 MHz, where the license covers single-sideband voice only.
+- **Only PTT at the station sends RADEV2.** The voice keyer, a logger, a program on TCI and Nexus Remote
+  are refused while it is on: choose USB or LSB for those. **Tune** still sends its plain carrier, and
+  Stop TX stops it.
+- **If RADEV2 or the microphone stops during an over,** the radio goes off the air within about 0.3
+  seconds. A radio that answers very slowly can end an over too: press again.
 - **The radio's own microphone key, a foot switch at the radio and the radio's VOX are not Nexus's.**
   They key the radio in RADEV2 too, and what goes out is plain USB voice. Nexus cannot stop them.
   While one of them is on, the panel says **Your radio is sending plain USB voice, not RADEV2.** It
@@ -52,7 +76,7 @@ its plain carrier, and Stop TX stops it.
   band with no such channel it goes where it goes in USB and LSB.
   Nexus remembers RADEV2's frequencies apart from those of USB and LSB, until it is closed.
 - **If RADEV2 stops,** Nexus starts it again, three times at most. It is a program of its own that
-  comes with Nexus, **nexus-radev2** in Task Manager. If it does not come back, the panel says so and you hear the radio's plain sound again. PTT is still refused then: choose USB
+  comes with Nexus, **nexus-radev2** in Task Manager. If it does not come back, the panel says so and you hear the radio's plain sound again. PTT is refused then: choose USB
   or LSB, or press **Start again** in the panel.
 - **Listen in Nexus Remote** carries the band as the radio hears it, not the decoded voice.
 

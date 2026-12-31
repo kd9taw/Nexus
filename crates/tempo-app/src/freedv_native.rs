@@ -99,7 +99,8 @@ pub enum FreedvTxState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FreedvTxRefusal {
-    /// This Nexus cannot transmit FreeDV yet. The only one so far.
+    /// This way of keying never sends FreeDV: only the operator's PTT does. In a build that cannot
+    /// transmit it, every press.
     NotYet,
     Licence,
     TxOff,

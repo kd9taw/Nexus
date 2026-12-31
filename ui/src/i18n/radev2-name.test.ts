@@ -51,8 +51,6 @@ const MESSAGES: Record<string, string> = {
   'crates/freedv-helper/src/main.rs': "the FreeDV project's library, by its name",
   'crates/tempo-app/src/bandplan.rs': "the FreeDV project's frequency list, by its name",
   'crates/tempo-app/src/freedv.rs': THEIRS,
-  'crates/tempo-app/src/mic.rs': 'the log line of an over in the mode, which nobody can transmit in yet',
-  'crates/tempo-app/src/engine/freedv_tx.rs': 'three lines of the log about an over in the mode, which nobody can transmit in yet',
   'crates/tempo-net/src/freedv.rs': `the name ${THEIRS} gives itself`,
 }
 

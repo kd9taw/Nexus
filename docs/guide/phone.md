@@ -76,7 +76,7 @@ that Nexus tuned for you, it brings back your own frequency on that band. If you
 to another of your radios, it switches to that radio. And while the radio does not answer over
 CAT, or you have none, it sets the band like any other button. The band menu does the same, and
 so do both on CW. While **RADEV2** is the mode, both go to that mode's own channels, and the band
-menu lists them under each band ([RADEV2](freedv.md#listening-in-nexus-radev2)).
+menu lists them under each band ([RADEV2](freedv.md#radev2-in-nexus)).
 
 **Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
 band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on
@@ -326,9 +326,9 @@ panel keeps its own filters, apart from the Spots and Needed screens'.
 The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
 heard; click a call to put it in the log line. It is switched on in
 [Settings ▸ Other programs ▸ Contacts other programs log](settings-reference.md#contacts-other-programs-log).
-While **RADEV2** is the mode, the panel is RADEV2's own: Nexus receives this digital voice itself,
-without the FreeDV program. It only receives, so choose USB or LSB to talk; see
-[Listening in Nexus](freedv.md#listening-in-nexus-radev2).
+While **RADEV2** is the mode, the panel is RADEV2's own: Nexus receives and sends this digital voice itself,
+without the FreeDV program. You talk with PTT and the computer microphone; see
+[RADEV2 in Nexus](freedv.md#radev2-in-nexus).
 
 To move, resize or swap panels, or to add a Conditions panel such as the Clock or Space
 weather, use **⠿ Arrange**. The first change makes a board of your own; the factory board
@@ -393,7 +393,7 @@ dock are the same as in Full, and every other panel is one ⊞ Panels tick away.
    - hold the **Space bar** (with Lock off; it works unless you are typing in a field). Space never works
      a row in a list on this screen; **Enter** does,
    - or let the rig's own method key it (CAT, serial RTS/DTR or VOX), set in [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat).
-4. Talk on the rig's microphone. The button reads **ON AIR — release to stop**, the strip reads **TRANSMITTING** and the meters move.
+4. Talk on the rig's microphone, in RADEV2 on the computer's. The button reads **ON AIR — release to stop**, the strip reads **TRANSMITTING** and the meters move.
 5. Let go to listen. For hands-free operating, tick **Lock** first.
 
 **Stop TX** in the transmit strip and **Esc** stop a transmission at any time. Leaving the

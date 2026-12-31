@@ -2696,6 +2696,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             dialMhz={snap.radio.dialMhz}
             canTune={canTuneFreedv}
             radioKeyed={radioKeyed}
+            lockWords={txOtherDialWords(snap.radio)}
             onTune={tuneFreedv}
             onPickCall={(call) => setFreedvWork({ call, ts: Date.now() })}
             onSquelch={(db) => askFreedv((a) => a.setSquelch(db))}
@@ -4391,6 +4392,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const onAirLabel = lock ? 'ON AIR — press again to stop' : 'ON AIR — release to stop'
   // The same for an over the station ended: with Lock on a release does nothing, the next press unkeys.
   const overEndedLabel = lock ? 'Over ended — press PTT to unkey' : 'Over ended — release PTT'
+  // RADEV2 has no way to the voice but this computer's microphone.
+  const yourMic = freedvOn ? 'You talk on the computer microphone.' : "You talk on the rig's mic."
 
   // THE PTT ROW, one element for both forms: the dock's keep row, in the cockpit and in the frame.
   const pttRow = (
@@ -4451,8 +4454,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   ? 'TX locked — 60 m allows only USB phone (pick USB or AUTO)'
                   : 'TX locked — outside your license privileges (pick a band, or change your license in Settings)')
               : !snap.radio.txEnabled
-                ? "Transmit is switched OFF, so keying is discarded — Stop TX, the TX watchdog or a logger's Halt Tx turns it off. Click to enable transmit, then hold to talk. You talk on the rig's mic."
-                : "Hold to talk (or Space). Toggle 'Lock' for hands-free (then Enter keys/unkeys). You talk on the rig's mic."
+                ? "Transmit is switched OFF, so keying is discarded — Stop TX, the TX watchdog or a logger's Halt Tx turns it off. Click to enable transmit, then hold to talk. " + yourMic
+                : "Hold to talk (or Space). Toggle 'Lock' for hands-free (then Enter keys/unkeys). " + yourMic
           }
         >
           {!snap.radio.txAllowed

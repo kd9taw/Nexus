@@ -13,8 +13,7 @@
 //       With Larger text at 1366×768, where the board shows one line of the pane, the status and the signal are both
 //       whole on screen, in every language (above the parked dock, not only inside the pane).
 //       The pane's title keeps RADEV2; the rest of it is whole or not drawn, and at 1366×768 it is there in every
-//       language: it is what says that RADEV2 only receives. The same with the radio itself keyed, whose sentence is the
-//       longest status, and there the status is whole in both text sizes.
+//       language. The same with the radio itself keyed, whose sentence is the longest status, and there the status is whole in both text sizes.
 //   (f) A BOARD WITHOUT THE PANE (the Simple board, one of the operator's own): "RADEV2 panel is hidden" with Show stands
 //       in the shell's second row, whole, in one line and over nothing, in every language with Larger text; the row keeps
 //       its height and nothing under it moves, neither as the line comes nor as Show is pressed, which puts the pane on
@@ -22,8 +21,9 @@
 //   (e) STOP TX is the topmost thing where it is drawn, in FreeDV, at every size.
 //   (g) STOP TX AND TUNE, in every state of the pane at the floor, in two text sizes: whole on screen, topmost, live, and a
 //       real click on each reaches the station.
-//   (h) A PRESS ON PTT WHILE THE STATION ONLY RECEIVES RADEV2, in every language: no ON AIR while it is held, no key sent, the
-//       reason whole on screen and over none of PTT, Tune and Stop TX; the release goes out. In SSB the same press keys.
+//   (h) A PRESS ON PTT THAT THE STATION REFUSES IN RADEV2 (no call set, the longest reason), in every language: no ON AIR while
+//       it is held, no key sent, the reason whole on screen and over none of PTT, Tune and Stop TX; the release goes out. With
+//       nothing against it the same press keys, in RADEV2 and in SSB.
 // THE CONTROLS, run every time: a dock made one line taller in FreeDV must be caught by (a), the mode group made to
 // hold its six in one line by (c), a label held to 3em by (d), a title that cannot drop its rest by (d), and a line too
 // long for the row by (f), and a Stop TX that is covered or dead by (g).
@@ -170,10 +170,6 @@ const HELD = `(() => {
   out.over = ['.ph-ptt', '.op-btn.stop', '.op-btn.tune'].filter((s) => { const p = document.querySelector('main.board-frame ' + s).getBoundingClientRect(); return Math.min(p.right, q.right) > Math.max(p.left, q.left) && Math.min(p.bottom, q.bottom) > Math.max(p.top, q.top) })
   return out
 })()`
-/** A state as a station answers it that only receives RADEV2. It names the channels while RADEV2 is the mode. */
-const today = (name, over = {}) => native(name, { refusal: 'notYet', ...(over.selected === false && { channels: [] }), ...over })
-/** The states such a station can be in. */
-const RECEIVING = Object.keys(STATES).filter((n) => !/transmitting|over|refused|microphone/.test(n) || n === 'over ended')
 
 /** Storage that puts a board without the pane on the Phone screen. The own board is made below, as an operator makes one. */
 const WITHOUT = { 'Simple board': { 'nexus-layout': 'simple' } }
@@ -261,7 +257,7 @@ try {
 
     console.log('(d) on 80 m, the band with the most channels, every language')
     await pool(LOCALES.flatMap((locale) => ['normal', 'larger'].map((text) => async () => {
-      const p = await open(FLOOR, { freedv: today('call heard'), radio: { dialMhz: 3.64, band: '80m' }, locale, text })
+      const p = await open(FLOOR, { freedv: native('call heard'), radio: { dialMhz: 3.64, band: '80m' }, locale, text })
       const m = await app.settle(p, PANE)
       const n = await p.evaluate(`document.querySelectorAll('.fdv-chans button').length`)
       check(n === 5 && m.status && m.cut.length === 0 && m.over.length === 0 && !m.wide, `${locale} text ${text}: ${n} channels`, JSON.stringify(m))
@@ -270,7 +266,7 @@ try {
 
     console.log('(d) the radio itself keyed, every language')
     await pool(LOCALES.flatMap((locale) => ['normal', 'larger'].map((text) => async () => {
-      const p = await open(FLOOR, { freedv: today('call heard'), radio: { rigKeyed: true }, locale, text })
+      const p = await open(FLOOR, { freedv: native('call heard'), radio: { rigKeyed: true }, locale, text })
       const m = await app.settle(p, PANE)
       check(m && /USB/.test(m.said) && /RADEV2/.test(m.said) && m.status && m.cut.length === 0 && m.over.length === 0 && !m.wide && !/CUT/.test(m.title), `${locale} text ${text}: ${m?.said} (title's rest ${m?.title})`, JSON.stringify(m))
       check(await p.evaluate(STOP), `${locale} text ${text}: Stop TX is topmost and live`)
@@ -279,10 +275,9 @@ try {
 
     console.log('(g) Stop TX and Tune in every state')
     await pool(['normal', 'larger'].flatMap((text) => [0, 1].map((half) => async () => {
-      const p = await open(FLOOR, { freedv: today('listening'), text })
+      const p = await open(FLOOR, { freedv: native('listening'), text })
       for (const name of Object.keys(STATES).filter((_, i) => i % 2 === half)) {
-        const now = RECEIVING.includes(name) ? today(name) : native(name)
-        await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(now))})`)
+        await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native(name)))})`)
         await sleep(700)
         const drawn = await p.evaluate(`document.querySelector('[data-testid="freedv-native"]')?.dataset.status`)
         const k = await app.settle(p, KEYS)
@@ -296,10 +291,10 @@ try {
       await p.close()
     })), 3)
 
-    console.log('(h) a press on PTT while RADEV2 only receives')
+    console.log('(h) a press on PTT that the station refuses in RADEV2')
     await pool([...LOCALES.map((l) => [l, 'normal']), ['de', 'larger'], ['en', 'larger']].map(([locale, text]) => async () => {
       const tag = `${locale} text ${text}`
-      const p = await open(FLOOR, { freedv: today('call heard'), locale, text })
+      const p = await open(FLOOR, { freedv: native('call heard', { refusal: 'noCall' }), locale, text })
       const { at } = await p.evaluate(HELD)
       await take(p)
       await click(p, at, ['mouseMoved', 'mousePressed'])
@@ -311,13 +306,17 @@ try {
       const after = await take(p)
       check(after.startsWith('ptt false') && !/true/.test(after), `${tag}: the release goes out`, after)
       if (locale === 'en' && text === 'normal') {
-        await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(today('listening', { selected: false, refusal: null })))})`)
-        await sleep(700)
-        await click(p, at, ['mouseMoved', 'mousePressed'])
-        await sleep(300)
-        const ssb = await p.evaluate(HELD)
-        check(ssb.keyed && (await take(p)) === 'ptt true', 'control: the same press in SSB keys and is drawn', JSON.stringify(ssb))
-        await click(p, at, ['mouseReleased'])
+        for (const [mode, selected] of [['RADEV2', true], ['SSB', false]]) {
+          await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native('listening', { selected })))})`)
+          await sleep(700)
+          await click(p, at, ['mouseMoved', 'mousePressed'])
+          await sleep(300)
+          const free = await p.evaluate(HELD)
+          check(free.keyed && (await take(p)) === 'ptt true', `control: the same press in ${mode} with nothing against it keys and is drawn`, JSON.stringify(free))
+          await click(p, at, ['mouseReleased'])
+          await sleep(200)
+          await take(p)
+        }
       }
       await p.close()
     }), 3)
@@ -376,7 +375,7 @@ try {
     const name = (s) => `${s.w}x${s.h}`
     const file = (s) => s.replace(/[:',]/g, '').replace(/ /g, '-')
     const shots = [
-      ...RECEIVING.flatMap((s) => ['dark', 'light'].map((theme) => [`${file(s)}-${theme}`, FLOOR, s, { theme, off: s === 'not in this build' }])),
+      ...Object.keys(STATES).flatMap((s) => ['dark', 'light'].map((theme) => [`${file(s)}-${theme}`, FLOOR, s, { theme, off: s === 'not in this build' }])),
       ...['dark', 'light'].map((theme) => [`press-on-PTT-${theme}`, FLOOR, 'call heard', { theme, press: true }]),
       ['press-on-PTT-german', FLOOR, 'call heard', { locale: 'de', press: true }],
       ['call-heard-dark', FHD, 'call heard', {}], ['given-up-dark', FHD, 'given up', {}],
@@ -387,7 +386,7 @@ try {
       ...Object.entries(WITHOUT).map(([b, extra]) => [`hidden-${file(b)}`, FLOOR, 'call heard', { extra, bare: true }]),
     ]
     await pool(shots.map(([f, size, state, o]) => async () => {
-      const p = await open(size, { ...o, freedv: today(state, o.off ? { selected: false, refusal: null } : {}) })
+      const p = await open(size, { ...o, freedv: native(state, o.off ? { selected: false } : o.press ? { refusal: 'noCall' } : {}) })
       await sleep(2500)
       check(o.off || (o.bare ? (await p.evaluate(LINE)).whole : (await p.evaluate(PANE)) != null), `${f} ${name(size)}: the pane, or the line about it, is in the picture`)
       if (o.press) {

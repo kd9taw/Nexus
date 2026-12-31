@@ -78,12 +78,25 @@ describe('each state says its sentence, with at most one button', () => {
     expect(document.querySelectorAll('[data-notice]')).toHaveLength(2)
   })
 
-  it('that RADEV2 only receives is no fault: no alarm stands there for it, and a fault keeps its place', () => {
+  it('that RADEV2 is sent only at the station is no fault: no alarm stands there for it, and a fault keeps its place', () => {
     draw({ refusal: 'notYet' })
     expect(document.querySelector('[role="alert"], [data-notice]')).toBeNull()
     cleanup()
     draw({ refusal: 'notYet', speakerOn: false, gapsLastMinute: 3 })
     expect([...document.querySelectorAll('[data-notice]')].map((e) => e.getAttribute('data-notice'))).toEqual(['speaker', 'slow'])
+  })
+
+  it('a lock that is not the license’s is said in its own words, and the license in its', () => {
+    const lockWords = 'TX locked — the satellite you picked is receive only.'
+    const said = (over: Partial<FreedvNative>, props: Partial<FreedvNativePaneProps>) => {
+      draw(over, props)
+      const words = document.querySelector('[data-notice="refusal"]')?.textContent
+      cleanup()
+      return words
+    }
+    expect(said({ refusal: 'licence' }, { lockWords })).toBe(lockWords)
+    expect(said({ refusal: 'licence' }, {})).toBe('Cannot transmit: outside your license for voice on this frequency.')
+    expect(said({ refusal: 'txOff' }, { lockWords })).toBe('Cannot transmit: TX is off.')
   })
 
   it('a refusal this window does not know still gets a sentence', () => {

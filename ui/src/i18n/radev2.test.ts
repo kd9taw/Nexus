@@ -17,6 +17,20 @@ it('names RADEV2, USB and LSB in nine languages, each in words of its own', () =
   expect(new Set(all).size).toBe(9)
 })
 
+it('says in no language that RADEV2 only receives, and names the computer microphone in each', () => {
+  const words: [catalog: object, receive: RegExp, microphone: RegExp][] = [
+    [EN, /receiv/i, /computer microphone/], [DE, /empf[aä]ng/i, /Computermikrofon/], [ES, /recib|recep|escuch/i, /micrófono del ordenador/],
+    [FR, /réce|recev|écout/i, /micro de l'ordinateur/], [IT, /ricev|ricez/i, /microfono del computer/], [JA, /受信/, /パソコンのマイク/],
+    [RU, /приним|приём/i, /микрофона компьютера/], [ZH, /接收/, /电脑麦克风/], [ZH_HANT, /接收/, /電腦麥克風/],
+  ]
+  for (const [catalog, receive, microphone] of words) {
+    const said = (key: string) => (catalog as Record<string, string>)[`phone.freedvNative.${key}`]
+    for (const key of ['title.more', 'mode.title', 'refusal.notYet']) expect(said(key), key).not.toMatch(receive)
+    for (const key of ['mode.title', 'refusal.notYet']) expect(said(key), key).toMatch(microphone)
+    expect(said('receiving') + said('noMic'), 'CONTROL: the word is found where it stands').toMatch(receive)
+  }
+})
+
 it('says in nine languages that the radio sends USB voice and not RADEV2', () => {
   const all = [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT].map((c) => (c as Record<string, unknown>)['phone.freedvNative.radioKeyed'])
   for (const words of all) for (const name of ['RADEV2', 'USB']) expect(words).toContain(name)

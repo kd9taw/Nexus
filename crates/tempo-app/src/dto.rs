@@ -1567,7 +1567,7 @@ pub enum PttRefusal {
     TxDisabled,
     /// The emitted frequency is outside this station's licence privileges here.
     OutsideLicence,
-    /// FreeDV is Phone's mode, and this Nexus cannot transmit it yet.
+    /// FreeDV is Phone's mode, which only the PTT at the station sends.
     FreedvNotYet,
     /// The station is sending a tune carrier.
     Tuning,

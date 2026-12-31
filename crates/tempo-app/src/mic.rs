@@ -220,7 +220,7 @@ const _: () = assert!(PC_MIC.reach_ms <= PC_MIC.lead_in_ms + PC_MIC.ahead_ms);
 /// the over as a dead microphone does. Its frames are 40 ms, twice the microphone's, so the feed
 /// holds half as many.
 pub const FREEDV: MicMode = MicMode {
-    name: "FreeDV",
+    name: "RADEV2",
     feed_cap: 13,
     ..PC_MIC
 };

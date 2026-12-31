@@ -253,7 +253,8 @@ custom-protocol = ["tauri/custom-protocol"]
 # the platform audio dev libs at build time (ALSA/CoreAudio/WASAPI) and a sound
 # card (+ optional rigctld) at runtime. Without it the shell serves app state but
 # does not key the radio — useful for UI work.
-radio = ["dep:tempo-audio", "tempo-audio/device", "tempo-audio/serial", "tempo-audio/ai-cw"]
+# RADEV2's transmitter comes with it: every build that can key a radio can send RADEV2.
+radio = ["dep:tempo-audio", "tempo-audio/device", "tempo-audio/serial", "tempo-audio/ai-cw", "freedv-transmit"]
 # Test builds for the bench only: on the computer that drives a station, a switch that blocks its
 # command link or its Stop road, one at a time, so each road can be tried alone. OFF by default
 # and never in a shipped build: src-tauri's tests fail if the release workflows, a build script
@@ -261,8 +262,8 @@ radio = ["dep:tempo-audio", "tempo-audio/device", "tempo-audio/serial", "tempo-a
 # A test build for the bench: `scripts/build-windows-cross.sh --bench-road-switch`. The switch
 # itself is the client core's, and this feature is the only thing that turns it on there.
 bench-road-switch = ["tempo-client/bench-road-switch"]
-# FreeDV transmits (`tempo_app::engine::freedv_tx`): for a test on a radio only, until that has
-# passed. Held out of every shipped build by the same tests.
+# RADEV2 transmits (`tempo_app::engine::freedv_tx`). `radio` turns it on, and the same tests fail if a
+# shipped build would be made without it.
 freedv-transmit = ["tempo-app/freedv-transmit"]
 
 # Shipped binaries: strip DWARF at link time. A tester's heaptrack showed std's

@@ -38135,7 +38135,7 @@ fn set_sideband_override(
     Ok(eng.snapshot())
 }
 
-/// FreeDV inside Nexus as Phone's mode, or off. Receive only.
+/// FreeDV inside Nexus as Phone's mode, or off. It keys nothing.
 #[tauri::command(async)]
 fn select_freedv(
     state: State<'_, SharedEngine>,

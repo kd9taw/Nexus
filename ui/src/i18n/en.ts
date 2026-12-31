@@ -15559,8 +15559,8 @@ export const EN = {
   'phone.freedv.heard.pick': "Put {{call}} in the log",
   // FreeDV as a mode of the Phone screen (components/FreedvNativePane). The mode and its signal are RADEV2;
   // FreeDV is the name of the FreeDV team's own program, and of what RADEV2 is a mode of. RADEV2, Hz, MHz, dB, USB, TX and ¼ are tokens.
-  'phone.freedvNative.title.more': "digital voice, receive only",
-  'phone.freedvNative.mode.title': "RADEV2 digital voice: receive only, upper sideband on every band",
+  'phone.freedvNative.title.more': "digital voice",
+  'phone.freedvNative.mode.title': "RADEV2 digital voice: upper sideband on every band, your voice from the computer microphone",
   'phone.freedvNative.absent': "RADEV2 is not part of this build of Nexus.",
   'phone.freedvNative.absent.more': "This computer's version of Nexus was built without it. SSB, FM and AM work as always.",
   'phone.freedvNative.hidden': "RADEV2 panel is hidden",
@@ -15623,7 +15623,7 @@ export const EN = {
   'phone.freedvNative.speakerOff': "Receive audio to your speaker is off, so RADEV2 is silent.",
   'phone.freedvNative.speakerOff.turnOn': "Turn it on",
   'phone.freedvNative.slow': { one: "This computer is not keeping up with RADEV2: {{count}} gap in the last minute. Close other programs.", other: "This computer is not keeping up with RADEV2: {{count}} gaps in the last minute. Close other programs." },
-  'phone.freedvNative.refusal.notYet': "RADEV2 only receives. Choose USB or LSB to talk.",
+  'phone.freedvNative.refusal.notYet': "RADEV2 sends only with PTT and the computer microphone at the station. To talk from here, choose USB or LSB.",
   'phone.freedvNative.refusal.licence': "Cannot transmit: outside your license for voice on this frequency.",
   'phone.freedvNative.refusal.txOff': "Cannot transmit: TX is off.",
   'phone.freedvNative.refusal.noCall': "Cannot transmit: set your callsign in Settings first. RADEV2 sends it with your voice.",

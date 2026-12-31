@@ -29,6 +29,8 @@ export interface FreedvNativePaneProps {
   canTune: boolean
   /** The radio is keyed, and not by Nexus. */
   radioKeyed: boolean
+  /** The transmit lock's own words, where the lock is not the license's (features/txOtherDial). */
+  lockWords?: string
   /** Move the dial. */
   onTune: (mhz: number) => void
   /** Put a call in the log line's call field. */
@@ -109,7 +111,7 @@ function tuningWords(offset: number | null, mistuned: number): string {
   return '—'
 }
 
-export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKeyed, onTune, onPickCall, onSquelch, onHearBand, onSpeakerOn, onStartAgain, onChooseMicrophone, listener, nowUnix }: FreedvNativePaneProps) {
+export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKeyed, lockWords, onTune, onPickCall, onSquelch, onHearBand, onSpeakerOn, onStartAgain, onChooseMicrophone, listener, nowUnix }: FreedvNativePaneProps) {
   const now = useNow(nowUnix)
   const status = freedvStatus(n, now, radioKeyed)
   const live = status === 'receiving' || status === 'squelched'
@@ -127,7 +129,7 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKey
 
   const notice = (kind: FreedvNoticeKind) => {
     switch (kind) {
-      case 'refusal': return n.refusal && refusalWords(n.refusal)
+      case 'refusal': return n.refusal && ((n.refusal === 'licence' && lockWords) || refusalWords(n.refusal))
       case 'shortOver': return t('phone.freedvNative.shortOver')
       case 'mic': return (
         <>

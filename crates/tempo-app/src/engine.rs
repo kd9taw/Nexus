@@ -2725,9 +2725,10 @@ enum TxDialUnknown {
     /// …because the radio, or Nexus for it, refused that uplink: SPLIT on only asks for it again.
     SatUplinkRefused,
 }
-/// Why nothing but Tune keys while FreeDV is Phone's mode ([`Engine::freedv_tx_refusal`]).
-const FREEDV_RECEIVES_ONLY: &str = "Nexus cannot transmit RADEV2 yet. To transmit, pick another \
-     mode in Phone.";
+/// Why nothing but Tune and the operator's own PTT keys while FreeDV is Phone's mode
+/// ([`Engine::freedv_tx_refusal`]).
+const FREEDV_ONLY_BY_PTT: &str = "RADEV2 sends only with PTT and the computer microphone at the \
+     station. To transmit another way, pick another mode in Phone.";
 /// The TX lock of a B press the radio has not confirmed ([`vfo_b_lock`]), at a press.
 const VFO_B_LOCKED: &str = "TX locked — you pressed B, and the radio has not confirmed that it \
      transmits on VFO B. Some radios cannot confirm it. Press A in Nexus to transmit on VFO A.";
@@ -31315,7 +31316,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// [`Self::dial_unknown_log`], and before it that FreeDV refuses every key.
     fn dial_lock_log(&self) -> Option<&'static str> {
         if self.freedv_tx_refusal().is_some() {
-            return Some(FREEDV_RECEIVES_ONLY);
+            return Some(FREEDV_ONLY_BY_PTT);
         }
         self.dial_unknown_log()
     }
@@ -37462,7 +37463,8 @@ contact yourself."
     /// wide as its mode ([`Self::tx_data_frame`]).
     ///
     /// ⛔ And nothing keys while FreeDV is Phone's mode ([`Self::freedv_tx_refusal`]), whoever asks,
-    /// with one exception: Tune ([`Self::tune_allowed`]).
+    /// with two exceptions, each asked on its own: Tune ([`Self::tune_allowed`]) and the operator's PTT
+    /// through FreeDV's modem ([`Self::freedv_license_allows`]).
     pub fn tx_allowed(&self) -> bool {
         self.freedv_tx_refusal().is_none() && self.tx_allowed_but_for_freedv()
     }
@@ -38043,7 +38045,7 @@ contact yourself."
     /// frequency shown, unless the VFO or split asked for, a memory channel or another dial is the reason.
     pub(crate) fn refused_dial_words(&self, usual: &'static str) -> &'static str {
         if self.freedv_tx_refusal().is_some() {
-            return FREEDV_RECEIVES_ONLY;
+            return FREEDV_ONLY_BY_PTT;
         }
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => REFUSED_VFO_B,
@@ -38063,7 +38065,7 @@ contact yourself."
     /// the other dial is the whole reason: which one, and never the licence where the radio has not said what it is.
     pub fn other_dial_lock_text(&self) -> Option<String> {
         if self.freedv_tx_refusal().is_some() {
-            return Some(FREEDV_RECEIVES_ONLY.to_string());
+            return Some(FREEDV_ONLY_BY_PTT.to_string());
         }
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => return Some(VFO_B_LOCKED.to_string()),

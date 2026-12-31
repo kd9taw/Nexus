@@ -255,22 +255,19 @@ fn a_refused_key_says_that_it_is_freedv() {
     e.select_freedv(true);
     assert_eq!(refused(&e), Some(FreedvTxRefusal::NotYet));
     assert_eq!(remote(&e), Some(crate::dto::PttRefusal::FreedvNotYet));
-    assert_eq!(
-        e.send_voice(vec![0.2; 100]),
-        Err(FREEDV_RECEIVES_ONLY.into())
-    );
+    assert_eq!(e.send_voice(vec![0.2; 100]), Err(FREEDV_ONLY_BY_PTT.into()));
     // The log's words for a program on the shared CAT port, and for this computer's microphone.
     assert_eq!(
         e.other_dial_lock_text().as_deref(),
-        Some(FREEDV_RECEIVES_ONLY)
+        Some(FREEDV_ONLY_BY_PTT)
     );
-    assert_eq!(e.dial_lock_log(), Some(FREEDV_RECEIVES_ONLY));
+    assert_eq!(e.dial_lock_log(), Some(FREEDV_ONLY_BY_PTT));
     assert_eq!(
         e.tci_key(1, KeyKind::Mic(Mic::Selected), false),
         Err(Refusal::FreeDv)
     );
     e.rig_tuner = Some(false);
-    assert_eq!(e.atu_tune_gate(), Err(FREEDV_RECEIVES_ONLY.into()));
+    assert_eq!(e.atu_tune_gate(), Err(FREEDV_ONLY_BY_PTT.into()));
     let radio = e.snapshot().radio;
     assert!(radio.tx_allowed && !radio.phone_mode_refused && radio.tx_other_dial.is_none());
     // The names `ui/src/types.ts` has.

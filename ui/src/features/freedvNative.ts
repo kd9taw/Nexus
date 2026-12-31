@@ -73,7 +73,7 @@ export function freedvNotices(n: FreedvNative, status: FreedvStatusKind, nowUnix
   if (status === 'absent' || status === 'gaveUp' || status === 'restarting' || status === 'starting' || status === 'transmitting') return []
   const out: FreedvNoticeKind[] = []
   // A missing microphone is one fault, said once, by the notice that has its button.
-  // That Nexus only receives RADEV2 is no fault: a press says it, and nothing stands here for it.
+  // That RADEV2 is sent only at the station's own PTT is no fault: a press says it, and nothing stands here for it.
   if (n.refusal && n.refusal !== 'notYet' && !(n.refusal === 'noMic' && !n.micOk)) out.push('refusal')
   if (n.shortOverUnix != null && nowUnix - n.shortOverUnix < SHORT_OVER_SECS) out.push('shortOver')
   if (!n.micOk) out.push('mic')

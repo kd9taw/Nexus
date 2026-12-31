@@ -1,11 +1,11 @@
-//! FreeDV inside Nexus as Phone's mode: what the operator picks, RECEIVE ONLY. The sound goes past
-//! the engine ([`crate::freedv_native`]).
+//! FreeDV inside Nexus as Phone's mode: what the operator picks. The received sound goes past the
+//! engine ([`crate::freedv_native`]); the operator's voice is `engine/freedv_tx.rs`.
 //!
-//! ⛔ While it is the mode nothing but Tune keys the radio ([`Engine::freedv_tx_refusal`]): the radio
-//! is on USB, and any key would send plain USB voice. What is on the air at the pick ends. A release
-//! and every stop are never asked about it. A build that can transmit FreeDV, which nobody is given
-//! yet, has one key more, the operator's PTT through its modem (`engine/freedv_tx.rs`), and puts the
-//! radio in DATA.
+//! ⛔ While it is the mode two things key the radio: Tune, and the operator's PTT through FreeDV's
+//! modem (`engine/freedv_tx.rs`), for which the radio is in DATA. Nothing else does
+//! ([`Engine::freedv_tx_refusal`]): it would send plain voice. What is on the air at the pick ends. A
+//! release and every stop are never asked about it. A build that cannot transmit FreeDV has Tune alone
+//! and leaves the radio on USB.
 //!
 //! While it is the mode the radio is on USB, on every band, by the same transient pick a press on
 //! USB makes ([`Engine::request_sideband_override`]), so the licence rules and the radio both see
@@ -64,7 +64,8 @@ impl Engine {
     }
 
     /// Why nothing but Tune may key the radio, while FreeDV is the mode of the Phone section. A term
-    /// of [`Engine::tx_allowed`], so every way of keying asks it, at the press and on every tick.
+    /// of [`Engine::tx_allowed`], so every way of keying asks it, at the press and on every tick; the
+    /// operator's own PTT over alone is judged without it ([`Engine::freedv_license_allows`]).
     pub(super) fn freedv_tx_refusal(&self) -> Option<FreedvTxRefusal> {
         (self.settings.operating_mode == OperatingMode::Phone && self.freedv_native.selected())
             .then_some(FreedvTxRefusal::NotYet)

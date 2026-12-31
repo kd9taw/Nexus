@@ -7859,7 +7859,7 @@ export interface FreedvNative {
   callSent: boolean
   /** When an over ended before it had carried the call. */
   shortOverUnix: number | null
-  /** Why FreeDV cannot transmit now. `notYet`: this Nexus only receives it. */
+  /** Why a press of PTT is refused in FreeDV now. `notYet`: this way of keying never sends it. */
   refusal: 'notYet' | 'licence' | 'txOff' | 'noCall' | 'notRunning' | 'noMic' | null
   /** The channels of FreeDV's list on every band, while this is the mode. `locked`: why it cannot be picked; `check`:
    *  some countries do not allow it, and Nexus does not know whether the station's does. */

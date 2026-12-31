@@ -19,9 +19,9 @@
 //!   ([`Engine::freedv_license_allows`]); every other way of keying stays refused in FreeDV
 //!   ([`Engine::freedv_tx_refusal`]).
 //!
-//! ⛔ **Nobody can reach it yet.** [`Engine::freedv_transmits`] is false in every build without the
-//! cargo feature `freedv-transmit`, whatever a settings file, Remote or a program says: there is no
-//! setting and no command for it. A test in src-tauri holds the feature out of everything that ships.
+//! ⛔ **It is the build that can, not a setting.** [`Engine::freedv_transmits`] is false in a build
+//! without the cargo feature `freedv-transmit`, whatever a settings file, Remote or a program says.
+//! Every build that ships has it, by src-tauri's `radio`, and a test there holds that.
 use super::Engine;
 use crate::dto::PcMicCause;
 use crate::freedv_native::{FreedvHelper, FreedvTxRefusal};
@@ -104,9 +104,9 @@ impl Engine {
     /// Why FreeDV itself cannot carry an over now, in the log's words.
     pub(super) fn freedv_not_ready(&self) -> Option<&'static str> {
         if self.freedv_call().is_none() {
-            Some("the station has no callsign that FreeDV can send")
+            Some("the station has no callsign that RADEV2 can send")
         } else if self.freedv_native.helper() != FreedvHelper::Ready {
-            Some("FreeDV's program is not running")
+            Some("RADEV2's program is not running")
         } else {
             None
         }
@@ -230,7 +230,7 @@ impl Engine {
     /// too.
     pub fn freedv_modem_failed(&mut self) {
         if self.freedv_over().is_some() {
-            tempo_core::applog::info("tx", "FreeDV over ended: no audio from FreeDV's program");
+            tempo_core::applog::info("tx", "RADEV2 over ended: no audio from RADEV2's program");
             self.drop_pc_mic_for(PcMicCause::Interrupted);
         }
     }

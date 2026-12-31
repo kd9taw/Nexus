@@ -45,9 +45,9 @@ ring = "0.17"
 # tempo-core's own for those tests too: the confirmation check's replay of 1.17.0's matcher, which
 # builds the state 1.17.0 left by running it (`tempo_core::reconcile::check::replay`).
 test-util = ["tempo-core/test-util"]
-# FreeDV transmits (`engine/freedv_tx.rs`). OFF until that has passed its review and its test on a
-# radio, and never in a shipped build: src-tauri's tests fail if the release workflows, a build
-# script they run, another feature or a Tauri config turns it on (`shipped_without_the_road_switch`).
+# RADEV2 transmits (`engine/freedv_tx.rs`). OFF here, so a build of the engine alone only receives it;
+# src-tauri's `radio` turns it on, and its tests fail if a shipped build would be made without it
+# (`shipped_without_the_road_switch`).
 freedv-transmit = []
 
 [dev-dependencies]
