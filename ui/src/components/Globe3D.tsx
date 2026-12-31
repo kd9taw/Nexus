@@ -22,8 +22,8 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { heatPulse, sectorPulse } from '../features/pulse'
 import { HEAT_SPREAD, auroraField, fieldMesh, heatField, setAurora, setField, type FieldMesh } from '../features/globeFields'
-import { AMBIENT_RATES, ambientRate, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setPools, type LightMesh, type Pool } from '../features/globeLight'
-import { CAP_EDGE_INK, auroraEdgeInk, auroraInk, capInk, flareInk, inkCss, type Ink } from '../alertColors'
+import { AMBIENT_RATES, CURTAIN_TALL, ambientRate, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setPools, type LightMesh, type Pool } from '../features/globeLight'
+import { CAP_EDGE_INK, auroraCurtainInks, auroraEdgeInk, auroraInk, capInk, flareInk, inkCss, type Ink } from '../alertColors'
 import { motionReduced } from '../needleBallistics'
 import { globeWithoutOthers, loadGlobeLayers, saveGlobeLayers, type GlobeLayers } from '../features/globeLayers'
 import { useStableByKey } from '../features/useStableByKey'
@@ -523,15 +523,6 @@ const arcInk = (hex: string) => {
   return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},0.8)`
 }
 const NO_STATIONS: readonly Station[] = []
-/** The aurora's curtains by storm level (alertColors' inks): green below, violet or red above, crimson in a strong storm. */
-const CURTAIN_LOOKS: readonly { hem: Ink; low: Ink; top: Ink; tall: number }[] = [
-  { hem: [150, 240, 185], low: [110, 225, 160], top: [120, 105, 225], tall: 0.09 },
-  { hem: [150, 240, 185], low: [110, 225, 160], top: [120, 105, 225], tall: 0.10 },
-  { hem: [150, 240, 185], low: [160, 215, 160], top: [235, 110, 150], tall: 0.12 },
-  { hem: [140, 215, 165], low: [215, 70, 115], top: [196, 40, 100], tall: 0.14 },
-  { hem: [130, 205, 160], low: [205, 45, 95], top: [150, 14, 64], tall: 0.16 },
-  { hem: [130, 205, 160], low: [205, 45, 95], top: [150, 14, 64], tall: 0.16 },
-]
 /** A heard station's light where nothing is needed, and where all of them are worked. */
 const HEARD_RGB: RGB = [0.14, 0.36, 0.74]
 const WORKED_RGB: RGB = [0.13, 0.19, 0.3]
@@ -1400,8 +1391,9 @@ function Globe3DView({
   // reduced motion that moment never moves.
   const lightLook = useCallback(() => {
     const now = motionReduced() ? 0 : lightSeconds()
-    const look = CURTAIN_LOOKS[Math.max(0, Math.min(5, Math.floor(stormGRef.current) || 0))]
-    if (curtainsRef.current) lookCurtains(curtainsRef.current, { hem: inkRgb(look.hem), low: inkRgb(look.low), top: inkRgb(look.top), tall: look.tall }, now)
+    const g = Math.max(0, Math.min(5, Math.floor(stormGRef.current) || 0))
+    const inks = auroraCurtainInks(g)
+    if (curtainsRef.current) lookCurtains(curtainsRef.current, { hem: inkRgb(inks.hem), low: inkRgb(inks.low), top: inkRgb(inks.top), tall: CURTAIN_TALL[g] }, now)
     for (const m of Object.values(poolsRef.current)) m.material.uniforms.time.value = now
   }, [])
   const stormGRef = useRef(stormG)
@@ -1453,17 +1445,14 @@ function Globe3DView({
 
   // THE BREATH — the only per-second work: a few material writes, no geometry,
   // no rebuild. The heat dims/brightens and the opening wedges pulse, exactly
-  // like the 2-D map's, and the aurora shimmers, while the heavy overlay
+  // like the 2-D map's, while the heavy overlay
   // effects above stay on their own (60 s / data-driven) cadences.
   useEffect(() => {
     if (!ready) return
     const now = Date.now()
     const { heat, aurora } = fieldsRef.current
     if (heat) heat.material.uniforms.strength.value = heatPulsing ? heatPulse(now) : 1
-    if (aurora) {
-      setAurora(aurora, inkColor(auroraInk(stormG)), null)
-      aurora.material.uniforms.strength.value = 0.5
-    }
+    if (aurora) setAurora(aurora, inkColor(auroraInk(stormG)))
     const sector = sectorPulse(now)
     for (const [key, grp] of Object.entries(linesRef.current)) {
       if (!key.startsWith('openings-')) continue

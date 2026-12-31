@@ -4,6 +4,7 @@
 //   a flare's blackout        pale yellow → orange → deep red, by the highest frequency it takes
 //   a proton event's cap      violet, by its absorption
 //   the aurora                green, then rose, crimson and deep crimson, by how strong the storm is NOW
+//                             (on the 3-D globe its curtains mix them as the sky does: green below, violet or red above)
 //
 // They must not be taken for each other, nor for a band's color (bandColors.ts), by any eye: alertColors.test.ts holds
 // the distances, for normal, red-blind and green-blind sight. The aurora's steps get darker as the storm gets stronger,
@@ -49,6 +50,18 @@ const AURORA_INKS: readonly Ink[] = [
 /** The aurora's color for a storm of level `g`: the one the Kp shows NOW (capsNow
  * `stormLevels().kp`, 0 below a storm). A watch over a quiet field is a forecast, and stays the calm green. */
 export const auroraInk = (g: number): Ink => AURORA_INKS[Math.max(0, Math.min(5, Math.floor(g) || 0))]
+/** The aurora's curtains on the 3-D globe, from the foot up: `hem` (the lower border), `low` (the body) and `top`
+ * (where the rays thin out). The sky's own mixture: green below with violet tops while it is calm, rose tops in a G2,
+ * and from G3 the body in the storm's crimson over a green foot, the tops going as deep as the storm. */
+const CURTAIN_INKS: readonly { hem: Ink; low: Ink; top: Ink }[] = [
+  { hem: [150, 240, 185], low: [110, 225, 160], top: [120, 105, 225] },
+  { hem: [150, 240, 185], low: [110, 225, 160], top: [120, 105, 225] },
+  { hem: [150, 240, 185], low: [160, 215, 160], top: [235, 110, 150] },
+  { hem: [140, 215, 165], low: [215, 70, 115], top: [196, 40, 100] },
+  { hem: [130, 205, 160], low: [205, 45, 95], top: [150, 14, 64] },
+  { hem: [130, 205, 160], low: [205, 45, 95], top: [150, 14, 64] },
+]
+export const auroraCurtainInks = (g: number) => CURTAIN_INKS[Math.max(0, Math.min(5, Math.floor(g) || 0))]
 /** Its edge line and the line's label: the crimsons are too dark to read on a dark map, so from G2 up the edge is
  * the rose, round an oval that says how strong the storm is. */
 export const auroraEdgeInk = (g: number): Ink => auroraInk(Math.min(g, 2))

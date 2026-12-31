@@ -152,16 +152,13 @@ void main() {
   eye = -p.xyz;
   gl_Position = projectionMatrix * p;
 }`
-/** `ink`: the layer's one color, over what the picture holds (the aurora's holds only its opacity). `time` moves the
- *  shimmer: two slow waves round the pole, a whole number of each, so they meet at the dateline. At the globe's rim,
+/** `ink`: the layer's one color, over what the picture holds (the aurora's holds only its opacity). At the globe's rim,
  *  where the shell is seen edge-on and would end in a hard line, the layer fades out. `spread`: a layer that covers more
  *  of the screen the closer the camera comes gets dimmer from this distance in, down to about a third (0: never). */
 const FRAGMENT = `
 uniform sampler2D field;
 uniform vec3 ink;
 uniform float strength;
-uniform float shimmer;
-uniform float time;
 uniform float spread;
 varying vec2 at;
 varying vec3 up;
@@ -169,15 +166,13 @@ varying vec3 eye;
 void main() {
   vec4 c = texture2D(field, at);
   c.rgb += ink * c.a;
-  float wave = 0.5 * sin(at.x * 31.41593 + time * 0.31) + 0.5 * sin(at.x * 69.11504 - time * 0.19 + at.y * 40.0);
   float rim = smoothstep(0.0, 0.3, dot(normalize(up), normalize(eye)));
   float near = spread > 0.0 ? clamp(length(eye) / spread, 0.35, 1.0) : 1.0;
-  gl_FragColor = c * strength * rim * near * (1.0 - shimmer * (0.5 + 0.5 * wave));
+  gl_FragColor = c * strength * rim * near;
 }`
-/** How much of its opacity the aurora's shimmer takes at most. */
-const SHIMMER = 0.22
-/** 0.31 and 0.19 radians a second are both whole turns after this long. */
-const WAVES_SECS = 200 * Math.PI
+/** How much of its picture the aurora's glow on the ground shows: it lies under the curtains (features/globeLight),
+ *  which carry the light. */
+const AURORA_GLOW = 0.5
 
 export type FieldMesh = THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
 
@@ -188,7 +183,7 @@ export function fieldMesh(name: string, alt: number, order: number, spread = 0):
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
-    uniforms: { field: { value: null }, ink: { value: new THREE.Color(0, 0, 0) }, strength: { value: 1 }, shimmer: { value: 0 }, time: { value: 0 }, spread: { value: spread } },
+    uniforms: { field: { value: null }, ink: { value: new THREE.Color(0, 0, 0) }, strength: { value: 1 }, spread: { value: spread } },
     transparent: true,
     premultipliedAlpha: true,
     depthWrite: false,
@@ -211,11 +206,9 @@ export function setField(mesh: FieldMesh, field: Field): void {
   u.value = tex
 }
 
-/** The aurora's color, and where its shimmer stands at `seconds` (null: still). */
-export function setAurora(mesh: FieldMesh, ink: THREE.Color, seconds: number | null): void {
+/** The aurora's glow on the ground, in the storm's color. */
+export function setAurora(mesh: FieldMesh, ink: THREE.Color): void {
   const u = mesh.material.uniforms
   u.ink.value.setRGB(...belowBloom([ink.r, ink.g, ink.b]))
-  u.shimmer.value = seconds == null ? 0 : SHIMMER
-  // Both waves are back where they began after WAVES_SECS: a small number keeps the shader's sine smooth.
-  u.time.value = seconds == null ? 0 : seconds % WAVES_SECS
+  u.strength.value = AURORA_GLOW
 }

@@ -99,13 +99,11 @@ describe('on the globe', () => {
       expect([v.x, v.y, v.z]).toEqual([100 * Math.sin(phi) * Math.cos(th), 100 * Math.cos(phi), 100 * Math.sin(phi) * Math.sin(th)].map((c) => expect.closeTo(c, 3)))
     }
   })
-  it('the shimmer stands still without a time, and its color never passes the bloom', () => {
+  it('the aurora’s glow on the ground never passes the bloom, and is dimmer than its picture', () => {
     const m = fieldMesh('aurora', 0.01, -1)
-    setAurora(m, new THREE.Color(1, 1, 1), 1_798_000_000)
-    expect(m.material.uniforms.shimmer.value).toBeGreaterThan(0)
-    expect(m.material.uniforms.time.value).toBeLessThan(1000)
+    setAurora(m, new THREE.Color(1, 1, 1))
     expect(light((m.material.uniforms.ink.value as THREE.Color).toArray())).toBeLessThan(GLOBE_BLOOM_THRESHOLD)
-    setAurora(m, new THREE.Color(1, 1, 1), null)
-    expect([m.material.uniforms.shimmer.value, m.material.uniforms.time.value]).toEqual([0, 0])
+    expect(m.material.uniforms.strength.value).toBeLessThan(1)
+    expect(m.material.uniforms.strength.value).toBeGreaterThan(0)
   })
 })

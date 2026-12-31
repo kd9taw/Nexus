@@ -27,9 +27,9 @@ export const setLightClock = (f: () => number) => {
   clock = f
 }
 /** How often a second the light may move, fastest first. */
-export const AMBIENT_RATES = [10, 5, 2] as const
+export const AMBIENT_RATES = [6, 3, 1] as const
 /** The most of the time the light's own frames may take. */
-export const AMBIENT_SHARE = 0.25
+export const AMBIENT_SHARE = 0.2
 /** The rate to go on at, from `rate` and what one of its frames takes (ms): the same while the frames fit in
  *  AMBIENT_SHARE, else the fastest slower rate at which they do, and 0 (still light) when none does. It only ever
  *  steps down: a computer that was too slow a minute ago is not tried again every minute. */
@@ -67,6 +67,9 @@ const SHEETS = [0.22, 0.5, 0.78] as const
 const SHEET_LIGHT = [0.75, 1, 0.6] as const
 /** Steps round the Earth a curtain is built in. */
 const STEPS = 720
+/** How high the tallest rays reach by storm level (calm to G5), in globe radii: taller than the sky's own, to be seen
+ *  from a globe's distance, and taller the stronger the storm. */
+export const CURTAIN_TALL = [0.09, 0.1, 0.12, 0.14, 0.16, 0.16] as const
 /** The curtain's foot above the ground, in globe radii (about 100 km). */
 export const CURTAIN_FOOT = 0.014
 
