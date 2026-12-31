@@ -882,6 +882,14 @@ derives from **US Census Bureau** cartographic boundary files (a work of the
 US government, **public domain**). Regenerate with
 `node scripts/gen-grid-state.mjs`.
 
+### Natural Earth geography and US Census (names of the locator fields)
+`ui/src/features/fieldPlaces.ts` is derived from **Natural Earth** v5.1.2 (1:10m
+populated places and countries) and the **US Census Bureau**'s 2023 state population
+estimates, both **public domain**, with the number of calls per country counted from
+`ALLCALL7.TXT` and the entities' prefixes, positions and names from `cty.dat` (both
+above). Regenerate with `node scripts/gen-field-places.mjs` (deterministic; each download
+is checked against its SHA-256).
+
 ### US Counties award county list (us_counties.txt)
 `crates/propagation/data/us_counties.txt` (3,077 lines, embedded via `include_str!`) is the
 county list of the US Counties award. It is generated (`scripts/gen-us-counties.py`) from the
