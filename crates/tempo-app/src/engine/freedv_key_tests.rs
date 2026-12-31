@@ -32,6 +32,15 @@ fn arm(e: &mut Engine) {
     assert!(e.tx_enabled());
 }
 
+/// The radio's mode in RADEV2: DATA on the upper sideband in a build that sends it, for the radio to
+/// take the computer's audio, and USB in one that only receives.
+pub(super) fn radev2_word(e: &Engine) -> &'static str {
+    match e.freedv_transmit_built {
+        true => "PKTUSB",
+        false => "USB",
+    }
+}
+
 struct Road {
     what: &'static str,
     set: fn(&mut Settings),
@@ -263,7 +272,14 @@ fn a_refused_key_says_that_it_is_freedv() {
     let remote = |e: &Engine| e.snapshot().radio.ptt_refusal;
     assert_eq!(refused(&e), None);
     e.select_freedv(true);
-    assert_eq!(refused(&e), Some(FreedvTxRefusal::NotYet));
+    // In a build that only receives, and in one that sends, where its program is not running here.
+    for (sends, why) in [
+        (false, FreedvTxRefusal::NotYet),
+        (true, FreedvTxRefusal::NotRunning),
+    ] {
+        e.freedv_transmit_built = sends;
+        assert_eq!(refused(&e), Some(why));
+    }
     assert_eq!(remote(&e), Some(crate::dto::PttRefusal::FreedvNotYet));
     assert_eq!(e.send_voice(vec![0.2; 100]), Err(FREEDV_ONLY_BY_PTT.into()));
     // The log's words for a program on the shared CAT port, and for this computer's microphone.
@@ -335,9 +351,7 @@ fn whatever_the_program_does_a_key_is_refused_until_freedv_is_left() {
     let programs = [Starting, Ready, NotAnswering, Restarting, GaveUp, Absent];
     for (helper, sends) in programs.into_iter().flat_map(|p| [(p, false), (p, true)]) {
         let show = |e: &mut Engine| {
-            if sends {
-                e.build_freedv_transmit_for_test();
-            }
+            e.freedv_transmit_built = sends;
             e.select_freedv(true);
             e.freedv_link().show(FreedvNativeDto {
                 helper,
@@ -486,7 +500,7 @@ fn freedv_ends_where_the_radio_goes_to_fm() {
             );
             let expected = match fm {
                 true => ("FM".to_string(), false, false),
-                false => ("USB".to_string(), true, true),
+                false => (radev2_word(&e).to_string(), true, true),
             };
             eprintln!("Phone in FM {station_fm} | {what} | {got:?}");
             if got != expected {
@@ -497,16 +511,16 @@ fn freedv_ends_where_the_radio_goes_to_fm() {
     assert!(wrong.is_empty(), "{wrong}");
 }
 
-/// Picked on a station whose Phone mode is FM, or on an FM channel, it is on USB and stays.
+/// Picked on a station whose Phone mode is FM, or on an FM channel, it leaves FM and stays.
 #[test]
 fn a_pick_on_an_fm_channel_takes_the_radio_out_of_fm() {
     let mut e = station(|_| ());
     e.repeater_tune(146.94, "minus", 600_000, 100.0).unwrap();
     assert_eq!(e.rig_mode_effective(), "FM");
     e.select_freedv(true);
-    assert_eq!(e.rig_mode_effective(), "USB");
+    assert_eq!(e.rig_mode_effective(), radev2_word(&e));
     e.set_frequency(144.24, "2m", "USB");
-    assert_eq!(e.rig_mode_effective(), "USB");
+    assert_eq!(e.rig_mode_effective(), radev2_word(&e));
     assert!(e.freedv_link().selected(), "a move within the band");
 }
 
@@ -741,24 +755,39 @@ fn a_satellite_ends_freedv_with_its_own_lock_shut() {
     assert!(!e.tx_allowed(), "FreeDV picked with the satellite held");
 }
 
-/// FreeDV runs under Phone's power limit, not that of the digital modes.
+/// RADEV2 is sent under the lower of the limits for Phone and for the digital modes, whichever that is.
+/// A build that only receives it stays under Phone's.
 #[test]
-fn phones_power_limit_is_freedvs() {
-    let power = |pick: Do| {
-        let mut e = station(|s| {
-            s.max_power_phone = Some(0.4);
-            s.max_power_digital = Some(0.2);
-            s.max_power_am = Some(0.1);
-        });
+fn the_lower_power_limit_is_radev2s() {
+    let power = |phone, digital, pick: Do| {
+        let mut e = station(|_| ());
+        e.settings.max_power_phone = Some(phone);
+        e.settings.max_power_digital = Some(digital);
+        e.settings.max_power_am = Some(0.1);
         e.set_rf_power(1.0);
         pick(&mut e);
         let asked = e.rf_power_to_command();
         (e.active_power_ceiling(), e.rf_power(), asked)
     };
-    let usb = power(|e| e.request_sideband_override(Some("USB")));
-    assert_eq!(power(|e| e.select_freedv(true)), usb);
-    let am = power(|e| e.request_sideband_override(Some("AM")));
-    assert_ne!(am, usb, "control: AM has its own");
+    let usb: Do = |e| e.request_sideband_override(Some("USB"));
+    let sends: Do = |e| {
+        e.freedv_transmit_built = true;
+        e.select_freedv(true);
+    };
+    let receives: Do = |e| {
+        e.freedv_transmit_built = false;
+        e.select_freedv(true);
+    };
+    for (phone, digital) in [(0.4, 0.2), (0.2, 0.4)] {
+        let (ceiling, set, asked) = power(phone, digital, sends);
+        assert_eq!((ceiling, set), (0.2, Some(0.2)), "{phone}, {digital}");
+        assert_eq!(asked.map(|a| a.0), Some(0.2), "{phone}, {digital}");
+        let in_usb = power(phone, digital, usb);
+        assert_eq!(in_usb.0, phone, "control: USB has Phone's");
+        assert_eq!(power(phone, digital, receives), in_usb);
+        let am = power(phone, digital, |e| e.request_sideband_override(Some("AM")));
+        assert_ne!(am, in_usb, "control: AM has its own");
+    }
 }
 
 /// ⛔ Nothing queued goes out in FreeDV, nor when it is left: queued in another section or in Phone,

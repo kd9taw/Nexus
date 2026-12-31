@@ -254,6 +254,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::freedv_key_tests::radev2_word;
     use crate::freedv_native::{FreedvHelper, FreedvNativeDto};
     use crate::settings::{LicenseClass, Settings};
 
@@ -278,16 +279,16 @@ mod tests {
         let mut e = on_phone(7.177, "40m");
         assert_eq!(e.rig_mode_effective(), "LSB", "the band's own");
         e.select_freedv(true);
-        assert_eq!(e.rig_mode_effective(), "USB");
+        assert_eq!(e.rig_mode_effective(), radev2_word(&e));
         for (mhz, band) in [(3.625, "80m"), (14.236, "20m"), (1.87, "160m")] {
             e.set_frequency(mhz, band, "USB");
-            assert_eq!(e.rig_mode_effective(), "USB", "{band}");
+            assert_eq!(e.rig_mode_effective(), radev2_word(&e), "{band}");
             assert!(e.freedv_native.selected(), "{band}");
         }
         // The dial at the radio, across a band edge.
         e.observe_rig_freq(7_177_000);
         assert_eq!(e.settings().band, "40m", "or this proves nothing");
-        assert_eq!(e.rig_mode_effective(), "USB");
+        assert_eq!(e.rig_mode_effective(), radev2_word(&e));
         e.select_freedv(false);
         assert_eq!(e.rig_mode_effective(), "LSB", "the band's own again");
 
@@ -508,7 +509,7 @@ mod tests {
                 assert_eq!(e.settings().dial_mhz, goes, "{band}, RADEV2 {radev2}");
                 if channel.is_some() && radev2 {
                     assert!(e.freedv_native.selected(), "{band}");
-                    assert_eq!(e.rig_mode_effective(), "USB", "{band}");
+                    assert_eq!(e.rig_mode_effective(), radev2_word(&e), "{band}");
                 }
             }
         }
@@ -641,7 +642,7 @@ mod tests {
             e.freedv_tick();
             assert!(shown(&e).selected, "{}", c.mhz);
             assert!(e.freedv_native.want().listen, "{}", c.mhz);
-            assert_eq!(e.rig_mode_effective(), "USB", "{}", c.mhz);
+            assert_eq!(e.rig_mode_effective(), radev2_word(&e), "{}", c.mhz);
             assert_eq!(e.settings().operating_mode, OperatingMode::Phone);
             assert_eq!(e.settings().dial_mhz, c.mhz);
         }

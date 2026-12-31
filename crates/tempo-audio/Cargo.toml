@@ -211,7 +211,8 @@ tempo-net = { path = "../tempo-net", features = ["icom-sim", "flex-unbenched", "
 # TEST-ONLY: tempo-app's `test-util` hooks for this crate's tests: the radio loop's test of a TCI
 # program's 10-minute ceiling ages the over with `Engine::age_tci_over_for_test`. Not a new
 # dependency: tempo-app is already one, and a dev-dependency's feature is never on in a shipped build.
-tempo-app = { path = "../tempo-app", features = ["test-util"] }
+# And `freedv-transmit`, so that the radio loop is tested as it ships: src-tauri's `radio` has it on.
+tempo-app = { path = "../tempo-app", features = ["test-util", "freedv-transmit"] }
 # TEST-ONLY: a loopback port held bound but not listening, so a test can keep "nothing is
 # answering here" on a port no other socket can take until the test itself listens on it. std
 # binds only by listening. Not a new crate: socket2 is already in the tree via tempo-net.

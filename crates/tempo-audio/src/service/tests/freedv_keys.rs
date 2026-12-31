@@ -391,12 +391,19 @@ fn a_tune_and_the_way_out_send_what_usb_sends() {
                 e.set_operating_mode("phone", false);
                 e.select_freedv(true);
             });
-            // What it sets; what it asks the radio begins with a small letter.
+            // What it sets; what it asks the radio begins with a small letter. In a build that sends
+            // RADEV2 the radio is in its data mode, and with a changed mode the dial goes out again: the
+            // same one, and the only thing that may be sent more often than in USB.
+            let data = fdv.lines.iter().any(|(_, l)| l.starts_with("M PKTUSB"));
+            let dial = format!("F {dial_hz}");
             let sent = |out: &Out| -> Vec<String> {
                 let is_set = |l: &str| !l.starts_with(|c: char| c.is_ascii_lowercase());
                 let lines = out.lines.iter();
                 let lines = lines.filter(|(t, l)| *t >= 400.0 && is_set(l));
-                lines.map(|(t, l)| format!("{l}@{t}")).collect()
+                lines
+                    .filter(|(_, l)| !(data && *l == dial))
+                    .map(|(t, l)| format!("{}@{t}", l.replace("M PKTUSB", "M USB")))
+                    .collect()
             };
             let (a, b) = (sent(&usb), sent(&fdv));
             if a != b {
