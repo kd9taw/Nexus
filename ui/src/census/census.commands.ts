@@ -335,6 +335,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   osNotify: 'outward',
   pickDataFolder: 'outward',
   pickLogCopyFolder: 'outward', // asks for the log copy's folder, and copies the log there
+  setOwnLogbook: 'outward', // chooses which logbook the profile opens at its next start
   setLogCopy: 'outward', // turns the automatic log copy on or off
   logCopyNow: 'outward', // writes a copy of the log into the folder picked for it
   pickJs8SoundFile: 'outward',
@@ -620,6 +621,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getDataFolder: 'read',
   logFolderQuestion: 'read',
   getLogCopy: 'read',
+  getOwnLogbook: 'read',
   getUseGraphicsCard: 'read',
   sharedLogNotTaken: 'read',
   sharedLogOverview: 'read',

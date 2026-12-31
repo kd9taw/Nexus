@@ -80,6 +80,7 @@ const TABLE: Record<string, string> = {
   'components/SettingsLogbookTab.tsx onSaveHamqthPassword setHamqthPassword': SECRET,
   'components/SettingsLogbookTab.tsx onSaveQrzPassword setQrzPassword': SECRET,
   'components/SettingsLogbookTab.tsx resetLogbookColumns setLogbookColumns': OWN,
+  'components/SettingsOwnLogbook.tsx choose setOwnLogbook': OWN,
   'components/SettingsPanel.tsx applyKeys saving.send': PRESS,
   'components/SettingsPanel.tsx applyRxGainLive setRxGain': LIVE,
   'components/SettingsPanel.tsx applyTxLevelLive setTxLevel': LIVE,

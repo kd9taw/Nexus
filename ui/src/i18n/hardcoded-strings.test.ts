@@ -210,6 +210,8 @@ const MIGRATED = [
   'components/SettingsB4Since.tsx',
   // The graphics card choice (#670) — born migrated: the command it names is a named constant.
   'components/SettingsGraphicsCard.tsx',
+  'components/SettingsOwnLogbook.tsx',
+  'features/ownLogbook.ts',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
   'features/pskMacros.ts',
@@ -266,6 +268,7 @@ const MIGRATED = [
   'voxNotice.ts',
   // The saved keys held back until the operator confirms them (2026-10-28), born migrated.
   'components/KeyConfirmBanner.tsx',
+  'components/OwnLogbookWarning.tsx',
   // This computer ▸ Audio (2026-10-08), born migrated: a driving computer's headset.
   'components/ThisComputerAudio.tsx',
   'components/ShackFilesSave.tsx',

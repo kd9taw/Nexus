@@ -502,7 +502,7 @@ pub(crate) fn take_port_lease(dir: &std::path::Path, port: u16) -> Option<std::f
 /// Is contact port `port` held by another Nexus window of this install, by its lease? Only a
 /// lock that is really held says so; a missing or free lease file, or a folder that cannot be
 /// read, is "no" (the refusal stays the error it was).
-pub(crate) fn port_held_by_a_window(dir: &std::path::Path, port: u16) -> bool {
+pub fn port_held_by_a_window(dir: &std::path::Path, port: u16) -> bool {
     let Ok(file) = std::fs::File::open(port_lease_path(dir, port)) else {
         return false;
     };
@@ -550,11 +550,15 @@ fn log_refusal(addr: &str, e: &std::io::Error, by_a_window: bool) -> (&'static s
 /// `windows` is the folder every Nexus window of this install shares (`None` in a test): the
 /// window listening on the contact port holds a lease there, so another window refused the port
 /// says so as INFO, not as an error ([`log_refusal`]). Who listens does not change.
+///
+/// `not_here` says why this window may not have a port (it takes contacts for another logbook), or
+/// `None`. Asked every time round, so a port that becomes another's is let go.
 pub fn run(
     engine: Arc<Mutex<Engine>>,
     note: Note,
     intake_note: Note,
     windows: Option<std::path::PathBuf>,
+    not_here: impl Fn(u16) -> Option<String>,
 ) {
     let mut log = Slot::default();
     // This window's lease on the contact port it listens on, while it does.
@@ -576,7 +580,10 @@ pub fn run(
             )
         };
         let (want_log, clash) = match wanted {
-            Ok(want) => (want, None),
+            Ok(want) => match want.and_then(|(port, _)| not_here(port)) {
+                Some(why) => (None, Some(why)),
+                None => (want, None),
+            },
             Err(why) => (None, Some(why)),
         };
         // Between 127.0.0.1 and every adapter on the same port, the old listener lets go of the
