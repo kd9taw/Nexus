@@ -24,13 +24,15 @@
 // the boxes never reach the settings seam; until then, and in the tests, `NO_STATION` answers "off".
 import { gridToLatLon, bearingDeg, haversineKm } from '../grid'
 import { fmtDistanceKm, type Units } from '../units'
-import { t } from '../i18n'
+import { documentLang, getLocale, t } from '../i18n'
 import { refreshFeed, refreshKeyedFeed, useFeed, type Feed, type KeyedFeed } from './connectFeeds'
 import { useSyncExternalStore } from 'react'
 import { getDxccEntities } from '../api'
 import type { DxccEntityOption, Settings } from '../types'
 import { utcClock } from './zoneTime'
 import { drivesAnotherStation } from './durableStore'
+import { FIELD_PLACES } from './fieldPlaces'
+import { placeName } from './otaStates'
 
 /** The bands the network has figures for, in wavelength order. */
 export const OSN_BANDS = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m'] as const
@@ -47,8 +49,6 @@ export interface OsnFiguresState {
   /** The far areas (two-letter fields) the operator gets notices for; the stock list until they change it. */
   watch: string[]
   watchIsDefault: boolean
-  /** The station is outside North America, which is then one of the regions named (`areaLabel`). */
-  northAmerica?: boolean
 }
 
 /** A route as the station holds it: the server's reply as received, or why there is none. */
@@ -150,22 +150,14 @@ const NO_STATION: OsnFiguresSource = {
 }
 
 let source: OsnFiguresSource = NO_STATION
-/** Whether the station last said that North America is one of its far regions. */
-let northAmerica = false
 /** Answer from another source: the station's (main.tsx), the tests' and the browser probe's. No argument: none. */
 export function setOsnFiguresSource(next: OsnFiguresSource = NO_STATION): void {
   source = next
-  northAmerica = false
 }
 ;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => setOsnFiguresSource())
 
 const EVERY_MS = 30_000
-async function readState(): Promise<OsnFiguresState> {
-  const state = await source.state()
-  northAmerica = state.northAmerica === true
-  return state
-}
-export const OSN_STATE: Feed<OsnFiguresState> = { name: 'osnState', load: readState, everyMs: EVERY_MS }
+export const OSN_STATE: Feed<OsnFiguresState> = { name: 'osnState', load: () => source.state(), everyMs: EVERY_MS }
 export const OSN_BANDS_NOW: Feed<OsnAnswer<OsnBandsReply>> = { name: 'osnBands', load: () => source.bands(), everyMs: EVERY_MS }
 export const OSN_DXCC: Feed<OsnAnswer<OsnDxccReply>> = { name: 'osnDxcc', load: () => source.dxcc(), everyMs: EVERY_MS }
 export const OSN_REACH: KeyedFeed<OsnAnswer<OsnReachReply>> = { name: 'osnReach', load: (band) => source.reach(band), everyMs: EVERY_MS }
@@ -231,13 +223,8 @@ export function noteOsnSettings(settings: Settings | null, contestSession: boole
 /** Whether this window's saved settings have the figures in use and nothing holding them back (no contest). */
 export const osnFiguresOn = (): boolean => known && held == null
 
-/** The station's notices numbered after `after`: the one read the notices' pop-ups make (features/osnNotices). With
- *  no box open nothing else reads the state, which says how North America's area is named. */
-export async function readOsnNotices(after: number): Promise<OsnNotice[]> {
-  const notices = await source.notices(after)
-  if (notices.some((n) => n.areas.includes(NORTH_AMERICA))) await readState().catch(() => {})
-  return notices
-}
+/** The station's notices numbered after `after`: the one read the notices' pop-ups make (features/osnNotices). */
+export const readOsnNotices = (after: number): Promise<OsnNotice[]> => source.notices(after)
 
 /** What the saved settings in this window hold against the figures now (null: nothing). */
 export function useOsnSettingsGate(): OsnGate | null {
@@ -316,27 +303,39 @@ export function chanceWords(p: number): string {
   return pct <= 0 ? t('osn.reach.under1') : pct >= 100 ? '99%+' : `${pct}%`
 }
 
-const NORTH_AMERICA = 'EN'
-/** The fields that hold the DX regions' anchor points (propagation `PATH_REGIONS`), by region name. North America's
- *  has none for a station in it, where that field is one of its own areas. */
-export const REGION_OF_FIELD: Readonly<Record<string, () => string>> = {
-  JO: () => t('pathDay.region.eu'),
-  [NORTH_AMERICA]: () => (northAmerica ? t('pathDay.region.na') : ''),
-  PM: () => t('pathDay.region.ja'),
-  QF: () => t('pathDay.region.vk'),
-  RH: () => t('pathDay.region.pacific'),
-  GG: () => t('pathDay.region.sa'),
-  KI: () => t('pathDay.region.af'),
-  FK: () => t('pathDay.region.carib'),
-  LL: () => t('pathDay.region.me'),
-  ML: () => t('pathDay.region.sas'),
-  GC: () => t('pathDay.region.polar'),
+/** The platform's namer of countries in the language on screen; null where the web view has none. */
+let namer: { locale: string; short: Intl.DisplayNames; long: Intl.DisplayNames } | null = null
+/** A country's name in the language on screen, or its code where the web view cannot name it. The short name ("US",
+ *  "Hong Kong"), but the United Kingdom's long one: in Spanish its short one is "RU". */
+function countryName(code: string): string {
+  const locale = getLocale()
+  try {
+    if (namer?.locale !== locale) {
+      const of = (style: 'short' | 'long') => new Intl.DisplayNames([documentLang(locale)], { type: 'region', style, fallback: 'code' })
+      namer = { locale, short: of('short'), long: of('long') }
+    }
+    return namer[code === 'GB' ? 'long' : 'short'].of(code) ?? code
+  } catch {
+    return code
+  }
 }
 
-/** An area as it is named: its field code always, a region's name with it where one stands on it. */
+/** Where a field is, in words: the countries most of its stations are in (features/fieldPlaces), with their states or
+ *  call areas where a country fills several fields. Empty for one that is only sea. */
+export function areaWords(field: string): string {
+  const name = (place: string): string => {
+    if (place.startsWith('US-')) return placeName(place)
+    const [country, parts] = place.split(':')
+    const words = /^[A-Z]{2}$/.test(country) ? countryName(country) : country
+    return parts ? `${words}: ${parts}` : words
+  }
+  return FIELD_PLACES[field]?.split('|').map(name).join(', ') ?? ''
+}
+
+/** An area as it is named everywhere: where it is, and its field code always. */
 export function areaLabel(field: string): string {
-  const region = REGION_OF_FIELD[field]?.()
-  return region ? `${region} (${field})` : field
+  const words = areaWords(field)
+  return words ? `${words} (${field})` : field
 }
 
 /** The bearing and distance from the grid to the middle of a field, or null without a grid. */
@@ -351,7 +350,7 @@ export function areaPath(myGrid: string, field: string, units: Units): string | 
 
 /** A notice as its sentence. */
 export function noticeWords(n: OsnNotice): string {
-  const areas = n.areas.map(areaLabel).join(', ')
+  const areas = n.areas.map(areaLabel).join('; ')
   const { band, pct } = n
   if (n.kind === 'opening') return pct == null ? t('osn.notice.openingMany', { band, areas }) : t('osn.notice.opening', { band, areas, pct })
   return pct == null ? t('osn.notice.closingMany', { band, areas }) : t('osn.notice.closing', { band, areas, pct })

@@ -168,6 +168,10 @@
 .osn-ways .osn-area {
   flex-wrap: wrap;
 }
+/* These rows are two lines and more: where an area is stands whole in them. */
+.osn-ways .osn-region {
+  white-space: normal;
+}
 .osn-ways thead th:first-child {
   width: 38%;
 }
