@@ -5,13 +5,15 @@
 // (150 of them on the country's one point), 700 worked grids. Held here, as pixels read from the globe's own frame BEFORE the bloom, at three
 // zooms, at one and two device pixels per CSS pixel, on a quiet day, under a G1 watch and in a strong storm:
 //   HOT      no pixel is over the bloom's threshold that is not over it without the layers (what is over it, the bloom spreads);
-//   CAP      neither the aurora nor the band heat adds more light to a pixel than CAP, however much lies there;
+//   CAP      neither the aurora's glow on the ground nor the band heat adds more light to a pixel than CAP, however much lies there,
+//            and the aurora with its curtains no more than CURTAIN_CAP;
 //   DIM      a busy band's heat puts at most half the light on the screen that it did as dots, at each zoom (WAS);
 //   SEEN     both are there to see: a lone spot, a busy place clearly more than it, in the band's color, and the aurora's band;
-//   SOFT     the aurora is a band, not dots: from one pixel to the next its light hardly changes;
+//   SOFT     the aurora's glow on the ground is a band, not dots: from one pixel to the next its light hardly changes;
 //   LINES    the coast, borders and states keep at least half their contrast under both, there and on the finished screen;
-//   FRAMES   still, the globe draws at most one frame a second for the shimmer, and none with reduced motion.
-// CONTROL: the dots of one layer added up as light, as they were, must be caught. GLOBEGLOW_SHOTS=<dir>: a picture of each view.
+//   FRAMES   still, the globe draws at most RATE frames a second for the light's slow motion, and none with reduced motion.
+// The aurora is its glow on the ground and the curtains standing on it; the stations heard, the spots, MUF and the rest are pools of light.
+// CONTROL: curtains given a color brighter than their cap must be caught. GLOBEGLOW_SHOTS=<dir>: a picture of each view.
 // GLOBEGLOW_ONLY=<0..5>: one case of the six (five skies, then the frames), for a short run by hand.
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -21,6 +23,10 @@ import { FLOOR } from './sizes.mjs'
 
 const THRESHOLD = Number(/GLOBE_BLOOM_THRESHOLD = ([\d.]+)/.exec(await readFile(join(UI, 'src/features/globeBasemap.ts'), 'utf8'))[1])
 const CAP = 0.45
+/** The aurora with its curtains, where they stand over each other: more than the ground's layers, and still well under the bloom's threshold. */
+const CURTAIN_CAP = 0.6
+/** The most frames a second the light's own motion may ask for. */
+const RATE = Number(/AMBIENT_RATES = \[(\d+)/.exec(await readFile(join(UI, 'src/features/globeLight.ts'), 'utf8'))[1])
 /** The light the heat of these 400 spots put on the screen while it was dots added up, by zoom (radii up): the sum over the 1x frame of what each pixel
  * gained, white at most. Measured 2026-12-30. */
 const WAS = { 0.8: 3128, 1.95: 2642, 3.2: 2161 }
@@ -50,7 +56,7 @@ const SKIES = {
   quiet: { kp: 2, watch: 0, aurora: 0, spots: [lone(), spot(45, -70, '20m', 60)], decodes: [], openings: [] },
   watch: { kp: 2, watch: 1, aurora: 1, spots: SPOTS, decodes: DECODES, openings: [wedge] },
   storm: { kp: 8.3, watch: 4, aurora: 2.4, spots: SPOTS, decodes: DECODES, openings: [wedge] },
-  // Nothing breathes but the aurora: the frames it asks for.
+  // Nothing moves but the aurora: the frames it asks for.
   shimmer: { kp: 2, watch: 1, aurora: 1, spots: [lone()], decodes: [], openings: [] },
 }
 const STUB = `
@@ -112,21 +118,21 @@ const HOOK = `(() => {
     return { px, w, h, lum }
   }
   const without = (re, run) => { const os = named(re); for (const o of os) o.visible = false; try { return run() } finally { for (const o of os) o.visible = true } }
-  const LINES = /^(coast|borders|states)$/, HEAT = /:heat$/, AURORA = /:aurora$/, DOTS = /^cloud:/
+  const LINES = /^(coast|borders|states)$/, HEAT = /:heat$/, AURORA = /:aurora$|^light:curtains$/, GLOW = /:aurora$/
   const G = window.__glow = {
     frame, named,
     place(alt, lat = 48, lng = -88) { const c = __globe.camera; c.position.set(...at(lat, lng, 100 * (1 + alt))); c.lookAt(0, 0, 0); c.updateMatrixWorld(); },
-    layers(mask) { __globe.scene.traverse((o) => { if (/:heat$|:aurora$|^cloud:|^auroraEdge$/.test(o.name)) o.traverse((k) => { k.layers.mask = mask }) }) },
+    layers(mask) { __globe.scene.traverse((o) => { if (/:heat$|:aurora$|^light:|^auroraEdge$/.test(o.name)) o.traverse((k) => { k.layers.mask = mask }) }) },
     judge() {
       // The heat at the top of its breath, whenever this is.
       for (const o of named(HEAT)) if (o.material.uniforms) o.material.uniforms.strength.value = 1; else o.material.opacity = .9
-      const all = frame(), bare = without(/:heat$|:aurora$|^cloud:|^auroraEdge$/, frame), T = ${THRESHOLD}
+      const all = frame(), bare = without(/:heat$|:aurora$|^light:|^auroraEdge$/, frame), T = ${THRESHOLD}
       let hot = 0, brightest = 0
       for (let p = 0; p < all.lum.length; p++) if (all.lum[p] > T && bare.lum[p] <= T) { hot++; brightest = Math.max(brightest, all.lum[p]) }
       // One layer alone over the bare globe, so neither hides the other's light.
-      const alone = (re) => without(/:heat$|:aurora$|^cloud:|^auroraEdge$/, () => { const os = []; __globe.scene.traverse((o) => { if (re.test(o.name) && o.__on) os.push(o) }); for (const o of os) o.visible = true; try { return frame() } finally { for (const o of os) o.visible = false } })
+      const alone = (re) => without(/:heat$|:aurora$|^light:|^auroraEdge$/, () => { const os = []; __globe.scene.traverse((o) => { if (re.test(o.name) && o.__on) os.push(o) }); for (const o of os) o.visible = true; try { return frame() } finally { for (const o of os) o.visible = false } })
       __globe.scene.traverse((o) => { o.__on = o.visible })
-      const heat = alone(HEAT), aurora = alone(AURORA)
+      const heat = alone(HEAT), aurora = alone(AURORA), glow = alone(GLOW)
       const most = (f) => { let m = 0; for (let p = 0; p < f.lum.length; p++) m = Math.max(m, f.lum[p] - bare.lum[p]); return m }
       let sum = 0
       for (let p = 0; p < heat.lum.length; p++) sum += Math.min(1, heat.lum[p]) - Math.min(1, bare.lum[p])
@@ -136,17 +142,17 @@ const HOOK = `(() => {
         for (let y = y0 - 3; y <= y0 + 3; y++) for (let x = x0 - 3; x <= x0 + 3; x++) for (let c = 0; c < 3; c++) { const i = (y * f.w + x) * 4 + c; sum[c] += (table[f.px[i]] - table[bare.px[i]]) / 49 }
         return sum
       }
-      // The aurora's light from pixel to pixel (its edge line left out), and how much of the frame it covers.
+      // The glow's light from pixel to pixel (its edge line left out; the curtains have rays), and how much of the frame the aurora covers.
       let step = 0, covers = 0
       for (let y = 1; y < bare.h; y++) for (let x = 1; x < bare.w; x++) {
-        const p = y * bare.w + x, d = aurora.lum[p] - bare.lum[p]
+        const p = y * bare.w + x, d = glow.lum[p] - bare.lum[p]
         // Where the ground itself is even (no line, no globe's edge).
         if (Math.abs(bare.lum[p] - bare.lum[p - 1]) + Math.abs(bare.lum[p] - bare.lum[p - bare.w]) > .01) continue
-        if (Math.abs(d) > .01) covers++
-        step = Math.max(step, Math.abs(d - (aurora.lum[p - 1] - bare.lum[p - 1])), Math.abs(d - (aurora.lum[p - bare.w] - bare.lum[p - bare.w])))
+        if (Math.abs(aurora.lum[p] - bare.lum[p]) > .01) covers++
+        step = Math.max(step, Math.abs(d - (glow.lum[p - 1] - bare.lum[p - 1])), Math.abs(d - (glow.lum[p - bare.w] - bare.lum[p - bare.w])))
       }
       // The lines: what they stand out by, with both layers against without.
-      const layers = (f) => without(/^cloud:(?!heat$|aurora$)|^auroraEdge$/, f), plain = without(LINES, () => without(/:heat$|:aurora$|^cloud:|^auroraEdge$/, frame)), under = layers(frame), noLines = without(LINES, () => layers(frame))
+      const layers = (f) => without(/^light:|^auroraEdge$/, f), plain = without(LINES, () => without(/:heat$|:aurora$|^light:|^auroraEdge$/, frame)), under = layers(frame), noLines = without(LINES, () => layers(frame))
       // As the screen shows them: nothing brighter than white, and in the screen's own steps.
       const shown = (v) => { const c = Math.max(0, Math.min(1, v)); return c <= .0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - .055 }
       const differ = (a, b, p) => Math.hypot(...[0, 1, 2].map((c) => shown(table[a.px[p * 4 + c]]) - shown(table[b.px[p * 4 + c]])))
@@ -157,7 +163,7 @@ const HOOK = `(() => {
       G.size = [bare.w, bare.h]
       for (let p = 0; p < bare.lum.length; p++) { if (Math.abs(noLines.lum[p] - plain.lum[p]) <= .02) continue; const d = differ(bare, plain, p); if (d > .15) { n++; was += d; is += Math.min(d, differ(under, noLines, p)) } }
       const r3 = (v) => Array.isArray(v) ? v.map(r3) : +v.toFixed(3)
-      return { hot, brightest: r3(brightest), heat: r3(most(heat)), sum: Math.round(sum / devicePixelRatio ** 2), aurora: r3(most(aurora)), busy: r3(on(heat, ${JSON.stringify(beside(BUSY))})), lone: r3(on(heat, ${JSON.stringify(beside(LONE))})), step: r3(step), covers, lines: n > 50 ? r3(is / was) : null }
+      return { hot, brightest: r3(brightest), heat: r3(most(heat)), sum: Math.round(sum / devicePixelRatio ** 2), aurora: r3(most(aurora)), glow: r3(most(glow)), busy: r3(on(heat, ${JSON.stringify(beside(BUSY))})), lone: r3(on(heat, ${JSON.stringify(beside(LONE))})), step: r3(step), covers, lines: n > 50 ? r3(is / was) : null }
     },
     // The same lines on the finished screen, bloom and all: how far a line stands from the ground beside it (0 to 1, the middle one of them all).
     async read(png) {
@@ -184,7 +190,7 @@ async function open(sky, { scale = 1, theme = 'dark', reduced = false } = {}) {
   if (reduced) await p.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   for (const source of [GPU, HOOK]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
   await p.call('Page.reload', {})
-  const need = `!!window.__globe && !!__glow.named(/^coast$/).length && !!__glow.named(/:heat$/).length` + (SKIES[sky].aurora ? ` && !!__glow.named(/:aurora$/).length` : '') + (SKIES[sky].decodes.length ? ` && !!__glow.named(/^cloud:decodes$/).length` : '')
+  const need = `!!window.__globe && !!__glow.named(/^coast$/).length && !!__glow.named(/:heat$/).length` + (SKIES[sky].aurora ? ` && !!__glow.named(/:aurora$/).length` : '') + (SKIES[sky].decodes.length ? ` && !!__glow.named(/^light:heard$/).length` : '')
   for (const t0 = Date.now(); ; await sleep(500)) {
     if (await p.evaluate(need).catch(() => false)) break
     if (Date.now() - t0 > 120_000) { await shot(p, 'never'); throw new Error(`the globe and its layers never came (${sky})`) }
@@ -200,13 +206,14 @@ function judge(tag, m, { aurora, crowd, alt }) {
   code = 0
   if (m.hot > 8) red(`HOT ${tag}: ${m.hot} pixels are over the bloom's threshold because of the layers (up to ${m.brightest}, 1 = full white)`)
   if (m.heat > CAP) red(`CAP ${tag}: the band heat adds ${m.heat} (cap ${CAP})`)
-  if (m.aurora > CAP) red(`CAP ${tag}: the aurora adds ${m.aurora} (cap ${CAP})`)
+  if (m.glow > CAP) red(`CAP ${tag}: the aurora's glow on the ground adds ${m.glow} (cap ${CAP})`)
+  if (m.aurora > CURTAIN_CAP) red(`CAP ${tag}: the aurora with its curtains adds ${m.aurora} (cap ${CURTAIN_CAP})`)
   if (crowd && m.sum > WAS[alt] / 2) red(`DIM ${tag}: the band heat puts ${m.sum} of light on the screen (it was ${WAS[alt]}, half of that at most)`)
   if (m.lone[2] < 0.02) red(`SEEN ${tag}: a lone 40 m spot's warmth is gone (${m.lone})`)
   if (crowd && !(lum(m.busy) > 1.5 * lum(m.lone))) red(`SEEN ${tag}: a busy place is no warmer than one spot (${m.busy} against ${m.lone})`)
   if (crowd && !(m.busy[2] > 1.5 * m.busy[1] && m.busy[1] > 1.5 * m.busy[0])) red(`SEEN ${tag}: the busy place has lost 40 m's blue (${m.busy})`)
   if (aurora && m.covers < 500) red(`SEEN ${tag}: the aurora is not there to see (${m.covers} px)`)
-  if (aurora && m.step > 0.06) red(`SOFT ${tag}: the aurora's light jumps by ${m.step} from one pixel to the next`)
+  if (aurora && m.step > 0.06) red(`SOFT ${tag}: the aurora's glow on the ground jumps by ${m.step} from one pixel to the next`)
   if (m.lines != null && m.lines < 0.5) red(`LINES ${tag}: the coast and borders keep ${m.lines} of their contrast under the layers`)
   if (m.stands < 0.5 * m.bare) red(`LINES ${tag}: on the screen the coast and borders stand out by ${m.stands}, and by ${m.bare} without the layers`)
   const ok = code === 0
@@ -239,10 +246,10 @@ try {
     }
     if (sky === 'watch' && scale === 1) {
       const was = code
-      const caught = await p.evaluate(`(() => { const m = __glow.named(/^cloud:decodes$/)[0].material, old = [m.blending, m.blendEquation]; m.blending = 2; m.blendEquation = 100; try { return __glow.judge().hot } finally { [m.blending, m.blendEquation] = old } })()`)
+      const caught = await p.evaluate(`(() => { const u = __glow.named(/^light:curtains$/)[0].material.uniforms, old = ['hem', 'low', 'top'].map((k) => u[k].value.clone()); for (const k of ['hem', 'low', 'top']) u[k].value.setRGB(30, 30, 30); try { return __glow.judge().hot } finally { ['hem', 'low', 'top'].forEach((k, i) => u[k].value.copy(old[i])) } })()`)
       code = was
-      if (caught > 1000) say(`CONTROL: the decodes added up as light were caught (${caught} px)`)
-      else red(`CONTROL FAILED: the decodes added up as light were not caught (${caught} px)`)
+      if (caught > 300) say(`CONTROL: curtains brighter than their cap were caught (${caught} px)`)
+      else red(`CONTROL FAILED: curtains brighter than their cap were not caught (${caught} px)`)
     }
     await p.close()
   }
@@ -250,8 +257,8 @@ try {
     const p = await open('shimmer', { reduced })
     const n = await frames(p, 10)
     say(`the aurora alone${reduced ? ', reduced motion' : ''}: ${n} frames in 10 s`)
-    if (reduced ? n > 0 : n > 11) red(`FRAMES: ${n} frames in 10 s${reduced ? ' with reduced motion' : ''}`)
-    if (!reduced && n < 5) red(`FRAMES: the aurora does not shimmer (${n} frames in 10 s)`)
+    if (reduced ? n > 0 : n > RATE * 10 + 2) red(`FRAMES: ${n} frames in 10 s${reduced ? ' with reduced motion' : ''} (at most ${RATE} a second)`)
+    if (!reduced && n < 5) red(`FRAMES: the aurora does not move (${n} frames in 10 s)`)
     await p.close()
   }
   if (runs(5)) {

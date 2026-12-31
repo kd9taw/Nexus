@@ -299,7 +299,9 @@ void main() {
   // Soft from the middle out, with no heart to read as a dot; nothing at the square's own edge.
   float a = exp(-d * 3.4) * (1.0 - smoothstep(0.6, 1.0, d));
   float rim = smoothstep(0.0, 0.25, dot(normalize(vUp), normalize(vEye)));
-  a = min(a * vPower * rim, 0.8);
+  // Closer than the usual view a pool covers more of the screen, so it dims: the map under a crowd stays readable.
+  float near = clamp(length(vEye) / 160.0, 0.5, 1.0);
+  a = min(a * vPower * rim * near * near, 0.8);
   gl_FragColor = vec4(vTint * a, a);
 }`
 
@@ -307,7 +309,8 @@ void main() {
 export function poolMesh(name: string, alt: number, order: number): LightMesh {
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), lightMaterial(POOL_VERTEX, POOL_FRAGMENT, { time: { value: 0 } }))
   mesh.frustumCulled = false
-  mesh.renderOrder = order
+  // Over the soft fields (-1) and under the coast, the borders and every other line (0): the map reads through a crowd.
+  mesh.renderOrder = -0.5 + order * 0.1
   mesh.name = `light:${name}`
   mesh.userData.alt = alt
   return mesh
