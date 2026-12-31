@@ -5876,11 +5876,12 @@ export interface FdEventBeacon {
 export interface UpdateInfo {
   /** The running build's version. */
   current: string
-  /** Latest version parsed from best_release.json, or null if it couldn't be read. */
+  /** The newest version on offer (a beta only where the notice offers betas), or null if it
+   *  couldn't be read. */
   latest: string | null
   /** True only when `latest` is strictly newer than `current`. */
   updateAvailable: boolean
-  /** The download page to open (GitHub Releases). */
+  /** The page `latest` is on (GitHub Releases). */
   downloadUrl: string
 }
 

@@ -21,6 +21,35 @@ pub fn parse_latest_from_endpoint(json_body: &str) -> Option<String> {
     parse_triple(latest).map(|_| latest.to_string())
 }
 
+/// The version the notice offers from the endpoint's `version.json`: `latest`, or with `betas` (the
+/// operator's "Receive beta updates") the higher of `latest` and `beta.version`, so a stable release
+/// still wins over its own betas. A beta counts only when it has a release page to open
+/// ([`beta_release_page`]); without a usable one the answer is `latest`, as with `betas` off. `None`
+/// exactly when [`parse_latest_from_endpoint`] says so.
+pub fn newest_from_endpoint(json_body: &str, betas: bool) -> Option<String> {
+    let latest = parse_latest_from_endpoint(json_body)?;
+    if !betas {
+        return Some(latest);
+    }
+    let feed: serde_json::Value = serde_json::from_str(json_body).ok()?;
+    let beta = feed["beta"]["version"]
+        .as_str()
+        .map(|b| b.trim().trim_start_matches('v').to_string())
+        .filter(|b| beta_release_page(b).is_some() && version_is_newer(b, &latest));
+    Some(beta.unwrap_or(latest))
+}
+
+/// The GitHub release page of a beta: built from its version, never taken from a feed, so nothing
+/// but our own release pages can be opened. `None` for a stable version and for anything that is not
+/// a version in plain letters, digits, dots and hyphens.
+pub fn beta_release_page(version: &str) -> Option<String> {
+    let version = version.trim_start_matches('v');
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == '-';
+    let is_beta = matches!(parse_version(version), Some((_, _, _, 0, _)));
+    (is_beta && version.chars().all(plain))
+        .then(|| format!("https://github.com/kd9taw/Nexus/releases/tag/v{version}"))
+}
+
 /// Parse the latest Windows release version from a SourceForge `best_release.json` body.
 /// Reads `platform_releases.windows.filename`, falling back to `release.filename`, and pulls the
 /// `Nexus_X.Y.Z` version out of it (e.g. `/v0.4.1/Nexus_0.4.1_x64-setup.exe` → `"0.4.1"`).
@@ -366,6 +395,94 @@ mod tests {
         assert_eq!(parse_latest_from_endpoint(r#"{"schema":1}"#), None); // no `latest`
         assert_eq!(parse_latest_from_endpoint(r#"{"latest":"soon"}"#), None); // not a version
         assert_eq!(parse_latest_from_endpoint(r#"{"latest":123}"#), None); // wrong type
+    }
+
+    /// The endpoint's shape with a beta beside `latest`, as publish.yml writes it.
+    fn feed(latest: &str, beta: &str) -> String {
+        format!(
+            r#"{{"schema":1,"latest":"{latest}","beta":{{"version":"{beta}",
+                "notesUrl":"https://elsewhere.example/v{beta}","downloads":{{}}}}}}"#
+        )
+    }
+
+    /// #831: with the beta channel on, the notice offers the higher of the two.
+    #[test]
+    fn with_betas_on_the_endpoint_offers_the_higher_of_stable_and_beta() {
+        for (latest, beta, offered) in [
+            ("1.26.4", "1.27.0-beta.2", "1.27.0-beta.2"),
+            ("1.26.4", "v1.27.0-beta.10", "1.27.0-beta.10"),
+            ("1.27.0", "1.27.0-beta.2", "1.27.0"), // the release wins over its own betas
+            ("1.27.1", "1.27.0-beta.2", "1.27.1"),
+        ] {
+            assert_eq!(
+                newest_from_endpoint(&feed(latest, beta), true).as_deref(),
+                Some(offered),
+                "latest {latest}, beta {beta}"
+            );
+        }
+    }
+
+    #[test]
+    fn with_betas_off_the_endpoint_offers_the_stable_release_only() {
+        assert_eq!(
+            newest_from_endpoint(&feed("1.26.4", "1.27.0-beta.2"), false).as_deref(),
+            Some("1.26.4")
+        );
+    }
+
+    /// No beta, or one that cannot be used, is the stable answer and never an error; no readable
+    /// `latest` is still `None`, which sends the check to its fallback feed.
+    #[test]
+    fn a_missing_or_broken_beta_leaves_the_stable_answer() {
+        for beta in [
+            "null",
+            "{}",
+            r#""1.27.0-beta.2""#,
+            r#"{"version":12}"#,
+            r#"{"version":"soon"}"#,
+            r#"{"version":"1.27.0"}"#, // not a beta: its page would not be a beta's
+            r#"{"version":"1.27.0-beta.2/../../x"}"#,
+        ] {
+            let body = format!(r#"{{"latest":"1.26.4","beta":{beta}}}"#);
+            assert_eq!(
+                newest_from_endpoint(&body, true).as_deref(),
+                Some("1.26.4"),
+                "{beta}"
+            );
+        }
+        assert_eq!(
+            newest_from_endpoint(ENDPOINT_SAMPLE, true).as_deref(),
+            Some("0.11.1")
+        );
+        assert_eq!(
+            newest_from_endpoint(r#"{"beta":{"version":"1.27.0-beta.2"}}"#, true),
+            None
+        );
+        assert_eq!(newest_from_endpoint("not json", true), None);
+    }
+
+    #[test]
+    fn a_beta_opens_its_own_release_page_and_nothing_else_does() {
+        for version in ["1.27.0-beta.2", "v1.27.0-beta.2"] {
+            assert_eq!(
+                beta_release_page(version).as_deref(),
+                Some("https://github.com/kd9taw/Nexus/releases/tag/v1.27.0-beta.2")
+            );
+        }
+        for not_a_beta in [
+            "1.27.0",
+            "",
+            "soon",
+            "1.27.0-",
+            "1.27.0-beta..2",
+            "1.27.0-beta.2/../../../other",
+            "1.27.0-beta.2?x=1",
+            "1.27.0-beta.2#x",
+            "1.27.0-beta 2",
+            "https://elsewhere.example/v1.27.0-beta.2",
+        ] {
+            assert_eq!(beta_release_page(not_a_beta), None, "{not_a_beta}");
+        }
     }
 
     #[test]

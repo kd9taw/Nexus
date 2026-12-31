@@ -812,6 +812,12 @@ fn this_computers_update_channel_and_start_at_sign_in_stay_here() {
         ["get_settings", "get_settings"],
         "nothing else went"
     );
+    // The update check here reads this computer's channel too.
+    let app = tauri::test::mock_app();
+    app.manage(Arc::clone(&client));
+    assert!(crate::receives_betas(&app), "on here");
+    lock(&client.this).beta_updates = false;
+    assert!(!crate::receives_betas(&app), "off here, on at the shack");
     assert!(
         s.ran_here().is_empty(),
         "client mode answered it, not the app's handler"

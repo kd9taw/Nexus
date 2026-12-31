@@ -2424,7 +2424,7 @@ pub struct Settings {
     /// feedback dries up. There is nothing to notice and nothing to grep for.
     ///
     /// The frontend reads it (`!!settings.betaUpdates` → `useSelfUpdate`) and writes it through
-    /// the `set_beta_updates` command; nothing in Rust reads it today.
+    /// the `set_beta_updates` command; the shell's `check_for_update` reads it for the notice.
     #[serde(default)]
     pub beta_updates: bool,
     /// Start Nexus when the operator signs in to this computer (Settings ▸ Start at sign-in).

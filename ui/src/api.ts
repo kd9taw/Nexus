@@ -3349,15 +3349,18 @@ export async function clickTciSpot(call: string, freqMhz: number): Promise<AppSn
 }
 
 /** Check the release feed (hamradiotools.io, SourceForge as fallback) for a newer Nexus
- * release (Phase 1 update check). Rejects offline / on a
+ * release (Phase 1 update check). With "Receive beta updates" on, an install the self-updater
+ * cannot replace (a .deb) is offered a newer beta too; the backend reads the switch. Rejects offline / on a
  * fetch error — callers treat that as a silent no-op. */
 export async function checkForUpdate(): Promise<import('./types').UpdateInfo> {
   return invoke<import('./types').UpdateInfo>('check_for_update')
 }
 
-/** Open the SourceForge download page in the operator's default browser. */
-export async function openDownloadPage(): Promise<void> {
-  return invoke('open_download_page')
+/** Open the download page (GitHub Releases) in the operator's default browser. With the version
+ * on offer, the page that build is on: a beta has its own, because the usual page shows the
+ * stable release. */
+export async function openDownloadPage(version?: string): Promise<void> {
+  return invoke('open_download_page', { version })
 }
 
 /** How this install takes an update (Rust `update_route`), decided by the package it was

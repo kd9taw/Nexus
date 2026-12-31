@@ -86,6 +86,43 @@ describe('the update prompt', () => {
   })
 })
 
+// #831: on a .deb the notice offers betas too, and "latest release" shows the stable one, so the
+// opener must hear which build was offered to open the page it is on.
+describe('a beta on offer', () => {
+  const BETA: UpdateInfo = {
+    current: '1.27.0-beta.1',
+    latest: '1.27.0-beta.2',
+    updateAvailable: true,
+    downloadUrl: 'https://github.com/kd9taw/Nexus/releases/tag/v1.27.0-beta.2',
+  }
+  beforeEach(() => {
+    check.mockResolvedValue(BETA)
+  })
+
+  it('is the same offer at launch and from "Check for updates", and Download names that build', async () => {
+    for (const ask of [maybeCheckForUpdate, checkForUpdateManual]) {
+      toasts.mockClear()
+      open.mockClear()
+      await ask()
+      expect(toasts.mock.calls[0][0]).toBe(
+        t('update.available', { latest: '1.27.0-beta.2', current: '1.27.0-beta.1' }),
+      )
+      await downloadAction()
+      expect(open).toHaveBeenCalledWith('1.27.0-beta.2')
+    }
+  })
+
+  it('put away, stays away at launch only: "Check for updates" offers it again', async () => {
+    await maybeCheckForUpdate()
+    await downloadAction()
+    toasts.mockClear()
+    await maybeCheckForUpdate()
+    expect(toasts).not.toHaveBeenCalled()
+    await checkForUpdateManual()
+    expect(toasts).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('Download succeeded — the browser really opened', () => {
   it('records the dismissal, so the prompt does not nag again for that version', async () => {
     await maybeCheckForUpdate()
