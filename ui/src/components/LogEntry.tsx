@@ -23,6 +23,7 @@ import { bandKey, modeKey, modeSlotWorked } from '../features/callHistory'
 import { potaDupe } from '../features/potaActivation'
 import { emptyAnswer } from '../features/logAnswers'
 import { useLogAnswer } from '../features/logSource'
+import { useOwnLogbook } from '../features/ownLogbook'
 import { UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDatePattern, utcDateTimeToUnix } from '../features/utcLog'
 import { useDateFormat } from '../features/dateFormat'
 import { logEchoUnix } from '../features/localEcho'
@@ -616,6 +617,7 @@ export function LogEntry({
 }: Props) {
   const remoteMode = remote != null
   type DraftContext = { band: string; freqMhz: number; mode: string }
+  const ownLogbook = useOwnLogbook()
   const [remoteDraftContext, setRemoteDraftContext] = useState<DraftContext | null>(null)
   const [remoteWorkOffer, setRemoteWorkOffer] = useState<({ call: string; ts: number } & { context: DraftContext }) | null>(null)
   // The frequency a contact logged now is on: the dial, plus the host's audio offset where it logs
@@ -4262,13 +4264,17 @@ export function LogEntry({
                 satellite rail drops its band chip: a sentence built around an empty slot
                 reads as a hole, and ADIF's BAND field is optional anyway.
                 The grid and country tails are separator + token — nothing to translate. */}
-            {effBand
-              ? t('logEntry.summaryBand', {
-                  mode: effMode,
-                  band: effBand,
-                  freq: effFreqMhz.toFixed(3),
-                })
-              : t('logEntry.summary', { mode: effMode, freq: effFreqMhz.toFixed(3) })}
+            {ownLogbook !== null
+              ? effBand
+                ? t('logEntry.summaryBand.own', { name: ownLogbook, mode: effMode, band: effBand, freq: effFreqMhz.toFixed(3) })
+                : t('logEntry.summary.own', { name: ownLogbook, mode: effMode, freq: effFreqMhz.toFixed(3) })
+              : effBand
+                ? t('logEntry.summaryBand', {
+                    mode: effMode,
+                    band: effBand,
+                    freq: effFreqMhz.toFixed(3),
+                  })
+                : t('logEntry.summary', { mode: effMode, freq: effFreqMhz.toFixed(3) })}
             {logGrid ? ` · ${logGrid}` : ''}
             {logCountry ? ` · ${logCountry}` : ''}
           </>

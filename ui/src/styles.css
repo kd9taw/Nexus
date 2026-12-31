@@ -19756,6 +19756,35 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-weight: 700;
   letter-spacing: 0.03em;
 }
+/* A profile on its own logbook (#738): the top bar's LOG tag, the Logbook's words, the Settings choice. The
+   caution colour, because contacts go somewhere other than the station's log. */
+.shell-logtag {
+  border: 1px solid var(--state-warn);
+  border-radius: var(--radius-pill, 999px);
+  padding: 2px var(--space-2);
+  color: var(--state-warn);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+}
+.shell-logline,
+.log-own {
+  color: var(--state-warn);
+  font-weight: 700;
+}
+.own-logbook[data-open] {
+  border-left: 2px solid var(--state-warn);
+  padding-left: var(--space-3);
+}
+.own-logbook-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.own-logbook-choice label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
 /* SSTV per-picture ID affirmation (#50): a quiet row under the ident caption. The checkbox is
    the operator's word that THIS image already identifies them, so it reads as a statement, not
    a setting. */

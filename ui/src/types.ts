@@ -3404,6 +3404,23 @@ export interface DataFolderInfo {
   syncSuspected: boolean
 }
 
+/** The logbook of a profile the operator named (#738): the station's, or one of its own. */
+export interface OwnLogbook {
+  profile: string
+  /** This window works on the profile's own logbook now. */
+  open: boolean
+  /** What the profile's next start opens: its own (true) or the station's. */
+  next: boolean
+  /** Where the profile's own logbook is, or will be. */
+  folder: string
+  /** Where the station's logbook is. */
+  stationFolder: string
+  /** The file of a contact made on the logbook that is not open, and not logged yet. */
+  waiting: string | null
+  /** The port that brings other programs' contacts to the station's logbook, if one does. */
+  stationPort: number | null
+}
+
 /** Why the log's copy was not made, or a folder not taken: `logcopy::Why`. */
 export type LogCopyWhy =
   | 'noFolder' | 'folderGone' | 'nexusFolder' | 'readOnly' | 'full' | 'held' | 'logUnread' | 'busy' | 'other'

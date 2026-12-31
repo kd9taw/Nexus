@@ -33,6 +33,11 @@ From top to bottom:
 - **The table**, one contact to a row, with a line for each new UTC day.
 - **The contact card**, at the right of the table on a window wide enough for it.
 
+**On another logbook?** In a window you started with a profile that keeps a logbook of its own,
+an amber line here names the profile, and an amber **LOG** tag beside your callsign says the
+same on every screen. Contacts go into that logbook, never into the station's. See
+[Data & log folder](settings-reference.md#data--log-folder).
+
 ### The four groups
 
 A click on a group opens its buttons on a line under the toolbar; a second click closes it.

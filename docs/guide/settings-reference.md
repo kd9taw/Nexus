@@ -2723,9 +2723,9 @@ live in one folder. By default that is `%APPDATA%\tempo` on Windows and
 
 The folder belongs to the station, not to one window: the main window and the windows of your
 other radios can all change it. A window you started with a profile of its own (`--profile` or
-`NEXUS_PROFILE`) uses the same folder but cannot change it. It says so and shows no buttons;
-change the folder in the main Nexus window. While `NEXUS_DATA_DIR` is set there are no buttons
-either.
+`NEXUS_PROFILE`) uses the same folder unless you give it a logbook of its own (below), but
+cannot change it. It says so and shows no buttons; change the folder in the main Nexus window.
+While `NEXUS_DATA_DIR` is set there are no buttons either.
 
 A change takes effect the next time Nexus starts, and never half-way through a
 session — the logbook is opened once at launch.
@@ -2809,6 +2809,52 @@ Drive lets another computer reach your log, but two copies of Nexus writing the
 same logbook produce a *conflicted copy*, not a merged log. Nexus warns when the
 folder looks synced — it is a guess from the folder's name, so it can miss a
 renamed one. Run one, or keep one machine's Nexus closed.
+
+#### A logbook of its own for a profile
+
+A special-event call or a club call can have a logbook that never mixes with the station's.
+Start Nexus with a profile you name, for example `--profile EVENT-2026` (or set
+`NEXUS_PROFILE`), and that window shows one more choice here, **This profile's logbook**:
+
+- **The station's logbook** — the default, shared with every Nexus window on this computer.
+- **Its own logbook** — kept in the profile's own folder, which is shown under the choice. It
+  starts empty.
+
+The choice is saved as you make it and applies the next time you start that profile; until
+then the window goes on with the logbook it opened, and says so. **Nothing is moved, copied or
+merged**, in either direction, and going back to the station's logbook leaves the profile's own
+where it is. To bring contacts across, use **Export** in the Logbook of one window and
+**Import** in the other. The choice is refused while a contact is waiting to be logged. One you
+leave waiting after it stays with the logbook it was made for: it is never offered in the other
+one, and Nexus says at the start where it is.
+
+A window on its own logbook says so on every screen: an amber **LOG** tag with the profile's
+name beside your callsign, the same in the Logbook's first line, and the name in the window's
+title. No tag means the station's logbook. If the profile's folder or its logbook can't be found
+or opened, for example because the drive it is on is not connected, Nexus says why and does not
+start, rather than logging into the other one. Starting a profile whose window is already open
+brings that window forward.
+
+**Contacts from WSJT-X and other programs.** The port they come to (2239, **Accept contacts other
+programs log**) belongs to the station's logbook. A window on its own logbook never takes it,
+whichever window you started first, so while no window of the station is open, those contacts are
+not logged in Nexus. To log a program's contacts in the profile's logbook, turn the switch on in
+that window with another port, and set the same port in the program. Following another program's
+decodes works by the same rule.
+
+⚠️ **Automatic uploads and sending start switched off after a change.** Your logins (QRZ,
+LoTW, Club Log, eQSL and the rest) are the computer's, so a contact made for the event would
+otherwise go to your own accounts. The first time the profile starts on the other logbook,
+Nexus switches off its automatic uploads and downloads, its sending to other programs (N1MM,
+N3FJP, DXKeeper, WSJT-X UDP and the others) and its sharing with the Open Spotting Network. In
+**Services**, turn on the ones that belong to this logbook, after checking the login each one
+uses. An address you had typed for N3FJP, N1MM, DXKeeper, a TCP logger or a club log host is
+cleared too, and has to be typed again. The buttons you press yourself, such as **Upload to
+LoTW**, still work, with the computer's logins.
+
+Two things are not offered in such a window, because they give access to the station: Remote
+and the shared station log. Use the main Nexus window for both. A copy made by **Automatic log
+copy** in this window is a copy of the profile's own logbook.
 
 ### Recordings of contacts
 

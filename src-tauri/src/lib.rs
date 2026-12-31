@@ -147,6 +147,8 @@ mod osn;
 mod osn_card;
 /// The Open Spotting Network's band figures: the thread that asks for them, and what the screens read.
 mod osn_figures;
+/// A profile with its own logbook (#738): which log a launch works on.
+mod own_logbook;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
 /// session drops (off by default; started on Windows only).
 mod parsec_presence;
@@ -3633,8 +3635,13 @@ fn wsjtx_id_for(profile: Option<&str>, bound: Option<u32>, radios: &[(u32, Strin
 /// a deliberately independent station config: the fleet-level roster/routing mirroring below applies
 /// only to the picker's radio windows.
 fn bound_radio_id() -> Option<u32> {
-    active_profile()
-        .and_then(|p| p.strip_prefix('r'))
+    active_profile().and_then(radio_of_profile)
+}
+
+/// The radio a profile of the picker's (`r<id>`) is bound to; `None` for any other profile.
+fn radio_of_profile(profile: &str) -> Option<u32> {
+    profile
+        .strip_prefix('r')
         .and_then(|s| s.parse::<u32>().ok())
 }
 
@@ -4536,7 +4543,7 @@ mod roster_mirror_tests {
         let run = &src[src.find("\npub fn run() {").expect("run")..];
         let run = &run[..run.find("\n}\n").expect("the end of run")];
         let gate = run
-            .find("if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {")
+            .find("if profile_lock == ProfileLock::HeldElsewhere && own_logbook::one_program() {")
             .expect("the default profile's second launch is handled");
         let ask = &run[gate..];
         let ask = &ask[..ask.find("\n    }\n").expect("the end of the ask")];
@@ -5358,35 +5365,44 @@ mod picker_radio_hold_tests {
 /// with `NEXUS_DATA_DIR` to place the log on a NAS/Drive-synced folder. That folder is refused as a
 /// database's (`data_folder_location`) and runs on the 1.13 `log.adi` path; several computers
 /// sharing one log is the shared station log's job now (`tempo_app::sharelog`).
-#[cfg(not(test))]
+///
+/// In a profile that keeps its own logbook ([`own_logbook`]) it is that profile's folder, and never
+/// the station's.
 fn shared_data_dir() -> PathBuf {
+    log_in_use().folder
+}
+
+/// `NEXUS_DATA_DIR`, where it names a folder for this launch.
+fn data_dir_variable() -> Option<PathBuf> {
+    std::env::var_os("NEXUS_DATA_DIR")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Which log this Nexus works on: the station's, or its profile's own ([`own_logbook::resolve`]).
+#[cfg(not(test))]
+fn log_in_use() -> own_logbook::LogInUse {
     // ⚠️ RESOLVED ONCE PER PROCESS (#289). The operator can choose this folder in Settings, and a
     // change must reach the app at the NEXT launch only: the logbook handle is opened from this
     // path at startup while Winlink asks again per call, so a mid-session change would split the
     // station's data across two folders. `NEXUS_DATA_DIR` still wins, for a shack that set it.
-    static RESOLVED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    static RESOLVED: std::sync::OnceLock<own_logbook::LogInUse> = std::sync::OnceLock::new();
     RESOLVED
-        .get_or_init(
-            || match std::env::var_os("NEXUS_DATA_DIR").filter(|s| !s.is_empty()) {
-                Some(d) => PathBuf::from(d),
-                None => read_data_dir_pointer_in(&config_dir_for(None))
-                    .unwrap_or_else(|| config_base().join("tempo")),
-            },
-        )
+        .get_or_init(|| own_logbook::resolve(&config_base(), active_profile(), data_dir_variable()))
         .clone()
 }
 
-/// The test twin of `shared_data_dir`: the same rule inside the running test's own folder (see
+/// The test twin of `log_in_use`: the same rule inside the running test's own folder (see
 /// `test_dirs`), resolved once per test as the shipped one is once per launch, and blind to
 /// `NEXUS_DATA_DIR`: a contributor whose shack keeps its log on a share would otherwise have every
 /// test write beside that log.
 #[cfg(test)]
-fn shared_data_dir() -> PathBuf {
+fn log_in_use() -> own_logbook::LogInUse {
     thread_local! {
-        static RESOLVED: PathBuf = read_data_dir_pointer_in(&config_dir_for(None))
-            .unwrap_or_else(|| config_base().join("tempo"));
+        static RESOLVED: own_logbook::LogInUse =
+            own_logbook::resolve(&config_base(), active_profile(), None);
     }
-    RESOLVED.with(PathBuf::clone)
+    RESOLVED.with(own_logbook::LogInUse::clone)
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────
@@ -5516,6 +5532,9 @@ fn validate_data_dir_target(
     if let Some(why) =
         data_folder_location::FolderLocation::of(&resolved, mounts).refusal(&resolved)
     {
+        return Err(why);
+    }
+    if let Some(why) = own_logbook::not_ours(&resolved) {
         return Err(why);
     }
     let probe = resolved.join(".nexus-write-probe");
@@ -5782,8 +5801,10 @@ struct SharedLogLane {
 /// through the store), over Remote's road to the station it logs to, with this computer's own key for
 /// that station. None in Remote's client mode, which drives the shack and keeps no log of its own.
 /// Nothing for its own log or for Home, whose sessions Remote's listener serves.
+///
+/// None on a profile's own logbook either ([`own_logbook::shares_nothing`]).
 fn start_shared_log_lane(engine: &SharedEngine) {
-    if client_mode::requested().is_some() {
+    if client_mode::requested().is_some() || own_logbook::shares_nothing().is_err() {
         return;
     }
     let station = match tempo_app::sharelog::overview(engine) {
@@ -5926,6 +5947,7 @@ async fn log_to_station(
     address: String,
     code: String,
 ) -> Result<usize, String> {
+    own_logbook::shares_nothing()?;
     let at: std::net::SocketAddrV4 = address
         .trim()
         .parse()
@@ -5967,6 +5989,7 @@ fn shared_log_not_taken(
 /// Home. On the blocking pool: it fills the change feed, which reads the whole log.
 #[tauri::command]
 async fn share_station_log(state: State<'_, SharedEngine>) -> Result<(), String> {
+    own_logbook::shares_nothing()?;
     let engine = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || tempo_app::sharelog::start_home(&engine))
         .await
@@ -10455,15 +10478,19 @@ fn stand_down_for_a_copy_that_does_not_answer() {
 /// and, on Windows, in a message box, as the launch's other refusals are; the caller then returns
 /// without starting anything that reads or writes the log.
 fn stop_for_no_log(why: &str) {
+    stop_the_launch(
+        "Nexus cannot keep a log on this computer, so it did not start.",
+        why,
+    );
+}
+
+/// Say why the launch stops, as [`stop_for_no_log`] describes: `what` in one line, then `why`.
+fn stop_the_launch(what: &str, why: &str) {
     let text = format!(
-        "Nexus cannot keep a log on this computer, so it did not start.\n\n{why}\n\n\
-         A diagnostic log has been written to:\n{}",
+        "{what}\n\n{why}\n\nA diagnostic log has been written to:\n{}",
         diag_log_path().display()
     );
-    tempo_core::applog::error(
-        "startup",
-        &format!("no log can be kept, so the launch stops: {why}"),
-    );
+    tempo_core::applog::error("startup", &format!("the launch stops: {what} {why}"));
     tempo_core::applog::flush();
     eprintln!("nexus: {text}");
     #[cfg(windows)]
@@ -10634,15 +10661,25 @@ struct LogbookTimes {
     journals: Option<std::time::Duration>,
 }
 
-/// The LEGACY (pre-club-sync) Field Day journal location — kept only so the
-/// one-time rename in `run()` can find an existing file and carry it into the
-/// per-position name below. Never written to anymore.
-fn fd_backup_path() -> PathBuf {
+/// Where what is not in the log yet, or still waits on it, is kept: beside settings.json, and for a
+/// profile on its own logbook with that logbook ([`own_logbook`]). So it belongs to the log it was
+/// made for: a start on the other one never offers it, and it is there when its log opens again.
+fn contacts_waiting_dir() -> PathBuf {
+    let log = log_in_use();
+    if log.own.is_some() {
+        return log.folder;
+    }
     settings_path()
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("fieldday_backup.adi")
+}
+
+/// The LEGACY (pre-club-sync) Field Day journal location — kept only so the
+/// one-time rename in `run()` can find an existing file and carry it into the
+/// per-position name below. Never written to anymore.
+fn fd_backup_path() -> PathBuf {
+    contacts_waiting_dir().join("fieldday_backup.adi")
 }
 
 /// Where the Field Day contest log's durable ADIF journal lives (beside
@@ -10652,11 +10689,7 @@ fn fd_backup_path() -> PathBuf {
 /// clobbering (and cross-importing) each other's contest logs — the old
 /// shared name did both.
 fn fd_backup_path_for(posid: &str) -> PathBuf {
-    settings_path()
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(format!("fieldday_backup_{posid}.adi"))
+    contacts_waiting_dir().join(format!("fieldday_backup_{posid}.adi"))
 }
 
 /// This instance's club key (`club_key`), beside settings.json and never in it.
@@ -10698,11 +10731,7 @@ fn fd_event_journal_path(event_name: &str, contest: &str) -> PathBuf {
             .collect();
         format!("fd_event_{slug}.{contest}.jsonl")
     };
-    settings_path()
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(file)
+    contacts_waiting_dir().join(file)
 }
 
 #[cfg(test)]
@@ -10740,7 +10769,7 @@ mod fd_event_journal_path_tests {
 /// The activation running now, kept beside settings.json so a restart takes it up
 /// ([`tempo_app::station::StationCore::restore_activation`]).
 fn activation_path() -> PathBuf {
-    settings_path().with_file_name("activation.json")
+    contacts_waiting_dir().join("activation.json")
 }
 
 /// Durable journal for the ONE QSO held by the prompt-to-log popup (beside settings.json).
@@ -10748,22 +10777,14 @@ fn activation_path() -> PathBuf {
 /// confirms or discards, so a crash or power cut while the popup waits can't destroy a real
 /// contact the other station has already logged.
 fn pending_qso_path() -> PathBuf {
-    settings_path()
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("pending_qso.json")
+    contacts_waiting_dir().join("pending_qso.json")
 }
 
 /// `<config dir>/contest_held_uploads.json` — the contacts logged while contest mode is on, whose
 /// upload waits for it to go off (`Engine::restore_contest_held_uploads`), and those waiting for
 /// DXKeeper (`Engine::dxkeeper_hold`).
 fn contest_held_uploads_path() -> PathBuf {
-    settings_path()
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("contest_held_uploads.json")
+    contacts_waiting_dir().join("contest_held_uploads.json")
 }
 
 /// `<config dir>/pending_msgs.json` — the store-and-forward outbound-queue journal,
@@ -12809,6 +12830,9 @@ fn set_source(state: State<'_, SharedEngine>, kind: String) -> Result<AppSnapsho
     let kind: SourceKind = serde_json::from_value(serde_json::Value::String(kind.clone()))
         .map_err(|_| format!("invalid source {kind:?}: expected \"native\" or \"companion\""))?;
     let mut eng = engine_lock(&state);
+    if kind == SourceKind::Companion {
+        own_logbook::may_follow(eng.settings())?;
+    }
     eng.set_source(kind)?;
     // Persist the choice so it survives restart (set_source recorded it in settings).
     persist_settings(eng.settings().clone(), |e| {
@@ -22302,8 +22326,9 @@ fn reset_settings(
     health: State<'_, SharedHealth>,
     cache: State<'_, PropCache>,
 ) -> Result<AppSnapshot, String> {
-    let fresh = reset_station(&state)?;
+    let mut fresh = reset_station(&state)?;
     let before = engine_lock(&state).settings().clone();
+    own_logbook::hold_back(&mut fresh, &before);
     // The ordinary save path in full — its persistence, its feed handling and the process-global
     // state it resets — but with the ROSTER CONTRACT of a restore. Routing a reset through a form
     // save keeps the engine's live roster, so every radio the dialog promised to erase survives it.
@@ -27570,6 +27595,7 @@ fn restore_settings_bundle(
     let mut settings = settings_from_bundle(v.get("settings").cloned().unwrap_or_default())?;
     keep_the_stations_power_caps(&mut settings, &own);
     keep_the_stations_power_switches(&mut settings, &own);
+    own_logbook::hold_back(&mut settings, &own);
     // ⛔ Nothing of the Open Spotting Network that is off at this station is started by the backup
     // (`apply_restored_settings`).
     // Where uploads start is kept beside the log, never in the settings, so a restore leaves it as
@@ -63523,7 +63549,10 @@ pub fn run() {
     // attachable. The milestones below are deliberately coarse: a truncated log whose last
     // line is "settings loaded" says which step never finished, and that alone would have
     // answered that report. See `tempo_core::applog`.
-    tempo_core::applog::init(diag_log_path());
+    // Not for a profile whose folder is away: it would make one in its place.
+    if !own_logbook::folder_is_away() {
+        tempo_core::applog::init(diag_log_path());
+    }
     tempo_core::applog::info(
         "startup",
         &format!(
@@ -63587,6 +63616,18 @@ pub fn run() {
         return;
     }
 
+    // ⛔ The log this launch would open is not one it may open: its profile keeps its own logbook
+    // and that cannot be opened, or the folder is another profile's own (`own_logbook`). It stops
+    // here, before any log is looked at, and never opens the station's log in its place.
+    let log_in_use = log_in_use();
+    if let Some(why) = &log_in_use.stop {
+        stop_the_launch(
+            "Nexus did not start, so that no contact goes into the wrong logbook.",
+            why,
+        );
+        return;
+    }
+
     // ⛔ A second launch while another window converts this data folder's logbook stands down
     // HERE, before it has done anything — no settings written, no feed logged in, no daemon
     // started. The other window's splash already says what is happening; without this, this
@@ -63604,7 +63645,8 @@ pub fn run() {
     // ⛔ The default profile already open: bring that window forward and open nothing here — no
     // settings written, no Engine, no radio (`one_copy`). Unless that copy is on its way out (a
     // restart): then the lock comes free and this launch is the one that opens.
-    if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {
+    // The same for a profile that keeps its own logbook.
+    if profile_lock == ProfileLock::HeldElsewhere && own_logbook::one_program() {
         match one_copy::ask_forward(&config_dir(), one_copy::PATIENCE, || {
             hold_profile_lock() == ProfileLock::Held
         }) {
@@ -63623,7 +63665,7 @@ pub fn run() {
             }
         }
     }
-    if profile_lock == ProfileLock::Held && active_profile().is_none() {
+    if profile_lock == ProfileLock::Held && own_logbook::answers_a_second_start() {
         if let Err(e) = one_copy::answer_requests(
             config_dir(),
             || {
@@ -63652,6 +63694,13 @@ pub fn run() {
             active_profile()
         );
     }
+    if let Err(why) = own_logbook::prepare(&log_in_use) {
+        stop_the_launch(
+            "Nexus did not start, so that no contact goes into the wrong logbook.",
+            &why,
+        );
+        return;
+    }
     // One radio, one window: every window's claims live in the BASE profile's folder, so any
     // window sees any other's (`tempo_app::radio_claim`). Before anything can claim or switch.
     tempo_app::radio_claim::init(config_dir_for(None).join("radio-claims"));
@@ -63672,9 +63721,11 @@ pub fn run() {
     // profile so the new window inherits the radios list + all prefs — otherwise it would boot on
     // empty defaults and not know which radios exist. (The shared LOGBOOK is separate; see
     // shared_data_dir.) One-time: once tempo-<profile>/settings.json exists it diverges freely.
+    let mut seeded = false;
     if active_profile().is_some() {
         let mine = settings_path();
         if !mine.exists() {
+            seeded = true;
             if let Ok(text) = std::fs::read_to_string(config_dir_for(None).join("settings.json")) {
                 if let Some(dir) = mine.parent() {
                     let _ = std::fs::create_dir_all(dir);
@@ -63685,6 +63736,9 @@ pub fn run() {
     }
 
     let mut settings = Settings::load(&settings_path());
+    // ⛔ Before anything reads a switch: a logbook the profile changed to starts with nothing sent
+    // on by itself.
+    own_logbook::settle_the_launch(&mut settings, seeded);
     move_upload_start_beside_the_log(&mut settings, &shared_data_dir());
     // One-time migration: every saved "heuristic" moves to P.533, and says so once. Launch, before
     // the Engine and any settings writer exist: a bare save, exempt from the writer's Engine-lock
@@ -64584,6 +64638,7 @@ fn start_on_the_logbook(
         // A log that cannot be kept at all stops the launch here, before anything starts.
         let adopted = adopt_logbook(&mut eng, &logbook_path(), logbook_store);
         adopted?;
+        own_logbook::log_opened(&log_in_use())?;
         log_folder::hear_of_writes(&eng);
         // Club-sync position identity: generated once (8 hex), persisted, and
         // never edited — QSO ids are (posid, seq), so a changed id would
@@ -64652,7 +64707,9 @@ fn start_on_the_logbook(
             eng.load_conversations(convs);
         }
         if persisted_source == SourceKind::Companion {
-            if let Err(e) = eng.set_source(SourceKind::Companion) {
+            let followed = own_logbook::may_follow(eng.settings())
+                .and_then(|()| eng.set_source(SourceKind::Companion));
+            if let Err(e) = followed {
                 // The screen says so (`RadioStatus::companion_not_opened`).
                 tempo_core::applog::warn("decode", &format!("{e}; Nexus decodes by itself"));
             }
@@ -64663,11 +64720,15 @@ fn start_on_the_logbook(
     // The shared station log's part this computer played, read back off the store — after the
     // attach and before anything that logs starts, so a Client's first contact of this run already
     // goes to its outbox. Off the engine lock: it waits for the store.
-    if let Err(why) = tempo_app::sharelog::resume(&engine) {
-        tempo_core::applog::warn(
-            "logbook",
-            &format!("could not read whether this log is shared: {why}"),
-        );
+    // Not for a profile's own logbook, which is shared with nobody, also when its database is a
+    // copy of one that was.
+    if own_logbook::shares_nothing().is_ok() {
+        if let Err(why) = tempo_app::sharelog::resume(&engine) {
+            tempo_core::applog::warn(
+                "logbook",
+                &format!("could not read whether this log is shared: {why}"),
+            );
+        }
     }
     start_shared_log_lane(&engine);
     // The log's automatic copy, when the operator keeps one (#700): after the attach, so it is the
@@ -65264,6 +65325,7 @@ fn start_on_the_logbook(
                     // Shared by every Nexus window of this install (#431: the second radio
                     // window says the first takes the contacts, rather than an error).
                     Some(config_dir_for(None)),
+                    own_logbook::port_of_another_logbook,
                 )
             });
         if let Err(e) = spawned {
@@ -66052,6 +66114,10 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
             return;
         }
     };
+    // Which logbook this window works on, where the system lists the windows.
+    if let Some(name) = log_in_use().own {
+        let _ = main.set_title(&format!("Nexus — {name} (own logbook)"));
+    }
     std::thread::sleep(std::time::Duration::from_secs(2));
     let _ = main.show();
     let _ = main.set_focus();
@@ -66328,6 +66394,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         shack_files::shack_file_save,
         shack_files::shack_gallery_image,
         get_data_folder,
+        own_logbook::get_own_logbook,
+        own_logbook::set_own_logbook,
         get_use_graphics_card,
         shared_log_overview,
         shared_log_not_taken,
@@ -67318,6 +67386,11 @@ fn remote_service_for(
     publisher: remote_monitor::Publisher,
     handle: &tauri::AppHandle,
 ) -> remote_service::Service {
+    // ⛔ Not on a profile's own logbook: its keys are the computer's, so it would answer as the
+    // station and hand out another log. Nothing of it is read or started.
+    if let Err(why) = own_logbook::shares_nothing() {
+        return remote_service::Service::not_started(why);
+    }
     // Remote as a stream: a streamed operator's input goes to THIS app's main window, as a DOM
     // event its own page dispatches, and nowhere else. There is no OS input call on this path.
     let window = handle.clone();

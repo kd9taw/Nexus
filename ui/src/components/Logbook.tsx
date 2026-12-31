@@ -10,6 +10,7 @@ import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, use
 import { confirmDialog } from '../confirm'
 import { oneLineTyped } from '../typedInput'
 import { t } from '../i18n'
+import { useOwnLogbook } from '../features/ownLogbook'
 import { T } from '../i18n/T'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Activation, ImportStats, LogExport, LoggedActivation, LoggedQso, UploadReport, UploadStatus } from '../types'
@@ -454,6 +455,7 @@ export function Logbook({
   onPopOut,
   ownWindow = false,
 }: Props) {
+  const ownLogbook = useOwnLogbook()
   // The desktop asks `LogSource` for the pages of the list it shows (below, after the sort and
   // search state they are cut by). The source follows `logTick`, so the list moves when the log
   // changes under this view — a Remote browser's delete or edit, another instance's contact, a
@@ -3463,6 +3465,9 @@ export function Logbook({
         {/* THE SUMMARY LINE: the log, what the list shows of it, what waits to go out; then the QSL key. */}
         <div className="log-summary">
           <h2>{t('logbook.title')}</h2>
+          {ownLogbook !== null && (
+            <span className="log-own">{t('logbook.ownLogbook', { name: ownLogbook })}</span>
+          )}
           {askedLogSize !== undefined && (sizeCurrent || askedLogSize > 0) && (
             <span className="count-badge" title={sizeCurrent ? undefined : t('logbook.count.stale')}>
               {logSize}
