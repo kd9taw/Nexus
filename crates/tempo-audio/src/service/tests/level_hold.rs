@@ -34,6 +34,10 @@ struct Set {
     refuse: bool,
     /// It leaves a power sent to it unanswered, and does not take it.
     silent_on_power: bool,
+    /// …and then says nothing at all for this long, in ms.
+    quiet_after: u64,
+    /// Nothing it said has gone out since that power.
+    quiet: bool,
     /// It has no power setting (or says so): the answer to a power sent, and whether its list of
     /// what it can set names one (`None`: it gives no list).
     no_power_setting: Option<(&'static str, Option<bool>)>,
@@ -140,7 +144,10 @@ impl Set {
             // Hamlib's driver for this radio asks nothing in CW and RTTY and answers 0.
             ["l", "MICGAIN"] => format!("{:.6}\n", if voice { self.mic } else { 0.0 }),
             ["L", ..] if self.refuse => "RPRT -9\n".to_string(),
-            ["L", "RFPOWER", _] if self.silent_on_power => String::new(),
+            ["L", "RFPOWER", _] if self.silent_on_power => {
+                self.quiet = true;
+                String::new()
+            }
             ["L", "RFPOWER", _] if self.no_power_setting.is_some() => {
                 format!("{}\n", self.no_power_setting.unwrap().0)
             }
@@ -229,6 +236,12 @@ impl Scene {
                     let reply = served.lock().unwrap().answer(line.trim());
                     if out.write_all(reply.as_bytes()).is_err() {
                         break;
+                    }
+                    if !reply.is_empty() {
+                        served.lock().unwrap().quiet = false;
+                    } else if line.starts_with("L RFPOWER") {
+                        let after = served.lock().unwrap().quiet_after;
+                        std::thread::sleep(std::time::Duration::from_millis(after));
                     }
                 }
             }
@@ -3230,6 +3243,10 @@ impl Scene {
     fn picture(&mut self) -> f32 {
         self.radio().carriers.clear();
         self.send_picture();
+        self.played()
+    }
+    /// Five seconds from now it is over, and went out on one key.
+    fn played(&mut self) -> f32 {
         self.run(5_000.0);
         assert!(!self.radio().keyed, "premise: the picture is over");
         assert_eq!(self.radio().carriers.len(), 1, "one key a picture");
@@ -3611,6 +3628,28 @@ impl Scene {
         self.eng().set_rf_power_once(own);
         self.picture()
     }
+    /// The same on a radio that may leave the power unanswered. No key goes out until it answers
+    /// again: real time, which passes of the loop do not count, so the picture's 5 s run from its key.
+    /// ⛔ Only the radio's silence may hold that key: with an answer out, it comes within a second.
+    fn picture_once_heard(&mut self, own: f32) -> f32 {
+        self.eng().set_rf_power_once(own);
+        self.radio().carriers.clear();
+        self.send_picture();
+        let begun = Instant::now();
+        let mut unexplained = 0;
+        while self.radio().carriers.is_empty() {
+            let quiet = self.radio().quiet;
+            if quiet || self.rig.last_unanswered() {
+                // At the pace of the real clock: the radio has its time to answer in.
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            unexplained += u32::from(!quiet);
+            assert!(unexplained <= 20, "the radio has answered: it is keyed");
+            assert!(begun.elapsed() < Duration::from_secs(20), "it is keyed");
+            self.run(50.0);
+        }
+        self.played()
+    }
 }
 
 /// ⛔ THE KNOB TURNED SINCE THE LAST PICTURE does not carry the next one: it goes out at SSTV's own power,
@@ -3657,18 +3696,22 @@ fn sstvs_own_power_is_sent_for_its_own_picture_alone() {
 /// takes it again, the next picture is right.
 #[test]
 fn a_picture_is_not_held_by_a_power_of_sstvs_own_the_radio_does_not_take() {
-    for silent in [false, true] {
+    // The last says nothing for 2 s: longer than the loop waits for the power and for one poll.
+    for (silent, quiet) in [(false, 0), (true, 0), (true, 2_000)] {
         let mut s = Scene::knob_after_a_picture(1042, 0.9);
         s.radio().refuse = !silent;
         s.radio().silent_on_power = silent;
+        s.radio().quiet_after = quiet;
         for nth in ["first", "second"] {
+            let what = format!("silent {silent}, {quiet} ms, {nth}");
             s.radio().log.clear();
-            assert_eq!(s.picture_at(0.3), 0.9, "silent {silent}, {nth}: as it is");
-            assert_eq!(s.power_writes().len(), 1, "silent {silent}, {nth}: one try");
+            assert_eq!(s.picture_once_heard(0.3), 0.9, "{what}: as it is");
+            assert_eq!(s.power_writes(), ["L RFPOWER 0.300"], "{what}: one try");
         }
         s.radio().refuse = false;
         s.radio().silent_on_power = false;
-        assert_eq!(s.picture_at(0.3), 0.3, "silent {silent}: taken again");
+        let on = s.picture_once_heard(0.3);
+        assert_eq!(on, 0.3, "silent {silent}, {quiet} ms: taken again");
     }
 }
 
