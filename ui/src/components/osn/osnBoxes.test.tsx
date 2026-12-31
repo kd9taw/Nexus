@@ -276,7 +276,9 @@ describe('Next hour by area', () => {
     expect([...container.querySelectorAll('thead .osn-band')].map((b) => b.getAttribute('aria-label'))).toEqual(['80m', '40m', '20m', '15m'])
     expect([...container.querySelectorAll('.osn-field')].map((f) => f.textContent)).toEqual(['JO', 'CM', 'DM'])
     expect(cells(row(container, 'JO'))).toEqual(['31', '74', '8', ''])
-    expect(row(container, 'JO').textContent).toContain('Europe')
+    expect([...container.querySelectorAll('.osn-region')].map((w) => [w.textContent, w.getAttribute('title')])).toEqual(
+      ['Germany, Netherlands, Poland', 'US: CA', 'US: CA AZ CO'].map((w) => [w, w]),
+    )
     // Rounded ends: 1 is never "100", 0 is never "0".
     expect(cells(row(container, 'CM'))).toEqual(['', '12', '99+', '83'])
     // No measure is a dash, an open band with no chance has none, a zero chance is under 1.
@@ -311,10 +313,10 @@ describe('Next hour by area', () => {
 
   it('says the best and the highest band for the area picked, and nothing where the server has none', async () => {
     const { container } = await draw('osnBands', osnStation())
-    expect(container.querySelector('.osn-best')!.textContent).toBe('Best band to Europe (JO) next hour: 40mHighest band heard: 40m')
-    fireEvent.click(screen.getByRole('button', { name: 'CM' }))
-    expect(container.querySelector('.osn-best')!.textContent).toBe('Best band to CM next hour: 20mHighest band heard: 15m')
-    fireEvent.click(screen.getByRole('button', { name: 'DM' }))
+    expect(container.querySelector('.osn-best')!.textContent).toBe('Best band to Germany, Netherlands, Poland (JO) next hour: 40mHighest band heard: 40m')
+    fireEvent.click(screen.getByRole('button', { name: 'US: CA (CM)' }))
+    expect(container.querySelector('.osn-best')!.textContent).toBe('Best band to US: CA (CM) next hour: 20mHighest band heard: 15m')
+    fireEvent.click(screen.getByRole('button', { name: 'US: CA AZ CO (DM)' }))
     expect(container.querySelector('.osn-best')).toBeNull()
   })
 
@@ -328,9 +330,9 @@ describe('Next hour by area', () => {
   it('a star adds and takes away a watched area, and the stock list comes back with Reset', async () => {
     const station = osnStation()
     await draw('osnBands', station)
-    fireEvent.click(screen.getByRole('button', { name: 'Watch CM for notices' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Watch US: CA (CM) for notices' }))
     await act(async () => {})
-    fireEvent.click(screen.getByRole('button', { name: 'Watch Europe (JO) for notices' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Watch Germany, Netherlands, Poland (JO) for notices' }))
     await act(async () => {})
     expect(station.asked.filter(([k]) => k === 'setWatch')).toEqual([['setWatch', [...WATCH, 'CM']], ['setWatch', WATCH.slice(1)]])
     expect(screen.queryByRole('button', { name: 'Reset' }), 'nothing to reset').toBeNull()
@@ -344,8 +346,8 @@ describe('Next hour by area', () => {
   it('lists the notices newest first, says so when there are none, and turns only the pop-ups off', async () => {
     const { container } = await draw('osnBands', osnStation())
     expect([...container.querySelectorAll('.osn-notices li')].map((l) => l.textContent)).toEqual([
-      '20:30Z 15m: likely to close within the hour to Europe (JO), Africa (KI). FT8 reports.',
-      '19:30Z 40m to Europe (JO): likely to open within the hour (chance 74%; closed now). FT8 reports.',
+      '20:30Z 15m: likely to close within the hour to Germany, Netherlands, Poland (JO); Tanzania, Kenya, Congo - Kinshasa (KI). FT8 reports.',
+      '19:30Z 40m to Germany, Netherlands, Poland (JO): likely to open within the hour (chance 74%; closed now). FT8 reports.',
     ])
     expect(osnPopupsOn()).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Pop-up notices' }))
@@ -367,11 +369,11 @@ describe('Who may hear me', () => {
     expect(container.querySelector('.osn-head')!.textContent).toBe('Who may hear me on 20m (FT8, next hour)')
     const rows = [...container.querySelectorAll('.osn-reach li')].map((l) => `${l.querySelector('.osn-name')!.textContent} | ${l.children[2].textContent!.trim()}`)
     expect(rows).toEqual([
-      'EM | 99%+',
-      'Europe (JO) | 54% (373 receivers reporting)',
-      'BK | 7% few receivers',
-      'Japan & East Asia (PM) | under 1%',
-      'CM | no measure',
+      'US: TX GA TN (EM) | 99%+',
+      'Germany, Netherlands, Poland (JO) | 54% (373 receivers reporting)',
+      'Hawaii (BK) | 7% few receivers',
+      'Japan: JA1 JA3 JA2, South Korea, China: BY4 BY5 (PM) | under 1%',
+      'US: CA (CM) | no measure',
     ])
     for (const k of ['osn.reach.typical', 'osn.reach.footnote', 'osn.fig.limits'] as const) expect(container.textContent).toContain(EN[k])
   })
