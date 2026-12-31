@@ -47,6 +47,7 @@ import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from '.
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, readRotatorState, setWindowFullscreen } from '../api'
 import { ROTATOR_POLL_MS } from '../features/rotorTargets'
+import { presenceFade, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
 import { DEFAULT_BEAM_DEG } from '../features/widgets/radio/CompassDial'
 import type { MyPark } from '../api'
@@ -3209,12 +3210,11 @@ export function MapView({
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       for (const { sp, xy: p } of placedSpots) {
-        const ageMin = sp.ageSecs / 60
         // AGE FADE, LIFTED (operator: "brighter"). The ordering is the information — recent
         // asserts more than stale — and it is untouched; only the FLOOR moved (0.6/0.35 →
         // 0.75/0.5), because a 35%-alpha dot the size of a full stop is not "old", it is
         // invisible on a screen read from across the room. The halo below does the rest.
-        const fade = ageMin < 10 ? 1 : ageMin < 30 ? 0.75 : 0.5
+        const fade = spotFade(sp.ageSecs)
         // Band focus: the focused band stays bright; everything else recedes.
         const focusF = dimBand(sp.band)
         const isSel = sp.call === selectedCall || atEnd(sp.call, p)
@@ -3367,7 +3367,7 @@ export function MapView({
         const isHover = s.call === hoverKey
         // Recency fade — heard recently pops, going stale fades toward the noise. Floor lifted
         // for the same reason as the spot fade above: still ordered, no longer invisible.
-        const ageF = s.presence === 'active' ? 1 : s.presence === 'idle' ? 0.75 : 0.5
+        const ageF = presenceFade(s.presence)
         const ringed = (byNeed && nc) || isSel
         // Needed stations are drawn larger so they pop out of the field.
         const r = (byNeed && nc ? baseR + 2.5 : baseR) * ms

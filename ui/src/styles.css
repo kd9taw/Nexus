@@ -2487,14 +2487,14 @@ button.nb-chip:hover {
 }
 /* A spot on the 3-D globe is a spark in its pool of light (the pool is drawn by the globe itself): a point of white
    in the band's color (--c), unseen from far out and coming up as the operator zooms in (--spark, set from the camera's
-   height) or points at it. The element is the thing to point at and press, larger than the spark. */
+   height) or points at it, and fainter the older the spot (--age). The element is the thing to point at and press, larger than the spark. */
 .globe3d-spot {
   width: 15px;
   height: 15px;
   border-radius: 50%;
   background:
     radial-gradient(circle, var(--raw-ffffff) 0 0.6px, transparent 2.2px);
-  opacity: var(--spark, 0);
+  opacity: calc(var(--spark, 0) * var(--age, 1));
   transition: opacity 180ms ease-out;
   cursor: pointer;
   /* react-globe.gl's HTML layer container is pointer-events:none so globe drags pass

@@ -55,6 +55,7 @@ import {
 } from '../features/globeBasemap'
 import { usePaletteKey } from '../usePaletteRoles'
 import { gridOnEarth, gridToLatLon } from '../grid'
+import { presenceFade, spotFade } from '../features/mapMarks'
 import { placeHoverCard, MARKER_HALO, markerScaleFor, needColor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
@@ -771,6 +772,15 @@ function Globe3DView({
     [spots],
   )
   const points = useStableByKey(pointsBuilt, JSON.stringify(pointsBuilt))
+  // A spark fades with its spot's age, set on the element it has: an age in the datum would build every spark again.
+  const sparksRef = useRef({ age: new WeakMap<object, number>(), el: new WeakMap<object, HTMLElement>() })
+  useEffect(() => {
+    points.forEach((p, i) => {
+      const age = spotFade(spots[i].ageSecs)
+      sparksRef.current.age.set(p, age)
+      sparksRef.current.el.get(p)?.style.setProperty('--age', String(age))
+    })
+  }, [points, spots])
 
   // Great-circle arcs from the QTH: the SELECTED station, everyone who reported hearing ME
   // (TX), and — under its own toggle — everyone I decoded (RX).
@@ -2024,19 +2034,25 @@ function Globe3DView({
     const g = globeRef.current
     if (!g || !ready) return
     // MY DECODES, as light: every grid square with a station heard in it holds a pool, brighter the more are heard
-    // there, and over it a pool in the color of the strongest need among them.
-    const cells = new Map<string, { lat: number; lng: number; n: number; fresh: number; need: number }>()
+    // there, and over it a pool in the color of the strongest need among them. An old station counts for less, and the
+    // freshest one decides how bright its pool is.
+    const cells = new Map<string, { lat: number; lng: number; n: number; age: number; fresh: number; need: number; needAge: number }>()
     if (show.decodes) {
       for (const st of stations ?? []) {
         const ll = st.grid ? gridToLatLon(st.grid) : null
         if (!ll) continue
         const key = st.grid!.slice(0, 4).toUpperCase()
-        const c = cells.get(key) ?? { lat: ll.lat, lng: ll.lon, n: 0, fresh: 0, need: NEED_ORDER.length }
-        c.n++
+        const c = cells.get(key) ?? { lat: ll.lat, lng: ll.lon, n: 0, age: 0, fresh: 0, need: NEED_ORDER.length, needAge: 0 }
+        const age = presenceFade(st.presence)
+        c.n += age
+        c.age = Math.max(c.age, age)
         if (!st.worked) c.fresh++
         const tag = needs?.get(st.call.toUpperCase())
         const rank = tag ? NEED_ORDER.indexOf(tag) : -1
-        if (rank >= 0 && rank < c.need) c.need = rank
+        if (rank >= 0 && rank <= c.need) {
+          c.needAge = rank < c.need ? age : Math.max(c.needAge, age)
+          c.need = rank
+        }
         cells.set(key, c)
       }
     }
@@ -2044,25 +2060,27 @@ function Globe3DView({
     const needed: Pool[] = []
     for (const c of cells.values()) {
       const many = Math.min(1, Math.log1p(c.n) / Math.log1p(30))
-      heard.push({ lat: c.lat, lng: c.lng, rgb: c.fresh ? HEARD_RGB : WORKED_RGB, power: 0.12 + 0.2 * many, reach: 2.4 + 0.4 * many })
+      heard.push({ lat: c.lat, lng: c.lng, rgb: c.fresh ? HEARD_RGB : WORKED_RGB, power: (0.12 + 0.2 * many) * c.age, reach: 2.4 + 0.4 * many })
       const hex = c.need < NEED_ORDER.length ? needColor(NEED_ORDER[c.need]) : null
-      if (hex && NEED_ORDER[c.need] !== 'Confirm') needed.push({ lat: c.lat, lng: c.lng, rgb: hexRgb(hex), power: 0.5, reach: 1.9 })
+      if (hex && NEED_ORDER[c.need] !== 'Confirm') needed.push({ lat: c.lat, lng: c.lng, rgb: hexRgb(hex), power: 0.5 * c.needAge, reach: 1.9 })
     }
     syncPools(g, poolsRef.current, 'heard', heard, 0.003, 1)
     syncPools(g, poolsRef.current, 'needed', needed, 0.0034, 2)
     // THE SPOTS' light: each a small pool in its band's color; the spark that is the single station is its own element.
     // Many on one place are one pool, brighter: laid over each other they would fill up to a flat disc.
-    const places = new Map<string, { lat: number; lng: number; hex: string; n: number }>()
+    const places = new Map<string, { lat: number; lng: number; hex: string; n: number; age: number }>()
     for (const sp of show.spots ? spots : []) {
       const hex = sp.heardMe ? GETTING_OUT : bandColor(sp.band)
       const key = `${sp.lat.toFixed(1)},${sp.lon.toFixed(1)},${hex}`
-      const at = places.get(key) ?? { lat: sp.lat, lng: sp.lon, hex, n: 0 }
-      at.n++
+      const at = places.get(key) ?? { lat: sp.lat, lng: sp.lon, hex, n: 0, age: 0 }
+      const age = spotFade(sp.ageSecs)
+      at.n += age
+      at.age = Math.max(at.age, age)
       places.set(key, at)
     }
     syncPools(g, poolsRef.current, 'spots', [...places.values()].map((at) => {
       const many = Math.min(1, Math.log1p(at.n) / Math.log1p(50))
-      return { lat: at.lat, lng: at.lng, rgb: hexRgb(at.hex), power: 0.26 + 0.3 * many, reach: 1.4 + 0.5 * many }
+      return { lat: at.lat, lng: at.lng, rgb: hexRgb(at.hex), power: (0.26 + 0.3 * many) * at.age, reach: 1.4 + 0.5 * many }
     }), 0.0038, 2)
     const cards = prop?.dxpeditions?.workableNow ?? []
     syncPools(
@@ -2305,6 +2323,8 @@ function Globe3DView({
       const el = document.createElement('div')
       el.className = 'globe3d-spot'
       el.style.setProperty('--c', p.color)
+      el.style.setProperty('--age', String(sparksRef.current.age.get(d) ?? 1))
+      sparksRef.current.el.set(d, el)
       el.onclick = () => liveRef.current.onSelectCall(p.call)
       // Rich hover tooltip matching the 2-D map (call · band · mode · freq · age …),
       // rendered as the shared .map-hover element near the cursor. Read off the CURRENT
