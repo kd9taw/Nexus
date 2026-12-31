@@ -1390,8 +1390,15 @@ export function MapView({
   // is the wide view. The reach carries over from one projection to the next, on the same middle as before.
   const aprsFitted = useRef(false)
   const aprsReach = useRef<number | null>(null)
+  // THE SIZE A REACH IS WORKED OUT FROM: the last one with both sides over 0, null until there is one. A small window's
+  // toolbar can leave the map a width and no height, and a zoom worked out from that is no number, which the view would
+  // keep. Pulled flat, the map keeps its view, and its buttons go on counting from the size it had.
+  const hasSize = size.w > 0 && size.h > 0
+  const lastSize = useRef<typeof size | null>(null)
+  if (hasSize) lastSize.current = size
+  const sized = lastSize.current
   // The packet map goes in to `CLOSEST_KM` on every projection, near enough to part the stations of one town.
-  const maxZoom = embedded?.aprs && kind !== 'street' && size.w > 0 ? zoomForReach(kind, me ?? { lat: 0, lon: 0 }, CLOSEST_KM, size.w, size.h, 1) : MAX_ZOOM
+  const maxZoom = embedded?.aprs && kind !== 'street' && sized ? zoomForReach(kind, me ?? { lat: 0, lon: 0 }, CLOSEST_KM, sized.w, sized.h, 1) : MAX_ZOOM
   const heardReach = (c = me) => (c ? aprsReachKm(c, aprs ?? []) : null)
   /** The reach to open at. One the internet reports from beyond the wide view does not set it: the first near ones do. */
   const openReach = () => {
@@ -1400,23 +1407,23 @@ export function MapView({
   }
   /** Show `km` round the middle: `share` of the way to the nearer edge. */
   const reachTo = (km: number, share?: number, c = me) => {
-    if (!c || size.w === 0) return
+    if (!c || !sized) return
     if (kind === 'street') {
-      streetRef.current?.moveTo(c.lon, c.lat, streetZoomForReach(c.lat, km, size.w, size.h, share))
+      streetRef.current?.moveTo(c.lon, c.lat, streetZoomForReach(c.lat, km, sized.w, sized.h, share))
       return
     }
-    const closest = zoomForReach(kind, c, CLOSEST_KM, size.w, size.h, 1)
-    const zoom = Math.max(MIN_ZOOM, Math.min(closest, zoomForReach(kind, c, km, size.w, size.h, share)))
+    const closest = zoomForReach(kind, c, CLOSEST_KM, sized.w, sized.h, 1)
+    const zoom = Math.max(MIN_ZOOM, Math.min(closest, zoomForReach(kind, c, km, sized.w, sized.h, share)))
     setView({ zoom, rotate: null, panX: 0, panY: 0 })
   }
   const streetOpenZoom =
-    embedded?.aprs && streetOpenAt && size.w > 0
-      ? streetZoomForReach(streetOpenAt[1], openReach() ?? 80, size.w, size.h)
+    embedded?.aprs && streetOpenAt && sized
+      ? streetZoomForReach(streetOpenAt[1], openReach() ?? 80, sized.w, sized.h)
       : undefined
   const lastKind = useRef(kind)
   // A layout effect: the map is never painted at one reach and then at another.
   useLayoutEffect(() => {
-    if (!embedded?.aprs || !me || size.w === 0) return
+    if (!embedded?.aprs || !me || !sized) return
     const switched = lastKind.current !== kind
     lastKind.current = kind
     if (aprsFitted.current) {
@@ -1435,8 +1442,8 @@ export function MapView({
     reachTo(km ?? REGION_KM, km == null ? 1 : undefined)
   }, [embedded?.aprs, kind, me, size, aprs, streetView]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (embedded?.aprs && me && kind !== 'street' && size.w > 0)
-      aprsReach.current = Math.min(size.w, size.h) / 2 / pxPerKm(kind, me, view.zoom, size.w, size.h)
+    if (embedded?.aprs && me && kind !== 'street' && sized)
+      aprsReach.current = Math.min(sized.w, sized.h) / 2 / pxPerKm(kind, me, view.zoom, sized.w, sized.h)
   }, [embedded?.aprs, me, kind, size, view.zoom])
   const goLocal = () => {
     onAprsCentre?.()
@@ -1571,7 +1578,7 @@ export function MapView({
   const aprsSymbolsOn = kind === 'street' || showSymbolAt(view.zoom)
   // `lists`: the circles whose stations no zoom can part, so a press lists them.
   const aprsMarks = useMemo((): { stations: PlacedStation[]; groups: MarkGroup[]; lists: Set<string>; perKm: number } => {
-    const proj = layers.aprs.visible || embedded?.aprs ? (size.w > 0 ? projectionFor(size.w, size.h) : null) : null
+    const proj = hasSize && (layers.aprs.visible || embedded?.aprs) ? projectionFor(size.w, size.h) : null
     if (!proj) return { stations: [], groups: [], lists: new Set(), perKm: 0 }
     const isSel = (a: AprsStation) => a.call.toUpperCase() === selectedAprs?.toUpperCase()
     const placed: PlacedStation[] = []
@@ -4450,11 +4457,11 @@ export function MapView({
 
       <div className="map-body">
         <div className="map-canvas-wrap" ref={wrapRef}>
-          {StreetMap && kind === 'street' && streetPack && (!embedded?.aprs || size.w > 0) && (
+          {StreetMap && kind === 'street' && streetPack && (!embedded?.aprs || hasSize || (size.w > 0 && streetView != null)) && (
             // THE STREET MAP UNDER THE OVERLAYS: MapLibre's canvas, then this file's overlay canvas,
             // then the chrome. Mounted only while Street is shown (one WebGL context, released on
             // unmount); its © OpenStreetMap credit sits above the overlay canvas.
-            // The APRS map opens it at a reach, so it waits for the map's size.
+            // The APRS map opens it at a reach, so it waits for the map's size; pulled flat after that, it stays.
             <Suspense fallback={null}>
               <StreetMap
                 ref={streetRef}

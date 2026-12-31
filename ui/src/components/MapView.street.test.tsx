@@ -56,11 +56,22 @@ vi.mock('./StreetMap', async () => {
 })
 const streetProps = () => fake.props as unknown as StreetMapProps
 
+/** Every observer there is, so a test can give the map another box. */
+const observers = new Set<() => void>()
 class RO {
-  observe() {}
+  hear: () => void
+  constructor(cb: (entries: unknown[]) => void) {
+    this.hear = () => cb([])
+  }
+  observe() {
+    observers.add(this.hear)
+  }
   unobserve() {}
-  disconnect() {}
+  disconnect() {
+    observers.delete(this.hear)
+  }
 }
+let height = 0
 
 /** A 2-D context that answers everything (see MapView.ota-doubleclick.test.tsx) and records the
  *  calls that say WHAT was drawn: rectangles, dots and text. */
@@ -69,6 +80,7 @@ function recordingCtx(): CanvasRenderingContext2D {
   const self: object = new Proxy(function ctx() {}, {
     get(_t, prop) {
       if (prop === 'measureText') return () => ({ width: 10 })
+      if (prop === 'globalAlpha') return 1
       if (prop === 'rect' || prop === 'arc' || prop === 'fillText')
         return (...args: unknown[]) => {
           drawn.push([prop, args])
@@ -137,6 +149,8 @@ beforeEach(() => {
   localStorage.clear()
   drawn = []
   fake.props = null
+  height = H
+  observers.clear()
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = RO
   // The stations' symbols are Path2D glyphs, which jsdom does not have.
   ;(globalThis as unknown as { Path2D: unknown }).Path2D = class {
@@ -153,7 +167,7 @@ beforeEach(() => {
   wDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
   hDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
   Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => W })
-  Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => H })
+  Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => height })
 })
 afterEach(() => {
   cleanup()
@@ -227,6 +241,32 @@ describe('MapView on Street — the map under the overlays', () => {
     await mountStreet({ embedded: { aprs: true }, aprs: [] })
     expect(reach()).toBeGreaterThan(60)
     expect(reach()).toBeLessThan(110)
+  })
+
+  it('on the APRS map pulled flat, opens at its reach once it has a height, and stays the same map after that', async () => {
+    const heard = (call: string, north: number) => ({ call, lat: ME.lat + north / 111.2, lon: ME.lon, symbolTable: '/', symbolCode: '-', lastHeardUnix: Date.now() / 1000, firstHeardUnix: 0, sourceKind: 'rf', path: [], text: '' })
+    const props = { embedded: { aprs: true }, aprs: [heard('N0AAA', 12), heard('N0BBB', -20), heard('N0CCC', 26)] as never }
+    const resize = (h: number) => act(async () => { height = h; observers.forEach((hear) => hear()) })
+    await mountStreet(props)
+    const want = streetProps().zoom!
+    expect(want).toBeGreaterThan(5)
+    cleanup()
+    fake.props = null
+    moves.length = 0
+    height = 0
+    const v = render(<MapView myGrid={MY_GRID} myCall="" theme="dark" stations={[]} prop={null} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} projection="street" streetPack={PACK} {...props} />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(v.queryByTestId('fake-street')).toBeNull()
+    await resize(H)
+    const map = await screen.findByTestId('fake-street')
+    expect(streetProps().zoom).toBe(want)
+    act(() => streetProps().onCamera?.(camera(ME.lon, ME.lat, want)))
+    await resize(0)
+    expect(screen.getByTestId('fake-street')).toBe(map)
+    act(() => screen.getByRole('button', { name: 'Local' }).click())
+    await resize(H)
+    expect(screen.getByTestId('fake-street')).toBe(map)
+    expect(moves).toEqual([['moveTo', ME.lon, ME.lat, want]])
   })
 
   it('on the APRS map with no grid, Local and Centre go to the middle of the stations there are now', async () => {

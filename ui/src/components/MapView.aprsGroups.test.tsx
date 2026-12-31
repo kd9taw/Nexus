@@ -23,10 +23,20 @@ vi.mock('../api', () => ({
 import { MapView } from './MapView'
 import ways_ from '../__fixtures__/aprs-ways.json'
 
+/** Every observer there is, so a test can give the map another box (`box`). */
+const observers = new Set<() => void>()
 class RO {
-  observe() {}
+  hear: () => void
+  constructor(cb: (entries: unknown[]) => void) {
+    this.hear = () => cb([])
+  }
+  observe() {
+    observers.add(this.hear)
+  }
   unobserve() {}
-  disconnect() {}
+  disconnect() {
+    observers.delete(this.hear)
+  }
 }
 let texts: Array<{ text: string; x: number; y: number }> = []
 let lines: Array<{ ink: string; dash: number[]; pts: Array<[number, number]> }> = []
@@ -51,6 +61,8 @@ function recordingContext(canvas: HTMLCanvasElement) {
         if (k === 'moveTo' || k === 'lineTo') path.push([Number(a[0]), Number(a[1])])
         if (k === 'stroke') lines.push({ ink: String(t.strokeStyle), dash: dash.slice(), pts: path.slice() })
         if (k === 'fillText') texts.push({ text: String(a[0]), x: Number(a[1]), y: Number(a[2]) })
+        // As a browser does: the whole screen was lost to this one.
+        if (k === 'createRadialGradient' && !a.every(Number.isFinite)) throw new TypeError('The provided double value is non-finite.')
         if (k === 'measureText') return { width: String(a[0]).length * 6 }
         return { addColorStop() {} }
       }
@@ -60,6 +72,13 @@ function recordingContext(canvas: HTMLCanvasElement) {
 
 const W = 1000
 const H = 800
+/** The map's box now. */
+let box = { w: W, h: H }
+async function resize(w: number, h: number) {
+  box = { w, h }
+  act(() => observers.forEach((hear) => hear()))
+  await settle()
+}
 const NOW = Math.floor(Date.now() / 1000)
 // EM28's centre: the operator.
 const HOME = { lat: 38.5, lon: -95 }
@@ -69,6 +88,8 @@ beforeEach(() => {
   texts = []
   lines = []
   paints = 0
+  box = { w: W, h: H }
+  observers.clear()
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = RO
   ;(globalThis as unknown as { Path2D: unknown }).Path2D = class {
     moveTo() {}
@@ -86,8 +107,8 @@ beforeEach(() => {
     return ctxs.get(this) as RenderingContext
   })
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => W)
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => H)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => box.w)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => box.h)
 })
 afterEach(() => {
   cleanup()
@@ -216,6 +237,76 @@ describe('the APRS map opens on what is heard', () => {
     await v.again({ projection: 'aeqd' })
     expect(scale(v.container)).toBe(near)
   })
+})
+
+// Its toolbar can take the whole height of a small window or board cell: the map then has a width and no height, and a
+// zoom worked out from that is no number. It stayed in the view, and a larger window did not bring the map back.
+describe('pulled flat', () => {
+  const press = async (name: string) => { fireEvent.click(screen.getByRole('button', { name })); await settle() }
+  const picture = (c: HTMLElement) => ({ scale: scale(c), px: c.querySelector<HTMLElement>('.aprs-scale span')?.style.width, at: LOCAL.map((a) => label(a.call)) })
+  for (const projection of ['globe', 'world', 'aeqd'] as const) {
+    for (const [how, w, h] of [['no height', W, 0], ['no width', 0, H], ['neither', 0, 0]] as const) {
+      it(`opened with ${how}, it fits the stations once it has a size, on ${projection}`, async () => {
+        const open = await mount({ projection })
+        const want = picture(open.container)
+        expect(want.at.every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true)
+        cleanup()
+        box = { w, h }
+        const v = await mount({ projection })
+        await resize(W, H)
+        expect(picture(v.container)).toEqual(want)
+      })
+
+      it(`with ${how} for a while, it comes back to the same place and reach, on ${projection}`, async () => {
+        const v = await mount({ projection })
+        await press('Zoom out')
+        const c = v.container.querySelector('.map-canvas-wrap > canvas:not([aria-hidden])')!
+        fireEvent.pointerDown(c, { clientX: 500, clientY: 400, pointerId: 1 })
+        fireEvent.pointerMove(c, { clientX: 540, clientY: 420, pointerId: 1 })
+        fireEvent.pointerUp(c, { clientX: 540, clientY: 420, pointerId: 1 })
+        await settle()
+        const was = picture(v.container)
+        expect(was.scale).toMatch(/ mi$/)
+        await resize(w, h)
+        await v.again({ aprs: [...LOCAL, at('W0NEW', 9, 9)] })
+        await v.again({ aprs: LOCAL })
+        await resize(W, H)
+        expect(picture(v.container)).toEqual(was)
+      })
+    }
+
+    it(`its buttons count while it is flat, on ${projection}`, async () => {
+      const v = await mount({ projection })
+      const local = picture(v.container)
+      await press('Region')
+      const region = picture(v.container)
+      expect(region.scale).not.toBe(local.scale)
+      await resize(W, 0)
+      await press('Local')
+      await resize(W, H)
+      expect(picture(v.container)).toEqual(local)
+      // In to the closest there is, where a limit taken from no size would throw it out again.
+      for (let i = 0; i < 20; i++) await press('Zoom in')
+      const closest = picture(v.container)
+      await resize(W, 0)
+      await press('Zoom in')
+      await resize(W, H)
+      expect(picture(v.container)).toEqual(closest)
+    })
+
+    it(`it keeps its reach when the map is changed to ${projection} while it is flat`, async () => {
+      const from = projection === 'aeqd' ? 'globe' : 'aeqd'
+      const v = await mount({ projection: from })
+      await v.again({ projection })
+      const want = picture(v.container)
+      cleanup()
+      const u = await mount({ projection: from })
+      await resize(W, 0)
+      await u.again({ projection })
+      await resize(W, H)
+      expect(picture(u.container)).toEqual(want)
+    })
+  }
 })
 
 describe('its rings, its scale and its squares', () => {
@@ -424,6 +515,17 @@ describe('internet-only stations that pile up', () => {
       expect(texts.filter((x) => /^N0P\d+$/.test(x.text)).length, how).toBeGreaterThan(5)
       cleanup()
     }
+  })
+
+  // Every station stands on one spot then, and a press would close in on a place worked out from no scale.
+  it('are no circle while the map has no height: there is no place to close in on', async () => {
+    const v = await mount({ aprs: [...LOCAL, ...pile(14, 0.25)] })
+    const was = { n: counts(), scale: scale(v.container) }
+    expect(was.n.length).toBeGreaterThan(0)
+    await resize(W, 0)
+    expect(counts()).toEqual([])
+    await resize(W, H)
+    expect({ n: counts(), scale: scale(v.container) }).toEqual(was)
   })
 
   it('on one position, a press lists them, and picking one selects it', async () => {
