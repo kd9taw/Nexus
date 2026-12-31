@@ -90,9 +90,9 @@ mod command_classes;
 mod command_dispatch;
 /// Settings ▸ Connections ▸ Test for LoTW, eQSL and ClubLog: sign in and read, never upload.
 mod connector_checks;
+mod contest_calendar;
 /// The contest strip's Super Check Partial download and call-history file: the HTTP and the
 /// commands, off the Engine lock. The rules are `tempo_app::scp` and `tempo_app::call_history`.
-mod contest_calendar;
 mod contest_lists;
 /// The contest's self-spot: one DX cluster spot of the operator's own call per press, with a cooldown.
 mod contest_spot;

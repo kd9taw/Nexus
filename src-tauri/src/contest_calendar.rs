@@ -9,7 +9,8 @@
 //! **No answer.** The kept list stays, and the feed is asked again after an hour. The attempt is
 //! written down BEFORE the request goes out, so a Nexus closed or ended in the middle of one, or a
 //! second one starting beside it, counts it too. An answer with no contest in it is no answer: a
-//! page that is not the feed must not replace a good list.
+//! page that is not the feed must not replace a good list. Only with no list to show, and when the
+//! request never reached the site (Nexus started before the network), the box's next look asks again.
 //!
 //! **Times are compared as distances.** A stamp ahead of the clock (the clock was wrong and has been
 //! set back) counts by how far off it is, like one behind it, so a wrong clock never stops the
@@ -21,12 +22,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use propagation::live::contests::ContestEvent;
+use propagation::live::contests::{ContestEvent, NoFeed};
 
 /// The feed is asked at most once in this time.
 const FRESH_SECS: u64 = 24 * 3600;
 /// After a request with no answer, the next one waits this long.
 const RETRY_SECS: u64 = 3600;
+/// With no list to show and no connection at all, the box's next look asks again: a little under
+/// the 15 minutes it looks at.
+const OFFLINE_SECS: i64 = 14 * 60;
 /// A list older than this is not shown.
 const SHOWN_SECS: u64 = 10 * 86_400;
 
@@ -76,7 +80,7 @@ pub(crate) fn contests(
     dir: &Path,
     unsaved: &Unsaved,
     now: i64,
-    ask: impl FnOnce() -> Result<Vec<ContestEvent>, String>,
+    ask: impl FnOnce() -> Result<Vec<ContestEvent>, NoFeed>,
 ) -> Result<Vec<ContestEvent>, String> {
     let mut unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
     let mut kept = unsaved.clone().unwrap_or_else(|| read(dir));
@@ -92,7 +96,14 @@ pub(crate) fn contests(
                 keep(dir, &mut unsaved, &kept);
             }
             Ok(_) => {}
-            Err(e) => why = e,
+            Err(e) => {
+                if !e.reached && now.abs_diff(kept.fetched_at) > SHOWN_SECS {
+                    // Dated back, so that it is due again after OFFLINE_SECS.
+                    kept.attempted_at = now - RETRY_SECS as i64 + OFFLINE_SECS;
+                    keep(dir, &mut unsaved, &kept);
+                }
+                why = e.why;
+            }
         }
     }
     if kept.fetched_at == 0 {
@@ -131,13 +142,25 @@ mod tests {
         fn asked(&self) -> usize {
             self.0.load(Ordering::SeqCst)
         }
-        fn answers(&self, name: &str) -> Result<Vec<ContestEvent>, String> {
+        fn answers(&self, name: &str) -> Result<Vec<ContestEvent>, NoFeed> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok(list(name))
         }
-        fn silent(&self) -> Result<Vec<ContestEvent>, String> {
+        /// Asked, and no usable answer.
+        fn silent(&self) -> Result<Vec<ContestEvent>, NoFeed> {
             self.0.fetch_add(1, Ordering::SeqCst);
-            Err("no route to host".into())
+            Err(NoFeed {
+                why: "403".into(),
+                reached: true,
+            })
+        }
+        /// No connection: the question never reached the site.
+        fn offline(&self) -> Result<Vec<ContestEvent>, NoFeed> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(NoFeed {
+                why: "no route to host".into(),
+                reached: false,
+            })
         }
     }
 
@@ -222,6 +245,23 @@ mod tests {
         for quarter in 0..4 {
             let at = NOW + quarter * 15 * MIN;
             assert!(contests(&dir, &Unsaved::default(), at, || feed.silent()).is_err());
+        }
+        assert_eq!(feed.asked(), 1);
+    }
+
+    #[test]
+    fn started_before_the_network_the_next_look_asks_again() {
+        let (dir, mem, feed) = (dir("offline"), Unsaved::default(), Feed::default());
+        assert!(contests(&dir, &mem, NOW, || feed.offline()).is_err());
+        assert!(contests(&dir, &mem, NOW + MIN, || feed.offline()).is_err());
+        assert_eq!(feed.asked(), 1, "a second window a minute later");
+        let got = contests(&dir, &mem, NOW + 15 * MIN, || feed.answers("A"));
+        assert_eq!(got, Ok(list("A")));
+        // With a list to show there is no hurry: the hour, connection or not.
+        let feed = Feed::default();
+        for quarter in 0..4 {
+            let at = NOW + 2 * DAY + quarter * 15 * MIN;
+            assert_eq!(contests(&dir, &mem, at, || feed.offline()), Ok(list("A")));
         }
         assert_eq!(feed.asked(), 1);
     }

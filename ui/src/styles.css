@@ -24907,6 +24907,17 @@ button.cq-skiptx1.on {
   max-height: 16em;
   overflow-y: auto;
 }
+/* …but not the Contests box, whose source line (`.cc-source`) must be seen with the list: in a scroller inside the
+   pane body it stood at the inner one's bottom edge, under the pane body's. The pane body, which the board frame
+   bounds, is its one scroller. And the line's name stands clear of the box's lowest 8 px, which Phone's column at
+   1366×768 leaves under its fold. */
+.pane-body > .box-body--stacked[data-box='contests'] {
+  max-height: none;
+  overflow-y: visible;
+}
+.box-body--stacked .cc-source {
+  padding-bottom: calc(2px + var(--space-2));
+}
 .np-board {
   flex: 1 1 0;
   min-height: 0;

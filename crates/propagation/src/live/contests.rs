@@ -37,22 +37,33 @@ pub struct ContestEvent {
     pub url: Option<String>,
 }
 
+/// Why there is no feed, and whether the request reached the calendar's site: with no
+/// connection (no network yet, no DNS) it did not, and asking again soon costs the site nothing.
+#[derive(Debug)]
+pub struct NoFeed {
+    pub why: String,
+    pub reached: bool,
+}
+
+impl From<reqwest::Error> for NoFeed {
+    fn from(e: reqwest::Error) -> Self {
+        NoFeed {
+            why: e.to_string(),
+            reached: !e.is_connect(),
+        }
+    }
+}
+
 /// Fetch the WA7BNM Contest Calendar RSS. The URL carries no secrets, so errors
 /// surface the (safe) transport message. HTTPS enforced; 20 s timeout like peers.
-pub fn fetch(url: &str) -> Result<String, String> {
+pub fn fetch(url: &str) -> Result<String, NoFeed> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent(UA)
         .https_only(true)
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = c
-        .get(url)
-        .send()
-        .map_err(|e| e.to_string())?
-        .error_for_status()
-        .map_err(|e| e.to_string())?;
-    read_body(resp)
+        .build()?;
+    let resp = c.get(url).send()?.error_for_status()?;
+    read_body(resp).map_err(|why| NoFeed { why, reached: true })
 }
 
 /// The most the calendar feed is read to. It was 11 KB on 2026-11-03.
@@ -326,6 +337,18 @@ fn month_num(m: &str) -> Option<u32> {
 mod tests {
     use super::*;
     use crate::geo::days_from_civil;
+
+    /// A port of this computer nobody listens on: the request never left it.
+    #[test]
+    fn a_request_without_a_connection_says_it_did_not_reach_the_site() {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let e = fetch(&format!("https://127.0.0.1:{port}/calendar.rss")).unwrap_err();
+        assert!(!e.reached, "{e:?}");
+        // Refused by the client itself (not HTTPS) is no missing connection: it waits the hour.
+        assert!(fetch("http://127.0.0.1/calendar.rss").unwrap_err().reached);
+    }
 
     #[test]
     fn the_calendar_is_read_only_up_to_its_limit() {
