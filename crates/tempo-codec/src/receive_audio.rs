@@ -2,9 +2,10 @@
 //!
 //! The existing RX DSP thread owns the capture ring. This feed never drains that
 //! ring and owns no Engine, CAT, microphone, playback device or transmit handle.
-//! An idle feed copies nothing; a slow or contended consumer loses media instead
-//! of delaying the spectrum or decoder. Opening this local seam is not a Remote
-//! permission: a network adapter must separately authorize and retire its reader.
+//! An idle feed copies nothing; a slow consumer loses media instead of delaying the
+//! spectrum or decoder. What is published while the consumer holds the lock waits on
+//! the producer's side for the next publication. Opening this local seam is not a
+//! Remote permission: a network adapter must separately authorize and retire its reader.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -75,6 +76,9 @@ pub struct ReceiveDescription {
 pub struct ReceiveBlock {
     pub source: ReceiveSource,
     pub published_at: Instant,
+    /// How many samples were lost just before these. Whoever must not lose time puts as much silence
+    /// in their place.
+    pub missing: usize,
     /// Device-rate mono samples, after the existing phase-coherent fold and RX gain.
     pub samples: Vec<f32>,
 }
@@ -96,11 +100,14 @@ struct State {
     primed: bool,
     blocks: VecDeque<ReceiveBlock>,
     samples: usize,
+    /// Samples lost after the last of `blocks`.
+    missing: usize,
 }
 impl State {
     fn clear(&mut self) {
         self.blocks.clear();
         self.samples = 0;
+        self.missing = 0;
     }
     fn retire(&mut self) {
         self.reader = None;
@@ -112,19 +119,29 @@ impl State {
         self.samples -= block.samples.len();
         Some(block)
     }
+    fn push(&mut self, mut block: ReceiveBlock) {
+        block.missing += std::mem::take(&mut self.missing);
+        self.samples += block.samples.len();
+        self.blocks.push_back(block);
+    }
 }
 
 #[derive(Default)]
 pub struct ReceiveAudioFeed {
     active: AtomicBool,
+    /// The epoch of `state.source`, 0 without one: what another source publishes is not even kept.
+    epoch: AtomicU64,
     state: Mutex<State>,
+    /// What was published while the reader held `state`, for the next publication to hand over. Only
+    /// the producer takes this lock, and only the blocks in it are used. A new reader gets none of it.
+    late: Mutex<State>,
     /// See [`Self::lost`], in microseconds.
     lost: AtomicU64,
 }
 impl ReceiveAudioFeed {
     /// How much audio was published for a reader and never reached one, since this feed was made:
-    /// too much at once, too old, or published in the moment the reader held the lock. What a new
-    /// reader does not get by design, and what goes with its source, is not counted.
+    /// too much at once, or too old. What a new reader does not get by design, and what goes with its
+    /// source, is not counted.
     pub fn lost(&self) -> Duration {
         Duration::from_micros(self.lost.load(Ordering::Relaxed))
     }
@@ -194,6 +211,8 @@ impl ReceiveAudioFeed {
             state.retire();
             state.source = source.filter(|source| source.valid());
             state.origin = state.source.and(origin);
+            let epoch = state.source.map_or(0, |source| source.epoch);
+            self.epoch.store(epoch, Ordering::Release);
             self.active.store(false, Ordering::Release);
         } else {
             self.active.store(false, Ordering::Release);
@@ -214,11 +233,19 @@ impl ReceiveAudioFeed {
     }
 
     fn publish_in(&self, source: ReceiveSource, at: Instant, samples: &[f32], piece: usize) {
-        if !self.active.load(Ordering::Acquire) || samples.is_empty() {
+        if !self.active.load(Ordering::Acquire)
+            || self.epoch.load(Ordering::Acquire) != source.epoch
+            || samples.is_empty()
+        {
             return;
         }
-        let Ok(mut state) = self.state.try_lock() else {
+        // Taken by nobody else but for a moment in which the source changes.
+        let Ok(mut late) = self.late.try_lock() else {
             self.lose(source, samples.len());
+            return;
+        };
+        let Ok(mut state) = self.state.try_lock() else {
+            self.take(&mut late, source, at, samples, piece);
             return;
         };
         if state.source != Some(source) || state.reader.is_none() {
@@ -226,40 +253,73 @@ impl ReceiveAudioFeed {
         }
         if !state.primed {
             state.primed = true;
+            late.clear();
             return;
         }
+        while let Some(block) = late.pop() {
+            if block.source == source {
+                self.keep(&mut state, block);
+            }
+        }
+        state.missing += std::mem::take(&mut late.missing);
+        self.take(&mut state, source, at, samples, piece);
+    }
+
+    fn take(
+        &self,
+        queue: &mut State,
+        source: ReceiveSource,
+        at: Instant,
+        samples: &[f32],
+        piece: usize,
+    ) {
         if samples.len().min(piece) > source.samples_for(MAX_BLOCK_MS)
             || samples.iter().any(|sample| !sample.is_finite())
         {
-            self.lose(source, state.samples + samples.len());
-            state.clear();
+            while let Some(block) = queue.pop() {
+                self.miss(queue, &block);
+            }
+            self.lose(source, samples.len());
+            queue.missing += samples.len();
             return;
         }
         for samples in samples.chunks(piece.max(1)) {
-            self.keep(&mut state, source, at, samples);
+            let block = ReceiveBlock {
+                source,
+                published_at: at,
+                missing: 0,
+                samples: samples.to_vec(),
+            };
+            self.keep(queue, block);
         }
     }
 
-    fn keep(&self, state: &mut State, source: ReceiveSource, at: Instant, samples: &[f32]) {
-        let waiting = state.samples;
-        while state.blocks.front().is_some_and(|block| {
-            at.checked_duration_since(block.published_at)
-                .is_none_or(|age| age >= MAX_MEDIA_AGE)
-        }) {
-            state.pop();
-        }
-        while state.blocks.len() >= MAX_BLOCKS
-            || state.samples + samples.len() > source.samples_for(MAX_BUFFER_MS)
+    fn keep(&self, queue: &mut State, block: ReceiveBlock) {
+        let old = |first: &ReceiveBlock| {
+            let age = block
+                .published_at
+                .checked_duration_since(first.published_at);
+            age.is_none_or(|age| age >= MAX_MEDIA_AGE)
+        };
+        let most = block.source.samples_for(MAX_BUFFER_MS);
+        while queue.blocks.front().is_some_and(old)
+            || queue.blocks.len() >= MAX_BLOCKS
+            || queue.samples + block.samples.len() > most
         {
-            state.pop();
+            let Some(first) = queue.pop() else { break };
+            self.miss(queue, &first);
         }
-        self.lose(source, waiting - state.samples);
-        state.blocks.push_back(ReceiveBlock {
-            source,
-            published_at: at,
-            samples: samples.to_vec(),
-        });
-        state.samples += samples.len();
+        queue.push(block);
+    }
+
+    /// `block`, taken from the front of `queue`, does not reach the reader: what comes next says so.
+    fn miss(&self, queue: &mut State, block: &ReceiveBlock) {
+        self.lose(block.source, block.samples.len());
+        let missing = block.missing + block.samples.len();
+        match queue.blocks.front_mut() {
+            Some(next) => next.missing += missing,
+            None => queue.missing += missing,
+        }
     }
 }
 
@@ -280,7 +340,7 @@ impl ReceiveAudioReader {
             if fresh(now, block.published_at) {
                 return Ok(Some(block));
             }
-            self.feed.lose(block.source, block.samples.len());
+            self.feed.miss(&mut state, &block);
         }
         Ok(None)
     }
@@ -514,6 +574,214 @@ mod tests {
         assert_eq!(next.read(now).unwrap().unwrap().samples, vec![0.4; 960]);
     }
 
+    /// Deliveries whose samples count from 0, the first one the one that a new reader does not get.
+    struct Counted {
+        feed: Arc<ReceiveAudioFeed>,
+        source: ReceiveSource,
+        next: usize,
+    }
+    impl Counted {
+        fn deliver(&mut self, at: Instant, samples: usize) {
+            let sound: Vec<f32> = (self.next..self.next + samples).map(|i| i as f32).collect();
+            self.next += samples;
+            self.feed.publish_batch(self.source, at, &sound);
+        }
+        /// The same while the reader is at it.
+        fn deliver_held(&mut self, at: Instant, samples: usize) {
+            let feed = self.feed.clone();
+            let _held = feed.state.lock().unwrap();
+            self.deliver(at, samples);
+        }
+    }
+    fn counted() -> (Counted, ReceiveAudioReader, Instant) {
+        let (feed, source, now) = fixture();
+        let reader = feed.subscribe(source).unwrap();
+        let mut deliveries = Counted {
+            feed,
+            source,
+            next: 0,
+        };
+        deliveries.deliver(now, 960);
+        (deliveries, reader, now)
+    }
+    fn all(reader: &ReceiveAudioReader, now: Instant) -> Vec<f32> {
+        std::iter::from_fn(|| reader.read(now).unwrap())
+            .flat_map(|block| block.samples)
+            .collect()
+    }
+
+    #[test]
+    fn a_delivery_while_the_reader_is_at_it_comes_with_the_next_one_in_its_order() {
+        let (mut d, reader, now) = counted();
+        d.deliver(now, 960);
+        d.deliver_held(now, 960);
+        d.deliver_held(now, 1_100);
+        assert_eq!(all(&reader, now).len(), 960, "what was there before");
+        // Another radio's sound card, on its own thread, meets the same moment: never mixed in.
+        let other = ReceiveSource {
+            epoch: 9,
+            ..d.source
+        };
+        let held = d.feed.state.lock().unwrap();
+        d.feed.publish(other, now, &[-1.0; 960]);
+        drop(held);
+        d.deliver(now, 960);
+        let heard = all(&reader, now);
+        assert!(heard == (1_920..4_940).map(|i| i as f32).collect::<Vec<_>>());
+        assert_eq!(d.feed.lost(), Duration::ZERO);
+    }
+
+    /// A reader that closes takes what was kept for it along: the next one starts with new samples.
+    #[test]
+    fn what_was_kept_for_one_reader_never_reaches_the_next() {
+        for swap in [false, true] {
+            let (mut d, reader, now) = counted();
+            d.deliver_held(now, 960);
+            drop(reader);
+            if swap {
+                d.source.epoch += 1;
+                d.feed.replace_source(Some(d.source));
+            }
+            let next = d.feed.subscribe(d.source).unwrap();
+            d.deliver(now, 960);
+            d.deliver(now, 960);
+            let heard = all(&next, now);
+            assert!(heard == (2_880..3_840).map(|i| i as f32).collect::<Vec<_>>());
+            assert_eq!(d.feed.lost(), Duration::ZERO);
+        }
+    }
+
+    /// Whatever is lost, and however: the samples and the count of those missing before them add up to
+    /// every sample there was, and the counter says the same. Nothing comes twice or out of order.
+    #[test]
+    fn each_block_says_how_much_is_missing_before_it() {
+        let (mut d, reader, mut now) = counted();
+        let mut x = 0x9E37_79B9u32;
+        let mut random = |below: u32| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x % below
+        };
+        let (mut next, mut missing, mut broken) = (960, 0, 0);
+        for turn in 0..20_000 {
+            now += Duration::from_millis(u64::from(random(30)));
+            let samples = 1 + random(2_000) as usize;
+            let held = turn < 19_999 && random(4) == 0;
+            match random(50) {
+                _ if held => d.deliver_held(now, samples),
+                // Longer than all that is kept.
+                0 => d.deliver(now, 12_000 + samples),
+                1 => {
+                    d.feed.publish(d.source, now, &vec![f32::NAN; samples]);
+                    d.next += samples;
+                    broken += 1;
+                }
+                _ => d.deliver(now, samples),
+            }
+            assert!(d.feed.late.lock().unwrap().samples <= 9_600);
+            // Mostly in time, and now and then not for a while.
+            if turn % 1_000 < 900 || turn > 19_900 {
+                while let Some(block) = reader.read(now).unwrap() {
+                    next += block.missing;
+                    missing += block.missing;
+                    for sample in block.samples {
+                        assert_eq!(sample, next as f32, "turn {turn}");
+                        next += 1;
+                    }
+                }
+            }
+        }
+        d.deliver(now, 1);
+        assert_eq!(all(&reader, now), [next as f32]);
+        let count = d.feed.lost().as_micros() as usize * 48 / 1_000;
+        assert!(missing > 100_000 && broken > 100, "{missing}, {broken}");
+        assert!(count.abs_diff(missing) < 200, "{count} of {missing}");
+    }
+
+    /// Eight stations at once, each with a reader that is at the lock after every block.
+    #[test]
+    fn a_reader_that_is_always_at_it_loses_nothing() {
+        const DELIVERIES: usize = 4_000;
+        let stations = (0..8).map(|_| {
+            let (mut d, reader, now) = counted();
+            let feed = d.feed.clone();
+            let read = Arc::new(AtomicU64::new(960));
+            let empty = Arc::new(AtomicBool::new(false));
+            let (so_far, nothing) = (read.clone(), empty.clone());
+            let mut kept = 0;
+            let reading = std::thread::spawn(move || {
+                let mut heard = Vec::new();
+                while heard.len() < DELIVERIES * 48 && feed.lost() == Duration::ZERO {
+                    let block = reader.read(now).unwrap();
+                    nothing.store(block.is_none(), Ordering::Release);
+                    if let Some(block) = block {
+                        heard.extend(block.samples);
+                        so_far.store(960 + heard.len() as u64, Ordering::Release);
+                        let _held = feed.state.lock().unwrap();
+                        std::thread::yield_now();
+                    } else {
+                        std::thread::sleep(Duration::from_micros(100));
+                    }
+                }
+                heard
+            });
+            std::thread::spawn(move || {
+                while !reading.is_finished() {
+                    // Never more on its way than the feed keeps: only the lock can cost anything.
+                    let waiting = d.next as u64 - read.load(Ordering::Acquire);
+                    if waiting < 20 * 48 || empty.swap(false, Ordering::AcqRel) {
+                        d.deliver(now, 48);
+                        kept += u32::from(d.feed.late.lock().unwrap().samples > 0);
+                    } else {
+                        std::thread::yield_now();
+                    }
+                }
+                (reading.join().unwrap(), d.feed.lost(), kept)
+            })
+        });
+        for station in stations.collect::<Vec<_>>() {
+            let (heard, lost, kept) = station.join().unwrap();
+            assert_eq!(lost, Duration::ZERO);
+            assert!(kept > 100, "the lock was held at only {kept} deliveries");
+            let whole = heard.iter().zip(960..).all(|(x, i)| *x == i as f32);
+            assert!(whole && heard.len() >= DELIVERIES * 48, "{}", heard.len());
+        }
+    }
+
+    /// Remote's packets, time marks and all, and a TCI program's frames.
+    #[test]
+    fn remote_and_tci_get_the_same_whether_the_lock_was_held_or_not() {
+        use crate::receive_encode::ReceiveEncoder;
+        use crate::tci_audio::{Stream, ToProgram};
+        let run = |held: bool| {
+            let (feed, source, now) = fixture();
+            let mut remote = ReceiveEncoder::start(&feed, source).unwrap();
+            let (tci, _, _) = fixture();
+            let reader = tci.subscribe(source).unwrap();
+            let (mut program, mut packets, mut frames) =
+                (ToProgram::default(), Vec::new(), Vec::new());
+            for k in 0..200u32 {
+                let at = now + Duration::from_millis(20) * k;
+                let tone = |i: u32| ((k * 960 + i) as f32 * 0.09).sin() * 0.4;
+                let sound: Vec<f32> = (0..960).map(tone).collect();
+                for feed in [&feed, &tci] {
+                    let lock = (held && k % 3 == 2).then(|| feed.state.lock().unwrap());
+                    feed.publish_batch(source, at, &sound);
+                    drop(lock);
+                }
+                packets.extend(remote.poll(at).unwrap());
+                while let Some(block) = reader.read(at).unwrap() {
+                    frames.extend(program.push(source.rate, Stream::DEFAULT, &block.samples));
+                }
+            }
+            (packets, frames)
+        };
+        let (packets, frames) = run(false);
+        assert!(packets.len() > 190 && frames.len() > 10, "{}", frames.len());
+        assert!(run(true) == (packets, frames));
+    }
+
     /// Each way a reader's audio is lost, and what a reader does not get by design.
     #[test]
     fn what_a_reader_loses_is_counted_and_nothing_else_is() {
@@ -538,16 +806,16 @@ mod tests {
         assert_eq!(feed.lost(), ms(341));
         assert!(reader.read(now + MAX_MEDIA_AGE * 2).unwrap().is_none());
         assert_eq!(feed.lost(), ms(361));
-        // The reader is at it at this moment.
+        // The reader is at it at this moment: later is not lost.
         let held = feed.state.lock().unwrap();
         feed.publish(source, now, &[0.1; 960]);
         drop(held);
-        assert_eq!(feed.lost(), ms(381));
+        assert_eq!(feed.lost(), ms(361));
         // The source has gone, or the reader.
         feed.publish(source, now, &[0.1; 960]);
         drop(reader);
         feed.publish(source, now, &[0.1; 960]);
-        assert_eq!(feed.lost(), ms(381));
+        assert_eq!(feed.lost(), ms(361));
     }
 
     #[test]

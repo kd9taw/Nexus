@@ -52,6 +52,13 @@ const SHOW: Duration = Duration::from_millis(50);
 pub(crate) const RADIO_RATE: u32 = 8_000;
 const PIECE: usize = 160;
 const PIECE_TIME: Duration = Duration::from_millis(20);
+/// Radio audio that was lost on its way is silence of the same length for the program. It takes the
+/// signal's 20 ms symbols in pairs: with one of them simply gone it pairs the wrong ones, without
+/// noticing, for up to 12 s. It holds a station through a second of silence. After a longer loss than
+/// this the station is looked for afresh.
+const MOST_SILENCE_MS: usize = 1_000;
+/// So much of what waits goes to the program in one step: it throws away what comes too fast.
+const MOST_AT_ONCE: usize = 5 * PIECE;
 /// Quiet audio is raised to this level before the program gets it, by [`MOST_DB`] at most. The program
 /// raises it by 20 dB itself and no more: below that the voice breaks up however good the signal is.
 const AIM_DBFS: f32 = -20.0;
@@ -188,7 +195,7 @@ struct Receiver {
     link: Arc<Link>,
     audio: Arc<ReceiveAudioFeed>,
     reader: Option<(ReceiveAudioReader, CaptureResampler)>,
-    /// Radio audio at [`RADIO_RATE`], less than a [`PIECE`].
+    /// Radio audio at [`RADIO_RATE`]: less than a [`PIECE`], or what is over [`MOST_AT_ONCE`] as well.
     waiting: Vec<f32>,
     boost: Boost,
     tally: Tally,
@@ -297,9 +304,17 @@ impl Receiver {
         let Some((reader, resampler)) = &mut self.reader else {
             return;
         };
+        let mut afresh = false;
         let gone = loop {
             match reader.read(now) {
                 Ok(Some(block)) => {
+                    if block.missing <= block.source.rate as usize * MOST_SILENCE_MS / 1_000 {
+                        let silence = vec![0.0; block.missing];
+                        self.waiting.extend(resampler.process(&silence));
+                    } else {
+                        self.waiting.clear();
+                        afresh = true;
+                    }
                     self.waiting.extend(resampler.process(&block.samples));
                 }
                 Ok(None) => break false,
@@ -312,7 +327,12 @@ impl Receiver {
             self.forget();
             return;
         }
-        let whole = self.waiting.len() / PIECE * PIECE;
+        if afresh {
+            let after = std::mem::take(&mut self.waiting);
+            self.forget();
+            self.waiting = after;
+        }
+        let whole = (self.waiting.len() / PIECE * PIECE).min(MOST_AT_ONCE);
         for piece in self.waiting.drain(..whole).as_slice().chunks(PIECE) {
             self.tally.piece(piece, self.station.in_sync, self.boost.db);
             let piece = self.boost.raise(piece);
@@ -322,6 +342,8 @@ impl Receiver {
                 self.reset = false;
                 if self.proc.rx_audio(&piece) == Err(NotSent::Behind) {
                     self.tally.lost += PIECE_TIME;
+                    // For seconds by now: no silence makes up for that.
+                    self.reset = true;
                 }
             }
             self.station.asked_since.get_or_insert(now);
