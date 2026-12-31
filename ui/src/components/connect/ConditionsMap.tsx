@@ -279,6 +279,7 @@ export function ConditionsMap({
               xrayLong={xrayLong}
               flareNoaa={flareNoaa}
               stations={stations}
+              needByCall={needByCall}
               layersRev={rev}
               onLayerNotes={setLayerNotes}
             />

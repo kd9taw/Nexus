@@ -22,6 +22,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { heatPulse, sectorPulse } from '../features/pulse'
 import { HEAT_SPREAD, auroraField, fieldMesh, heatField, setAurora, setField, type FieldMesh } from '../features/globeFields'
+import { AMBIENT_RATES, ambientRate, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setPools, type LightMesh, type Pool } from '../features/globeLight'
 import { CAP_EDGE_INK, auroraEdgeInk, auroraInk, capInk, flareInk, inkCss, type Ink } from '../alertColors'
 import { motionReduced } from '../needleBallistics'
 import { globeWithoutOthers, loadGlobeLayers, saveGlobeLayers, type GlobeLayers } from '../features/globeLayers'
@@ -54,7 +55,7 @@ import {
 } from '../features/globeBasemap'
 import { usePaletteKey } from '../usePaletteRoles'
 import { gridOnEarth, gridToLatLon } from '../grid'
-import { placeHoverCard, MARKER_HALO, markerScaleFor } from './MapView'
+import { placeHoverCard, MARKER_HALO, markerScaleFor, needColor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
 import { bandColor, openingModeColor } from '../bandColors'
@@ -105,6 +106,7 @@ import type {
   SatView,
   SatTrackStatus,
   Station,
+  NeedTag,
 } from '../types'
 
 const EARTH_KM = 6371 // for altKm → globe-radius altitude units
@@ -199,70 +201,20 @@ function mmss(secs: number): string {
 }
 
 type RGB = [number, number, number]
-interface CloudSample {
-  lat: number
-  lng: number
-  rgb: RGB
-  alt?: number
-}
-
-/** Create/update a GPU point-cloud layer (space-weather fields) on the globe scene. One
- * THREE.Points per layer, per-vertex colored — cheap for dense fields and always bright (no
- * lighting). `store` persists the Points across renders.
- *
- * ⚠️ DOTS NEVER ADD UP. A dot keeps its size in pixels at any distance and many stand on one point
- * (every station decoded in one grid square, and the roster keeps them until the band changes).
- * Added as light, an evening's decodes came to dozens of times full white, and the bloom spread
- * that into a white patch over the whole U.S. So a pixel takes the BRIGHTEST dot on it (max), never
- * their sum: under the bloom's threshold however many there are. The max ignores the opacity, so
- * the color is multiplied by it first (`premultipliedAlpha`). */
-function syncCloud(
-  g: GlobeMethods,
-  store: Record<string, THREE.Points>,
-  key: string,
-  samples: CloudSample[],
-  size: number,
-  visible: boolean,
-) {
-  let pts = store[key]
-  if (!visible || samples.length === 0) {
-    if (pts) pts.visible = false
+/** Create/update a layer of pools of light on the ground (features/globeLight): where the globe used to draw a crowd
+ *  of dots. `store` keeps each layer's mesh across renders; a layer with nothing to show is hidden. */
+function syncPools(g: GlobeMethods, store: Record<string, LightMesh>, key: string, pools: Pool[], alt: number, order = 1) {
+  let mesh = store[key]
+  if (pools.length === 0) {
+    if (mesh) mesh.visible = false
     return
   }
-  const pos = new Float32Array(samples.length * 3)
-  const col = new Float32Array(samples.length * 3)
-  for (let i = 0; i < samples.length; i++) {
-    const s = samples[i]
-    const c = g.getCoords(s.lat, s.lng, s.alt ?? 0.004)
-    pos[i * 3] = c.x
-    pos[i * 3 + 1] = c.y
-    pos[i * 3 + 2] = c.z
-    col[i * 3] = s.rgb[0]
-    col[i * 3 + 1] = s.rgb[1]
-    col[i * 3 + 2] = s.rgb[2]
+  if (!mesh) {
+    mesh = store[key] = poolMesh(key, alt, order)
+    g.scene().add(mesh)
   }
-  if (!pts) {
-    const mat = new THREE.PointsMaterial({
-      size,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.9,
-      sizeAttenuation: false,
-      depthWrite: false,
-      premultipliedAlpha: true,
-      blending: THREE.CustomBlending,
-      blendEquation: THREE.MaxEquation,
-    })
-    pts = new THREE.Points(new THREE.BufferGeometry(), mat)
-    // Named by its key, like the line groups, so the scene can be read back.
-    pts.name = `cloud:${key}`
-    store[key] = pts
-    g.scene().add(pts)
-  }
-  pts.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-  pts.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3))
-  ;(pts.material as THREE.PointsMaterial).size = size
-  pts.visible = true
+  setPools(mesh, pools)
+  mesh.visible = true
 }
 
 const addField = (g: GlobeMethods, mesh: FieldMesh) => {
@@ -362,6 +314,8 @@ interface Props {
   flareNoaa?: FlareNoaa | null
   /** The operator's own decoded stations (the 'My decodes' layer). */
   stations?: Station[]
+  /** What each heard call is needed for (the flat map's own): its pool of light takes the need's color. */
+  needByCall?: Map<string, NeedTag>
   /** Draw US state borders (default on, matching the 2-D map). */
   showStates?: boolean
   /** Bumped by a host that rewrote this surface's stored layer picks (Connect's layouts:
@@ -373,7 +327,6 @@ interface Props {
 
 /** My decodes: a soft white, half as bright as full. A long evening's stand side by side over a whole
  *  country, and at full white that field of dots glared by itself. */
-const DECODE_RGB: RGB = [0.44, 0.46, 0.48]
 const GETTING_OUT = '#3ddc6a' // a station that heard ME (matches the 2-D map)
 const PATH_RX = '#8fb8d8' // a station I decoded — the RX arc (matches MapView's PATH_RX)
 
@@ -561,7 +514,28 @@ function wedgeMaterial(mode: string): THREE.MeshBasicMaterial {
 
 /** The Connect globe. Reload, on a globe whose WebGL context was lost and never came back, mounts it
  *  afresh: the same path as picking 3D again (the layers come back from their store). */
+/** An arc's color as three-globe must be given it. The library writes a color's screen numbers into the frame as
+ *  light, so every arc came out paler and brighter than its color (the pale blue of what I heard, nearly white, and a
+ *  fan of them a white brush under the bloom). Given the color's light as if it were its screen numbers, the arc shows
+ *  the color itself; a little see-through, so a fan stays a fan. */
+const arcInk = (hex: string) => {
+  const c = new THREE.Color(hex)
+  return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},0.8)`
+}
 const NO_STATIONS: readonly Station[] = []
+/** The aurora's curtains by storm level (alertColors' inks): green below, violet or red above, crimson in a strong storm. */
+const CURTAIN_LOOKS: readonly { hem: Ink; low: Ink; top: Ink; tall: number }[] = [
+  { hem: [150, 240, 185], low: [110, 225, 160], top: [120, 105, 225], tall: 0.09 },
+  { hem: [150, 240, 185], low: [110, 225, 160], top: [120, 105, 225], tall: 0.10 },
+  { hem: [150, 240, 185], low: [160, 215, 160], top: [235, 110, 150], tall: 0.12 },
+  { hem: [140, 215, 165], low: [215, 70, 115], top: [196, 40, 100], tall: 0.14 },
+  { hem: [130, 205, 160], low: [205, 45, 95], top: [150, 14, 64], tall: 0.16 },
+  { hem: [130, 205, 160], low: [205, 45, 95], top: [150, 14, 64], tall: 0.16 },
+]
+/** A heard station's light where nothing is needed, and where all of them are worked. */
+const HEARD_RGB: RGB = [0.14, 0.36, 0.74]
+const WORKED_RGB: RGB = [0.13, 0.19, 0.3]
+const NEED_ORDER: readonly NeedTag[] = ['NewEntity', 'NewIota', 'NewZone', 'NewBand', 'NewMode', 'Confirm']
 
 export default function Globe3D(props: Props) {
   const [mount, setMount] = useState(0)
@@ -585,6 +559,7 @@ function Globe3DView({
   xrayLong,
   flareNoaa = null,
   stations: stationsProp,
+  needByCall,
   showStates = true,
   layersRev = 0,
   onLayerNotes,
@@ -599,9 +574,10 @@ function Globe3DView({
   const spots = useMemo(() => prop?.spots ?? [], [prop])
   const wrapRef = useRef<HTMLDivElement>(null)
   const globeRef = useRef<GlobeMethods | undefined>(undefined)
-  const cloudsRef = useRef<Record<string, THREE.Points>>({})
+  const poolsRef = useRef<Record<string, LightMesh>>({})
   const linesRef = useRef<Record<string, THREE.Group>>({})
   const fieldsRef = useRef<{ heat?: FieldMesh; aurora?: FieldMesh }>({})
+  const curtainsRef = useRef<LightMesh | null>(null)
   /** The openings' names as last drawn, and the view they were drawn in, for the hover. */
   const wedgeTagsRef = useRef<{ tags: WedgeTag[]; view: WedgeView } | null>(null)
   const satGroupRef = useRef<THREE.Group | null>(null)
@@ -824,7 +800,7 @@ function Globe3DView({
       startLng: qth.lon,
       endLat,
       endLng,
-      color,
+      color: arcInk(color),
     })
     const out: Array<ReturnType<typeof leg>> = []
     // The station the map follows is kept out of the TX fan while its line is drawn: its path is the
@@ -1037,6 +1013,17 @@ function Globe3DView({
     if (!g || !ready || !qth) return
     g.pointOfView({ lat: qth.lat, lng: qth.lon, altitude: 2.2 }, 0)
   }, [ready, qth])
+
+  // The sparks come up as the camera comes down (styles.css `.globe3d-spot`).
+  useEffect(() => {
+    const g = globeRef.current
+    if (!g || !ready) return
+    const controls = g.controls() as unknown as THREE.EventDispatcher<Record<string, object>>
+    const on = () => wrapRef.current?.style.setProperty('--spark', Math.max(0, Math.min(1, (1 - g.pointOfView().altitude) / 0.5)).toFixed(2))
+    controls.addEventListener('change', on)
+    on()
+    return () => controls.removeEventListener('change', on)
+  }, [ready])
 
   // Drive idle auto-rotate from the operator's spin toggle.
   const spinRef = useRef(spin)
@@ -1300,16 +1287,15 @@ function Globe3DView({
   const hasOpening = (prop?.openings ?? []).length > 0
   const heatPulsing = show.heat && hasOpening
   const sectorsPulsing = show.openings && hasOpening
-  // The aurora's shimmer rides the same tick, one frame a second; with reduced motion it asks for none.
   const auroraShown = auroraPic?.mode === 'ovation' && auroraPts.length > 0
   useEffect(() => {
-    if (!heatPulsing && !sectorsPulsing && !auroraShown) return
+    if (!heatPulsing && !sectorsPulsing) return
     const id = setInterval(() => {
-      if (document.hidden || (!heatPulsing && !sectorsPulsing && motionReduced())) return
+      if (document.hidden) return
       setPulseTick((t) => t + 1)
     }, 1_000)
     return () => clearInterval(id)
-  }, [heatPulsing, sectorsPulsing, auroraShown])
+  }, [heatPulsing, sectorsPulsing])
 
   // Self-fetch aurora while its layer is on (server caches ~10 min).
   useEffect(() => {
@@ -1358,38 +1344,15 @@ function Globe3DView({
   useEffect(() => {
     const g = globeRef.current
     if (!g || !ready) return
-    const store = cloudsRef.current
+    const store = poolsRef.current
     // Solar flare D-RAP absorption on the sunlit hemisphere — only during an M/X flare: NOAA's grid
     // while it is current, else the analytic field (`flareFoot`, flareNow.ts).
     const flareOn = show.flare && flareFoot != null
-    syncCloud(
-      g,
-      store,
-      'flare',
-      flareOn ? flareFoot.field.map((s) => ({ lat: s.lat, lng: s.lon, rgb: inkRgb(flareInk(s.haf)), alt: 0.006 })) : [],
-      5,
-      flareOn,
-    )
+    syncPools(g, store, 'flare', flareOn ? flareFoot.field.map((f) => ({ lat: f.lat, lng: f.lon, rgb: inkRgb(flareInk(f.haf)), power: 0.4, reach: 4.5 })) : [], 0.006)
     // Ionosonde MUF (measured stations).
-    syncCloud(
-      g,
-      store,
-      'muf',
-      (muf ?? [])
-        .filter((m) => m.mufMhz != null)
-        .map((m) => ({ lat: m.lat, lng: m.lon, rgb: mufRgb(m.mufMhz as number), alt: 0.008 })),
-      6,
-      show.muf,
-    )
+    syncPools(g, store, 'muf', show.muf ? (muf ?? []).filter((m) => m.mufMhz != null).map((m) => ({ lat: m.lat, lng: m.lon, rgb: mufRgb(m.mufMhz as number), power: 0.4, reach: 2.6 })) : [], 0.008)
     // Proton polar-cap absorption.
-    syncCloud(
-      g,
-      store,
-      'pca',
-      (capPic?.points ?? []).map((p) => ({ lat: p.lat, lng: p.lon, rgb: inkRgb(capInk(p.db30)), alt: 0.009 })),
-      5,
-      show.pca,
-    )
+    syncPools(g, store, 'pca', show.pca ? (capPic?.points ?? []).map((c) => ({ lat: c.lat, lng: c.lon, rgb: inkRgb(capInk(c.db30)), power: 0.4, reach: 3.2 })) : [], 0.009)
   }, [ready, nowMs, flareFoot, show.flare, show.muf, show.pca, muf, capPic])
 
   // THE TWO SOFT LAYERS (features/globeFields): pictures over the ground, capped, never points added up.
@@ -1426,7 +1389,53 @@ function Globe3DView({
     const mesh = (fieldsRef.current.aurora ??= addField(g, fieldMesh('aurora', 0.01, -1)))
     setField(mesh, auroraField(auroraPts))
     mesh.visible = true
+    const curtains = (curtainsRef.current ??= curtainMesh())
+    if (!curtains.parent) g.scene().add(curtains)
+    setCurtains(curtains, auroraPts)
   }, [ready, auroraShown, auroraPts])
+  useEffect(() => {
+    if (curtainsRef.current) curtainsRef.current.visible = auroraShown
+  }, [auroraShown, auroraPts])
+  // THE LIGHT'S LOOK: the curtains' colors and height by the storm now, and the moment all the light stands at. With
+  // reduced motion that moment never moves.
+  const lightLook = useCallback(() => {
+    const now = motionReduced() ? 0 : lightSeconds()
+    const look = CURTAIN_LOOKS[Math.max(0, Math.min(5, Math.floor(stormGRef.current) || 0))]
+    if (curtainsRef.current) lookCurtains(curtainsRef.current, { hem: inkRgb(look.hem), low: inkRgb(look.low), top: inkRgb(look.top), tall: look.tall }, now)
+    for (const m of Object.values(poolsRef.current)) m.material.uniforms.time.value = now
+  }, [])
+  const stormGRef = useRef(stormG)
+  useEffect(() => {
+    stormGRef.current = stormG
+    lightLook()
+  }, [stormG, auroraPts, lightLook])
+  // THE LIGHT'S OWN MOTION, slow and slight: a few uniform writes and ONE frame, at most AMBIENT_RATES[0] times a
+  // second, and only while some light is on the globe, the window is seen and motion is wanted. Each such frame is
+  // the whole scene and its bloom, so its cost is watched: when the frames take more than AMBIENT_SHARE of the time,
+  // the rate steps down, and a computer that cannot draw them even twice a second gets still light (`ambientRate`).
+  useEffect(() => {
+    if (!ready) return
+    let rate: number = AMBIENT_RATES[0]
+    let mean = 0
+    let id: number | undefined
+    const tick = () => {
+      id = undefined
+      const lit = curtainsRef.current?.visible || Object.values(poolsRef.current).some((m) => m.visible)
+      if (lit && !document.hidden && !motionReduced()) {
+        const t0 = performance.now()
+        lightLook()
+        frameRef.current()
+        const ms = performance.now() - t0
+        mean = mean ? mean * 0.8 + ms * 0.2 : ms
+        rate = ambientRate(rate, mean)
+      }
+      if (rate > 0) id = window.setTimeout(tick, 1000 / rate)
+    }
+    id = window.setTimeout(tick, 1000 / rate)
+    return () => {
+      if (id !== undefined) window.clearTimeout(id)
+    }
+  }, [ready, lightLook])
 
   // THE EDGES — the aurora oval's equatorward edge (OVATION's own, only while it is current) and the
   // polar cap's approximate edge (dashed, beside the model's shading only), as line groups like the
@@ -1451,7 +1460,10 @@ function Globe3DView({
     const now = Date.now()
     const { heat, aurora } = fieldsRef.current
     if (heat) heat.material.uniforms.strength.value = heatPulsing ? heatPulse(now) : 1
-    if (aurora) setAurora(aurora, inkColor(auroraInk(stormG)), motionReduced() ? null : now / 1000)
+    if (aurora) {
+      setAurora(aurora, inkColor(auroraInk(stormG)), null)
+      aurora.material.uniforms.strength.value = 0.5
+    }
     const sector = sectorPulse(now)
     for (const [key, grp] of Object.entries(linesRef.current)) {
       if (!key.startsWith('openings-')) continue
@@ -1924,14 +1936,8 @@ function Globe3DView({
         SECTOR_ALT,
       )
     }
-    syncCloud(
-      g,
-      cloudsRef.current,
-      'coverage',
-      workedGrids.map((w) => ({ lat: w.lat, lng: w.lon, rgb: [0.3, 0.64, 1] as RGB, alt: 0.001 })),
-      4,
-      show.coverage,
-    )
+    // My coverage: a faint wash over every grid square worked.
+    syncPools(g, poolsRef.current, 'coverage', show.coverage ? workedGrids.map((w) => ({ lat: w.lat, lng: w.lon, rgb: [0.1, 0.24, 0.46] as RGB, power: 0.16, reach: 1.9 })) : [], 0.001, 0)
   }, [ready, nowMs, skyMs, qth, show.rings, show.cqzones, show.coverage, show.greyline, show.openings, cqzones, workedGrids, wedges])
 
   // The openings' fills, in the scene as our own meshes (`fillTriangles` says why not the library's polygons).
@@ -2012,34 +2018,62 @@ function Globe3DView({
   useEffect(() => {
     const g = globeRef.current
     if (!g || !ready) return
-    syncCloud(
-      g,
-      cloudsRef.current,
-      'decodes',
-      show.decodes
-        ? (stations ?? []).flatMap((s) => {
-            const ll = s.grid ? gridToLatLon(s.grid) : null
-            return ll ? [{ lat: ll.lat, lng: ll.lon, rgb: DECODE_RGB, alt: 0.004 }] : []
-          })
-        : [],
-      6,
-      show.decodes,
-    )
+    // MY DECODES, as light: every grid square with a station heard in it holds a pool, brighter the more are heard
+    // there, and over it a pool in the color of the strongest need among them.
+    const cells = new Map<string, { lat: number; lng: number; n: number; fresh: number; need: number }>()
+    if (show.decodes) {
+      for (const st of stations ?? []) {
+        const ll = st.grid ? gridToLatLon(st.grid) : null
+        if (!ll) continue
+        const key = st.grid!.slice(0, 4).toUpperCase()
+        const c = cells.get(key) ?? { lat: ll.lat, lng: ll.lon, n: 0, fresh: 0, need: NEED_ORDER.length }
+        c.n++
+        if (!st.worked) c.fresh++
+        const tag = needByCall?.get(st.call.toUpperCase())
+        const rank = tag ? NEED_ORDER.indexOf(tag) : -1
+        if (rank >= 0 && rank < c.need) c.need = rank
+        cells.set(key, c)
+      }
+    }
+    const heard: Pool[] = []
+    const needed: Pool[] = []
+    for (const c of cells.values()) {
+      const many = Math.min(1, Math.log1p(c.n) / Math.log1p(30))
+      heard.push({ lat: c.lat, lng: c.lng, rgb: c.fresh ? HEARD_RGB : WORKED_RGB, power: 0.12 + 0.2 * many, reach: 2.4 + 0.4 * many })
+      const hex = c.need < NEED_ORDER.length ? needColor(NEED_ORDER[c.need]) : null
+      if (hex && NEED_ORDER[c.need] !== 'Confirm') needed.push({ lat: c.lat, lng: c.lng, rgb: hexRgb(hex), power: 0.5, reach: 1.9 })
+    }
+    syncPools(g, poolsRef.current, 'heard', heard, 0.003, 1)
+    syncPools(g, poolsRef.current, 'needed', needed, 0.0034, 2)
+    // THE SPOTS' light: each a small pool in its band's color; the spark that is the single station is its own element.
+    // Many on one place are one pool, brighter: laid over each other they would fill up to a flat disc.
+    const places = new Map<string, { lat: number; lng: number; hex: string; n: number }>()
+    for (const sp of show.spots ? spots : []) {
+      const hex = sp.heardMe ? GETTING_OUT : bandColor(sp.band)
+      const key = `${sp.lat.toFixed(1)},${sp.lon.toFixed(1)},${hex}`
+      const at = places.get(key) ?? { lat: sp.lat, lng: sp.lon, hex, n: 0 }
+      at.n++
+      places.set(key, at)
+    }
+    syncPools(g, poolsRef.current, 'spots', [...places.values()].map((at) => {
+      const many = Math.min(1, Math.log1p(at.n) / Math.log1p(50))
+      return { lat: at.lat, lng: at.lng, rgb: hexRgb(at.hex), power: 0.26 + 0.3 * many, reach: 1.4 + 0.5 * many }
+    }), 0.0038, 2)
     const cards = prop?.dxpeditions?.workableNow ?? []
-    syncCloud(
+    syncPools(
       g,
-      cloudsRef.current,
+      poolsRef.current,
       'dxped',
       show.dxped && qth
         ? cards.map((c) => {
             const d = destinationPoint(qth, c.bearingDeg, c.distanceKm)
-            return { lat: d.lat, lng: d.lon, rgb: [1, 0.62, 0.24] as RGB, alt: 0.006 }
+            return { lat: d.lat, lng: d.lon, rgb: [1, 0.62, 0.24] as RGB, power: 0.8, reach: 2.2 }
           })
         : [],
-      8,
-      show.dxped,
+      0.006,
+      2,
     )
-  }, [ready, qth, show.decodes, show.dxped, stations, prop])
+  }, [ready, qth, show.decodes, show.dxped, show.spots, stations, prop, spots, needByCall])
 
   // DRAW FOR A DATA CHANGE — every input that edits the scene, so the paused loop shows it. The
   // roster and the arcs are content-keyed above, so a 300 ms snapshot that changed nothing is no
@@ -2528,7 +2562,7 @@ function Globe3DView({
           htmlElement={spotElement}
           arcsData={arcs}
           arcColor="color"
-          arcStroke={0.5}
+          arcStroke={0.12}
           arcDashLength={0.5}
           arcDashGap={0.25}
           arcDashAnimateTime={2200}
