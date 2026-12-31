@@ -410,6 +410,17 @@ fn a_station_comes_out_of_the_speaker_and_nothing_stays_behind() {
 /// How loud the voice is, for each 40 ms, of a station that the sound card gives with this level on the RX
 /// Level meter. The receiver's own steps in a time of the test's.
 fn voice_at(meter: f32, over: &[f32]) -> Vec<f32> {
+    levels(&voice_after(meter, over, 0..0).0)
+}
+
+fn levels(heard: &[f32]) -> Vec<f32> {
+    let level = |some: &[f32]| dbfs(power(some));
+    heard.chunks(CARD_TICK * 2).map(level).collect()
+}
+
+/// The same when the receiver stands still during these ticks, and how much of the radio's audio was lost
+/// by that.
+fn voice_after(meter: f32, over: &[f32], stands: std::ops::Range<usize>) -> (Vec<f32>, Duration) {
     let size = 10f32.powf((meter - METER_DB) / 20.0) / power(over).sqrt();
     let mut e = engine();
     e.select_freedv(true);
@@ -440,19 +451,68 @@ fn voice_at(meter: f32, over: &[f32]) -> Vec<f32> {
             .map(|x| (x * size * 32_768.0).round() / 32_768.0)
             .collect();
         audio.publish(source, now, &tick);
+        if stands.contains(&n) {
+            heard.extend(s.heard());
+            continue;
+        }
         rx.step(now, ZERO);
         let asked = Instant::now();
         while rx.station.asked_since.is_some() {
             assert!(asked.elapsed() < PATIENCE, "no answer");
-            std::thread::sleep(Duration::from_micros(200));
+            // More of it goes with the next step, which in Nexus is as long after this one.
+            let more = rx.waiting.len() >= PIECE;
+            std::thread::sleep(if more {
+                POLL
+            } else {
+                Duration::from_micros(200)
+            });
             rx.step(now, ZERO);
         }
         heard.extend(s.heard());
     }
     // A minute has gone by: the line for the diagnostic file.
     rx.step(begin + LINE, ZERO);
-    let level = |some: &[f32]| dbfs(power(some));
-    heard.chunks(CARD_TICK * 2).map(level).collect()
+    (heard, audio.lost())
+}
+
+/// Audio that is lost on its way costs itself and a moment more, not the next seconds of the voice: with
+/// an odd number of the signal's 20 ms symbols gone, the program pairs the wrong ones and does not notice.
+#[test]
+fn lost_audio_costs_no_more_than_itself() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    PROGRAM.get_or_init(program);
+    if !cfg!(all(target_arch = "x86_64", target_env = "gnu")) {
+        return;
+    }
+    let over = station("W1AW", &speech(20));
+    let (good, lost) = voice_after(60.0, &over, 0..0);
+    assert_eq!(lost, Duration::ZERO);
+    let from = 8 * 50;
+    // The last two are more than is made up for with silence.
+    for pieces in [1, 2, 3, 50, 51, 101] {
+        // The feed keeps ten pieces, and the one that ends the stand comes on top.
+        let stands = from..from + 9 + pieces;
+        let (heard, lost) = voice_after(60.0, &over, stands.clone());
+        assert_eq!(lost, PIECE_TIME * pieces as u32);
+        // From 0.4 s after the stand to the end of the over. The speaker may be up to 0.4 s later or
+        // sooner by then than without the stand.
+        let from = CARD_TICK * stands.end;
+        let good = levels(&good[from + CARD_TICK * 20..CARD_TICK * 19 * 50]);
+        let voice = good.iter().filter(|x| **x > -40.0).count();
+        let wrong = |late: usize| {
+            let heard = levels(&heard[from + late * 240..]);
+            let pairs = good.iter().zip(&heard);
+            let far = |(a, b): &(&f32, &f32)| (*a - *b).abs() > 10.0 && a.max(**b) > -45.0;
+            pairs.filter(far).count()
+        };
+        let wrong = (0..160).map(wrong).min().unwrap();
+        eprintln!("{lost:?} lost: {} ms of voice wrong", wrong * 40);
+        assert!(
+            voice > 100 && wrong <= 2,
+            "{lost:?} lost: {wrong} of {voice}"
+        );
+    }
+    all_gone();
 }
 
 /// The voice of a good signal is whole however quiet the radio's audio is: at 30 dB on the meter, right for

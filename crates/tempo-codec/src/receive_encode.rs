@@ -14,8 +14,8 @@
 //!
 //! ## What this must never do to the RX DSP thread
 //!
-//! The feed's contract is "a slow or contended consumer loses media instead of
-//! delaying the spectrum or decoder", held up by a `try_lock` in the producer. This
+//! The feed's contract is "a slow consumer loses media instead of delaying the
+//! spectrum or decoder", held up by a `try_lock` in the producer. This
 //! module keeps its half: every sample it encodes is an owned copy taken out of the
 //! feed by [`ReceiveAudioReader::read`], and no lock is held across a codec call.
 //! An encoder that falls behind therefore loses audio — the designed outcome — and

@@ -819,6 +819,45 @@ fn audio_that_the_program_refuses_counts_as_lost() {
         rx.hear(Instant::now());
     }
     assert_eq!(rx.tally.lost, PIECE_TIME * 5);
+    assert!(rx.reset, "it goes on with a station that has a hole");
+}
+
+/// Audio that was lost before the receiver is as much silence for the program, handed over in small steps,
+/// and the station stays. After more than a second of it the station is looked for afresh.
+#[test]
+fn lost_audio_is_silence_of_the_same_length_for_the_program() {
+    for (lost, made_up) in [(0, true), (1, true), (3, true), (50, true), (51, false)] {
+        let (mut rx, _) = receiver(CARD_RATE);
+        let source = crate::receive_audio::ReceiveSource {
+            epoch: 1,
+            rate: RADIO_RATE,
+        };
+        rx.audio.replace_source(Some(source));
+        let now = Instant::now();
+        rx.hear(now);
+        rx.audio.publish(source, now, &[0.01; PIECE]);
+        rx.audio.publish(source, now, &[0.01; PIECE]);
+        rx.hear(now);
+        assert_eq!(
+            rx.tally.audio[0].1, 1,
+            "the second one: the first is nobody's"
+        );
+        (rx.station.in_sync, rx.station.squelch_open) = (true, true);
+        // The receiver stands still: the feed keeps ten of these.
+        for _ in 0..10 + lost {
+            rx.audio.publish(source, now, &[0.01; PIECE]);
+        }
+        let given = |rx: &Receiver| rx.tally.audio[0].1 + rx.tally.audio[1].1;
+        for _ in 0..20 {
+            let before = given(&rx);
+            rx.hear(now);
+            assert!(given(&rx) - before <= 5, "too much at once");
+        }
+        assert_eq!(rx.audio.lost(), PIECE_TIME * lost);
+        let silence = if made_up { lost } else { 0 };
+        assert_eq!(given(&rx), 1 + silence + 10, "{lost} lost");
+        assert_eq!(rx.station.in_sync, made_up, "{lost} lost");
+    }
 }
 
 /// A Flex's own audio reaches the receiver, its samples and not only that it is there.
