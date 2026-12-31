@@ -782,11 +782,14 @@ fn another_connections_cat_answer_is_not_this_ones() {
     assert!(!run(&mut state, 30_000.0), "a radio with no CAT set up");
 }
 
+/// A name, and what the operator does as the run starts.
+type Act = (&'static str, fn(&mut Engine));
+
 /// ANOTHER SCREEN IN USE, or Single decode on: the FT8 or FT4 decoder runs on, and what it does not
 /// find says nothing of the band. An empty period is left out; one with decodes goes.
 #[test]
 fn an_empty_period_decoded_for_another_screen_is_not_told() {
-    let acts: [(&str, fn(&mut Engine)); 4] = [
+    let acts: [Act; 4] = [
         ("Phone", |e| e.set_operating_mode("phone", true)),
         ("CW", |e| e.set_operating_mode("cw", true)),
         ("RTTY", |e| e.set_operating_mode("rtty", true)),
@@ -796,7 +799,7 @@ fn an_empty_period_decoded_for_another_screen_is_not_told() {
             e.apply_settings(st);
         }),
     ];
-    let scenes = |audio: &dyn Fn(Mode) -> Vec<f32>, acts: &[(&'static str, fn(&mut Engine))]| {
+    let scenes = |audio: &dyn Fn(Mode) -> Vec<f32>, acts: &[Act]| {
         let mut all = Vec::new();
         for mode in [FT8, FT8_JTDX, FT4] {
             for &(name, at_start) in acts {
