@@ -11,7 +11,7 @@
         "form": "nth_full", "month": 2, "n": 3,
         "parts": [{ "start_hour_utc": 0, "duration_hours": 48 }]
       },
-      "exchange": "Signal report and state or province; stations outside the US and Canada give their power",
+      "exchange": "Signal report and state or province; Hawaii, Alaska and stations outside the US and Canada give their power",
       "url": "https://contests.arrl.org/ContestRules/DX-Rules.pdf",
       "quote": "CW: Third full weekend in February",
       "read": "2026-12-31",
@@ -30,7 +30,7 @@
         "overrides": { "2026": ["2026-02-27 22:00 to 2026-03-01 22:00"] }
       },
       "exchange": "Signal report and state or province; stations outside the US and Canada give their CQ zone",
-      "url": "https://cq160.com/rules/",
+      "url": "https://cq160.com/",
       "quote": "SSB is always the last full weekend of February.",
       "read": "2026-12-31",
       "published": [
@@ -52,7 +52,7 @@
         "parts": [{ "start_hour_utc": 14, "duration_hours": 24 }]
       },
       "exchange": "Four-character grid; no signal report needed",
-      "url": "https://cqww-vhf.com/rules/",
+      "url": "https://cqww-vhf.com/",
       "quote": "SSB/CW mode contest is always the first weekend of July.",
       "read": "2026-12-31",
       "published": [
