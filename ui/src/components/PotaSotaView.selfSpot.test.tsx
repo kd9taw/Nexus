@@ -281,6 +281,43 @@ it('after a QSY the QRT goes on the frequency the spot stands on, not the new di
   expect(api.selfSpot).toHaveBeenLastCalledWith('US-0001', 14_285_000, 'QRT')
 })
 
+it('on RTTY the confirm, the QRT and the re-spot prompt name the mark, and the station is told the dial', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  api.selfSpot.mockResolvedValue({ parks: [{ reference: 'US-0001', pota: 'posted' }], cluster: 'queued' })
+  // By hand: LSB 14085.125 - 2.125 = 14083.000, and 14090.125 - 2.125 = 14088.000.
+  const rtty = (dialMhz: number) =>
+    ({ hunt: null, radio: { dialMhz, operatingMode: 'rtty', rttyMarkOffsetHz: -2125 } }) as unknown as AppSnapshot
+  const { rerender } = render(<><PotaSotaView snap={rtty(14.085125)} /><ConfirmHost /></>)
+  fireEvent.click(await screen.findByRole('button', { name: t('ota.selfSpot.button') }))
+  expect(await screen.findByText(t('ota.selfSpot.confirm.body', { reference: 'US-0001', freq: '14.0830', comment: 'QRV' }))).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: t('ota.selfSpot.confirm.post') }))
+  await waitFor(() => expect(api.selfSpot).toHaveBeenCalledWith('US-0001', 14_085_125, 'QRV'))
+  rerender(<><PotaSotaView snap={rtty(14.090125)} /><ConfirmHost /></>)
+  await act(async () => { vi.advanceTimersByTime(RESPOT_DWELL_MS + 5000) })
+  expect(prompts()[0][0]).toBe(t('ota.respot.prompt', { freq: '14.088' }))
+  // Gone to CW: the QRT still names, and goes to, the spot that stands.
+  rerender(<><PotaSotaView snap={tuned(14.03)} /><ConfirmHost /></>)
+  await stop()
+  fireEvent.click(await screen.findByRole('checkbox', { name: t('ota.selfSpot.qrt.label') }))
+  fireEvent.click(endButton())
+  expect(await screen.findByText(t('ota.selfSpot.confirm.body', { reference: 'US-0001', freq: '14.0830', comment: 'QRT' }))).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: t('ota.selfSpot.confirm.post') }))
+  await waitFor(() => expect(api.selfSpot).toHaveBeenLastCalledWith('US-0001', 14_085_125, 'QRT'))
+})
+
+it('a typed QRT on the spotted dial names the RTTY spot it ends, though the radio is on CW now', async () => {
+  api.selfSpot.mockResolvedValue({ parks: [{ reference: 'US-0001', pota: 'posted' }], cluster: 'queued' })
+  // By hand: LSB 14085.125 - 2.125 = 14083.000.
+  const rtty = { hunt: null, radio: { dialMhz: 14.085125, operatingMode: 'rtty', rttyMarkOffsetHz: -2125 } }
+  const { rerender } = render(<><PotaSotaView snap={rtty as unknown as AppSnapshot} /><ConfirmHost /></>)
+  await spotOnce()
+  await waitFor(() => expect(api.selfSpot).toHaveBeenCalledTimes(1))
+  rerender(<><PotaSotaView snap={tuned(14.085125)} /><ConfirmHost /></>)
+  fireEvent.change(screen.getByRole('textbox', { name: t('ota.selfSpot.comment.label') }), { target: { value: 'qrt' } })
+  fireEvent.click(screen.getByRole('button', { name: t('ota.selfSpot.button') }))
+  expect(await screen.findByText(t('ota.selfSpot.confirm.body', { reference: 'US-0001', freq: '14.0830', comment: 'QRT' }))).toBeTruthy()
+})
+
 it('says why when the comment is one the station refuses', async () => {
   api.selfSpot.mockRejectedValue('invalidComment')
   await view()

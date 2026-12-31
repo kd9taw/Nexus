@@ -53,6 +53,14 @@ pub(super) enum UplinkRefusedBy {
 }
 
 impl Engine {
+    /// ⛔ THE SATELLITE PICKED ONLY SENDS (a weather satellite): nothing is keyed for as long as it is
+    /// picked, wherever the dial is. Asked of the state like the rule above: letting it go or picking
+    /// another one opens transmit again, and nothing else does. Like the licence it refuses a key and
+    /// never holds one up: a pick made during an over waits for its end ([`sat_pick`]).
+    pub(super) fn sat_receive_only(&self) -> bool {
+        self.sat_tune.as_ref().is_some_and(|st| st.receive_only)
+    }
+
     /// ⛔ The next key would not go out on the uplink of the bird held (the module's rule).
     pub fn sat_uplink_missing(&self) -> bool {
         // A split being judged before it is written is judged as if the radio had it.

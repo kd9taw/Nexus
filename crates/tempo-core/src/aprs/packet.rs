@@ -86,6 +86,10 @@ pub struct AprsPacket {
     pub dest: Address,
     pub path: Vec<Address>,
     pub body: AprsBody,
+    /// The station whose own frame carried this packet inside it (third-party traffic, `}`): the
+    /// outermost one, which is the frame that was received. The packet did not come from `source`
+    /// by the way `path` names, that is its history. `None` = received in `source`'s own frame.
+    pub relayed_by: Option<Address>,
 }
 
 impl AprsPacket {
@@ -95,7 +99,8 @@ impl AprsPacket {
         // Third-party traffic ('}') wraps a whole inner packet in TNC2 text (e.g. an I-gated or
         // digipeated station) — decode the REAL originator, not the '}' wrapper.
         if frame.info.first() == Some(&b'}') {
-            if let Some(inner) = AprsPacket::from_tnc2(&frame.info[1..]) {
+            if let Some(mut inner) = AprsPacket::from_tnc2(&frame.info[1..]) {
+                inner.relayed_by = Some(frame.source.clone());
                 return inner;
             }
         }
@@ -104,6 +109,7 @@ impl AprsPacket {
             dest: frame.dest.clone(),
             path: frame.path.clone(),
             body: decode_body(&frame.dest.call, &frame.info),
+            relayed_by: None,
         }
     }
 
@@ -127,7 +133,8 @@ impl AprsPacket {
         // Depth-capped: third-party nesting is legal and unbounded on APRS-IS, so a looping or
         // hostile packet must not recurse without a floor.
         if t.info.first() == Some(&b'}') && depth > 0 {
-            if let Some(inner) = Self::from_tnc2_depth(&t.info[1..], depth - 1) {
+            if let Some(mut inner) = Self::from_tnc2_depth(&t.info[1..], depth - 1) {
+                inner.relayed_by = lenient_addr(t.source);
                 return Some(inner);
             }
         }
@@ -139,6 +146,7 @@ impl AprsPacket {
             dest,
             path: t.path.iter().filter_map(|p| lenient_addr(p)).collect(),
             body,
+            relayed_by: None,
         })
     }
 
@@ -591,6 +599,7 @@ mod tests {
             pkt.source.call, "OF7LZC",
             "the innermost station, not a wrapper"
         );
+        assert_eq!(pkt.relayed_by, Some(Address::new("UU1AA", 0)));
         assert!(pkt.position().is_some());
     }
 
@@ -654,6 +663,8 @@ mod tests {
         let (lat, lon) = pkt.position().unwrap();
         assert!((lat - 49.0583333).abs() < 1e-6);
         assert!((lon - (-72.029166)).abs() < 1e-5);
+        // ...and the station whose frame it was is named: the inner path is not how it got here.
+        assert_eq!(pkt.relayed_by.map(|a| a.to_tnc2()).as_deref(), Some("APRS"));
     }
 
     #[test]

@@ -139,3 +139,226 @@ fn a_question_mark_decode_is_never_uploaded_to_psk_reporter() {
     );
     assert_eq!(spots.len(), 1, "a confident CQ is spotted");
 }
+
+// ---- Which decodes carry the mark, mode by mode ----
+
+use tempo_core::modes::{Decode, ModeKind};
+
+/// Who is told what of one decode.
+#[derive(Debug, PartialEq)]
+struct Told {
+    /// The decode list's `?`.
+    list: bool,
+    /// The low-confidence flag of the UDP Decode sent as it is heard.
+    udp: bool,
+    /// The same flag when a logger asks for a Replay.
+    replay: bool,
+    /// Whether PSK Reporter gets a spot of it.
+    spotted: bool,
+}
+
+const MARKED: Told = Told {
+    list: true,
+    udp: true,
+    replay: true,
+    spotted: false,
+};
+const PLAIN: Told = Told {
+    list: false,
+    udp: false,
+    replay: false,
+    spotted: true,
+};
+
+/// `CQ K1ABC FN42` in `mode`, with the a-priori type and the quality its decoder hands over.
+fn cq_in(mode: ModeKind, nap: i32, qual: f32) -> Decode {
+    Decode {
+        message: "CQ K1ABC FN42".into(),
+        nap,
+        qual,
+        mode: Some(mode),
+        ..question_mark_decode()
+    }
+}
+
+/// What a station that has just heard `d` tells of it.
+fn told(d: Decode) -> Told {
+    let tier = d.mode.map(Tier::from_mode_kind).expect("a mode");
+    let station = || {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_tier(tier);
+        assert_eq!(
+            e.fold_decode_for_test(d.clone(), 1),
+            1,
+            "premise: the decode folds"
+        );
+        e
+    };
+    let e = station();
+    let rows = e.snapshot().recent_decodes;
+    let row = rows.iter().find(|r| r.message == d.message).expect("shown");
+
+    let listener = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    listener
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let server = WsjtxServer::new(
+        "127.0.0.1:0".parse().unwrap(),
+        listener.local_addr().unwrap(),
+    )
+    .unwrap();
+    let sinks = Sinks {
+        wsjtx: Some(&server),
+        psk: None,
+    };
+    let (mut spots, mut cache) = (Vec::new(), SpotCache::default());
+    emit_rx_decodes(
+        &sinks,
+        &e,
+        &mut spots,
+        &mut cache,
+        &mut Default::default(),
+        1.7e12,
+        14_074_000,
+    );
+    let mut buf = [0u8; 4096];
+    let n = recv_sink(&listener, &server, &mut buf).expect("a Decode datagram");
+    let (message, udp) = message_and_low_confidence(&buf[..n]);
+    assert_eq!(message, d.message);
+
+    let replayed = super::udp_decode_time::decode_datagrams_after(
+        station(),
+        &[&[super::udp_decode_time::replay_datagram()]],
+    );
+    assert_eq!(replayed.len(), 1, "one Decode replayed");
+
+    let me = ("K2DEF", "FN31");
+    Told {
+        list: row.low_conf,
+        udp,
+        replay: message_and_low_confidence(&replayed[0]).1,
+        spotted: build_spot(&d, "FT8", 14_074_000, 1_700_000_000, me).is_some(),
+    }
+}
+
+/// A mode whose rule is WSJT-X's: under 0.17, marked with a-priori help and not without it.
+fn follows_wsjtx(mode: ModeKind, quality_under_the_line: f32) {
+    let q = quality_under_the_line;
+    assert_eq!(told(cq_in(mode, 0, q)), PLAIN, "{mode:?}, plain");
+    assert_eq!(told(cq_in(mode, 1, q)), MARKED, "{mode:?}, a-priori");
+}
+
+#[test]
+fn a_weak_plain_ft8_decode_is_not_marked() {
+    follows_wsjtx(ModeKind::Ft8, 0.10);
+    // CONTROL: a-priori at the line is not under it.
+    assert_eq!(told(cq_in(ModeKind::Ft8, 1, 0.17)), PLAIN);
+}
+
+#[test]
+fn a_weak_plain_ft4_decode_is_not_marked() {
+    follows_wsjtx(ModeKind::Ft4, 0.10);
+}
+
+/// FT2 hands over no quality (0.0): a plain line is never marked, one made with a-priori help is.
+#[test]
+fn a_plain_ft2_decode_is_not_marked() {
+    follows_wsjtx(ModeKind::Ft2, 0.0);
+}
+
+/// FST4's decoder sets its quality to 0.0, in WSJT-X too, which marks every a-priori line.
+#[test]
+fn a_plain_fst4_decode_is_not_marked() {
+    let fst4 = ModeKind::Fst4 {
+        period_s: 60,
+        wspr: false,
+    };
+    follows_wsjtx(fst4, 0.0);
+}
+
+#[test]
+fn a_plain_q65_decode_is_not_marked() {
+    let q65 = ModeKind::Q65 {
+        period_s: 60,
+        submode: 0,
+    };
+    follows_wsjtx(q65, 0.0);
+}
+
+#[test]
+fn a_plain_jt65_decode_is_not_marked() {
+    follows_wsjtx(ModeKind::Jt65 { submode: 0 }, 0.0);
+}
+
+/// MSK144 has no a-priori decodes: nothing in it is marked.
+#[test]
+fn an_msk144_decode_is_not_marked() {
+    let msk144 = ModeKind::Msk144 { period_s: 15 };
+    assert_eq!(told(cq_in(msk144, 0, 0.0)), PLAIN);
+}
+
+/// Neither beacon mode has a-priori decodes. WSPR is never spotted to PSK Reporter.
+#[test]
+fn a_beacon_is_not_marked() {
+    let beacon = |mode| Decode {
+        message: "K1ABC FN42 30".into(),
+        ..cq_in(mode, 0, 0.0)
+    };
+    let fst4w = ModeKind::Fst4 {
+        period_s: 120,
+        wspr: true,
+    };
+    assert_eq!(told(beacon(fst4w)), PLAIN);
+    let wspr = Told {
+        spotted: false,
+        ..PLAIN
+    };
+    assert_eq!(told(beacon(ModeKind::Wspr)), wspr);
+}
+
+#[test]
+fn a_weak_plain_tempo_decode_is_not_marked() {
+    follows_wsjtx(ModeKind::TempoFast, 0.10);
+}
+
+/// JS8 has no a-priori decodes, and JS8Call marks by quality alone: its `?` stays. (Its spots go
+/// another way, so `spotted` says nothing here.)
+#[test]
+fn a_weak_js8_decode_keeps_its_mark() {
+    let js8 = |qual| told(cq_in(ModeKind::JS8_NORMAL, 0, qual));
+    assert_eq!(
+        js8(0.10),
+        Told {
+            spotted: true,
+            ..MARKED
+        }
+    );
+    assert_eq!(js8(0.17), PLAIN, "CONTROL: at the line");
+}
+
+/// A line another program marked, heard over UDP, keeps the mark it came with, on the list and
+/// when it is passed on. Its spot is as it was.
+#[test]
+fn a_mark_another_program_sent_is_kept() {
+    let from_wsjtx = |low_confidence| {
+        let datagram = tempo_net::wsjtx::encode_decode(
+            "WSJT-X",
+            &WsjtxDecode {
+                low_confidence,
+                ..build_decode("CQ K1ABC FN42", -20, 0.1, 1500.0, "~", 0, false)
+            },
+        );
+        let mut src = tempo_core::modes::WsjtxUdpSource::new();
+        assert!(src.ingest_datagram(&datagram), "premise: a Decode");
+        let req = tempo_core::modes::DecodeRequest::full_band(&[]);
+        tempo_core::modes::SignalSource::decode(&mut src, &req).remove(0)
+    };
+    assert_eq!(
+        told(from_wsjtx(true)),
+        Told {
+            spotted: true,
+            ..MARKED
+        }
+    );
+    assert_eq!(told(from_wsjtx(false)), PLAIN, "CONTROL: unmarked");
+}

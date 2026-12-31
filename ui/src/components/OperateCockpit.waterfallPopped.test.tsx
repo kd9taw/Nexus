@@ -9,8 +9,11 @@
 //   · WHEREVER IT STANDS: closed and ticked back on in ⊞ Panels, it comes back in the canvas (the board of the
 //     operator's own puts a re-added panel there); popped from there, the board is drawn exactly as its untick would
 //     leave it, and re-docked it is back in its place.
-//   · NEVER WHILE TRANSMIT IS ARMED: with TX On, or on the air, the head stays as it is (the re-dock bar stands in the
-//     waterfall's cell, as before) until transmit is off; a re-dock then waits the same way.
+//   · NEVER DURING A TRANSMISSION: popped out while anything is on the air, the head stays as it is (the re-dock bar
+//     stands in the waterfall's cell) until transmit is off, TX On included, so nothing moves between two overs either.
+//   · TX ON WITH NOTHING ON THE AIR, THE ⧉ ITSELF FREES IT, at once (the operator's decision): Stop TX moves up once,
+//     at their own click. So do Re-dock and closing its window: the waterfall is back at once and Stop TX moves down
+//     once. Undo and Reset wait for TX Off, and Re-dock pressed while it waits brings it back.
 //   · NOTHING SAVED CHANGES: the board library and the window's panel record are written by none of it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -124,9 +127,13 @@ const snapOf = (over: Record<string, unknown> = {}) =>
 /** Every write to the window's panel record, by id. */
 let writes: [OperatePanelId, PanelState][] = []
 
+/** The window's record changed by something that is not the ⧉ (Undo, Reset, the other FT window). */
+let record: (s: PanelState) => void = () => {}
+
 /** The framed FT screen, its panel record held in state so a pop-out and a re-dock are the cockpit's own. */
 function Ft({ snap }: { snap: AppSnapshot }) {
   const [wf, setWf] = useState<PanelState>('docked')
+  record = setWf
   const base = panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])])
   const panels = {
     ...base,
@@ -275,11 +282,11 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
     expect(cells(), 'popped: the canvas is not drawn as the board without the waterfall').toEqual(unticked)
     expect(chip()).not.toBeNull()
     expect(stops()).toBe(1)
-    // TX On: a re-dock waits as the head's does; TX Off: the cell comes back exactly where it stood.
-    r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+    // An over: a re-dock waits as the head's does; TX Off: the cell comes back exactly where it stood.
+    r.rerender(<Ft snap={snapOf({ txEnabled: true, transmitting: true })} />)
     await act(async () => {})
     await windowClosed()
-    expect(canvas(), 're-docked TX On: the canvas changed').not.toContain('waterfall')
+    expect(canvas(), 're-docked on the air: the canvas changed').not.toContain('waterfall')
     r.rerender(<Ft snap={snapOf()} />)
     await act(async () => {})
     expect(cells(), 'transmit off: the waterfall is not back where it stood').toEqual(added)
@@ -311,17 +318,20 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
     expect(live(), 're-docked: live drags are back').toBe(true)
   })
 
-  it('re-added in the canvas and popped with TX On, nothing moves until transmit is off', async () => {
+  it('re-added in the canvas and popped during an over, nothing moves until transmit is off', async () => {
     const r = render(<Ft snap={snapOf()} />)
     await act(async () => {})
     await tickWaterfall()
     const unticked = cells()
     await tickWaterfall()
     const added = cells()
-    r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+    r.rerender(<Ft snap={snapOf({ txEnabled: true, transmitting: true })} />)
     await act(async () => {})
     await popOut()
-    expect(cells(), 'TX On: the canvas changed').toEqual(added)
+    expect(cells(), 'on the air: the canvas changed').toEqual(added)
+    r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+    await act(async () => {})
+    expect(cells(), 'the over ended, TX still On: the canvas changed').toEqual(added)
     expect(redockBar(), 'TX On: the re-dock card holds the cell').not.toBeNull()
     expect(stops()).toBe(1)
     r.rerender(<Ft snap={snapOf()} />)
@@ -351,7 +361,7 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
   }
 
   for (const [what, armed] of [
-    ['TX On', { txEnabled: true }],
+    ['TX On during an over', { txEnabled: true, transmitting: true }],
     ['on the air', { transmitting: true }],
   ] as const) {
     it(`${what}: popping out does not change the head until transmit is off, and a re-dock waits the same way`, async () => {
@@ -383,9 +393,8 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
 
   // THE HELD CARD SAYS WHY (the operator's ruling: keep the hold exactly, and say it). While something holds the
   // waterfall's cell, the card names that thing and says the space comes back when it ends; it still re-docks on a
-  // click. TX On is named first whenever it is on: the room waits for TX Off whatever else is on the air.
+  // click. TX On is named first whenever it is on: the room waits for TX Off whatever else is on the air, and after it.
   for (const [what, armed, key] of [
-    ['TX On', { txEnabled: true }, 'operate.waterfall.redock.held.tx'],
     ['TX On during an over', { txEnabled: true, transmitting: true }, 'operate.waterfall.redock.held.tx'],
     ['TX On with the radio keyed', { txEnabled: true, rigKeyed: true }, 'operate.waterfall.redock.held.tx'],
     ['the radio keyed by itself', { rigKeyed: true }, 'operate.waterfall.redock.held.rig'],
@@ -399,6 +408,11 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
       await popOut()
       expect(t(key), `${key} is not in the catalogue`).not.toBe(key)
       expect(redockBar()?.textContent, `held by ${what}: the card does not say why`).toBe(t(key))
+      if ('txEnabled' in armed) {
+        r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+        await act(async () => {})
+        expect(redockBar()?.textContent, 'the over ended, TX still On: the card does not say why').toBe(t(key))
+      }
       expect(stops()).toBe(1)
       await act(async () => void fireEvent.click(redockBar()!))
       expect(writes, 'the card no longer re-docks').toContainEqual(['waterfall', 'docked'])
@@ -435,10 +449,12 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
       expect(head()).toEqual(['radioLine'])
     })
 
-    it('popped with TX On, then edit mode: the card drops the TX reason; TX Off frees nothing; leaving edit mode does', async () => {
-      const r = render(<Ft snap={snapOf({ txEnabled: true })} />)
+    it('popped during an over, then edit mode: the card drops the TX reason; TX Off frees nothing; leaving edit mode does', async () => {
+      const r = render(<Ft snap={snapOf({ txEnabled: true, transmitting: true })} />)
       await act(async () => {})
       await popOut()
+      r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+      await act(async () => {})
       expect(redockBar()?.textContent, 'TX On, not editing: the hold is named').toBe(t('operate.waterfall.redock.held.tx'))
       await edit(true)
       expect(redockBar()?.textContent, 'edit mode, TX On: the card names a hold that is not what keeps it').toBe(plain())
@@ -449,5 +465,197 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
       expect(redockBar(), 'edit mode ended: the room is back').toBeNull()
       expect(head()).toEqual(['radioLine'])
     })
+
+    it('edit mode with TX On, nothing on the air: the ⧉ frees nothing, for the board is drawn as saved', async () => {
+      const r = render(<Ft snap={snapOf({ txEnabled: true })} />)
+      await act(async () => {})
+      await edit(true)
+      await popOut()
+      expect(head(), 'edit mode: the head changed').toEqual(['radioLine', 'waterfall'])
+      expect(redockBar()?.textContent).toBe(plain())
+      await edit(false)
+      expect(redockBar()?.textContent, 'edit mode ended, TX On: the card says what holds it').toBe(t('operate.waterfall.redock.held.tx'))
+      r.rerender(<Ft snap={snapOf()} />)
+      await act(async () => {})
+      expect(head()).toEqual(['radioLine'])
+    })
   })
+
+  // TX ON WITH NOTHING ON THE AIR (the operator's decision): the ⧉ frees the room at the click, and after that nothing
+  // the radio does moves the head again. Every factory board, as the TX Off sweep above.
+  for (const board of factoryBoards('ft')) {
+    it(`${board.id}: popped with TX On and nothing on the air, the room is free at once, and no over moves it after`, async () => {
+      localStorage.setItem('nexus.boards.place', JSON.stringify({ v: 1, places: { ft: board.id } }))
+      const r = render(<Ft snap={snapOf({ txEnabled: true })} />)
+      await act(async () => {})
+      expect([...head(), ...canvas()], 'docked: no waterfall on the board (the control)').toContain('waterfall')
+      await popOut()
+      const free = [head(), cells()]
+      expect([...head(), ...canvas()], 'popped: the waterfall still stands on the board').not.toContain('waterfall')
+      expect(redockBar(), 'popped: the dashed card stands in the waterfall’s place').toBeNull()
+      expect(chip()).not.toBeNull()
+      expect(stops()).toBe(1)
+      for (const next of [{ txEnabled: true, transmitting: true }, { txEnabled: true }, {}, { txEnabled: true }]) {
+        r.rerender(<Ft snap={snapOf(next)} />)
+        await act(async () => {})
+        expect([head(), cells()], `${JSON.stringify(next)}: the board moved`).toEqual(free)
+      }
+    })
+  }
+
+  it('re-added in the canvas and popped with TX On and nothing on the air, its cell closes at once', async () => {
+    const r = render(<Ft snap={snapOf()} />)
+    await act(async () => {})
+    await tickWaterfall()
+    const unticked = cells()
+    await tickWaterfall()
+    r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+    await act(async () => {})
+    await popOut()
+    expect(cells(), 'the canvas is not drawn as the board without the waterfall').toEqual(unticked)
+  })
+
+  // Whatever is on the air at the click keeps the head, and its end does not free it while TX is On.
+  for (const [what, on] of [
+    ['an over', { transmitting: true }],
+    ['the radio keyed by itself', { rigKeyed: true }],
+    ['a tune carrier', { tuning: true }],
+    ['another transmission', { txBusyReason: 'Another transmission is in flight — stop it first' }],
+  ] as const) {
+    it(`popped with TX On during ${what}: the head stays, through its end, until TX Off`, async () => {
+      const r = render(<Ft snap={snapOf({ txEnabled: true, ...on })} />)
+      await act(async () => {})
+      await popOut()
+      expect(head(), 'the head changed on the air').toEqual(['radioLine', 'waterfall'])
+      r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+      await act(async () => {})
+      expect(head(), 'it ended, TX On: the head changed without a click').toEqual(['radioLine', 'waterfall'])
+      r.rerender(<Ft snap={snapOf()} />)
+      await act(async () => {})
+      expect(head(), 'TX Off').toEqual(['radioLine'])
+    })
+  }
+
+  it('held after an over, two clicks free it with TX On: the card re-docks in place, then the ⧉', async () => {
+    const r = render(<Ft snap={snapOf({ txEnabled: true, transmitting: true })} />)
+    await act(async () => {})
+    await popOut()
+    r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+    await act(async () => {})
+    await act(async () => void fireEvent.click(redockBar()!))
+    expect(head()).toEqual(['radioLine', 'waterfall'])
+    await popOut()
+    expect(head()).toEqual(['radioLine'])
+  })
+
+  // UNDO, RESET AND THE OTHER FT WINDOW wait for TX Off: the head stays as it stands.
+  it('TX On with nothing on the air: a record changed by anything but the operator’s pop-out or re-dock moves nothing until TX Off', async () => {
+    const r = render(<Ft snap={snapOf({ txEnabled: true })} />)
+    await act(async () => {})
+    await act(async () => record('popped')) // Undo of a re-dock; the other FT window's ⧉
+    expect(head(), 'popped by the record: the head changed').toEqual(['radioLine', 'waterfall'])
+    expect(redockBar()?.textContent).toBe(t('operate.waterfall.redock.held.tx'))
+    await act(async () => record('docked')) // Reset, Undo of the pop-out
+    expect(head()).toEqual(['radioLine', 'waterfall'])
+    await popOut()
+    expect(head()).toEqual(['radioLine'])
+    await act(async () => record('docked'))
+    expect(head(), 'Undo or Reset: the head changed with TX On').toEqual(['radioLine'])
+    expect(chip()?.title, 'the chip does not say when it returns').toBe(t('operate.waterfall.redock.waitTitle'))
+    r.rerender(<Ft snap={snapOf()} />)
+    await act(async () => {})
+    expect(head(), 'TX Off: it is back').toEqual(['radioLine', 'waterfall'])
+  })
+
+  // RE-DOCK WITH TX ON (the operator's decision, the pop-out's twin): nothing on the air, the waterfall is back at once.
+  const REDOCKS = [
+    ['the re-dock chip', async () => act(async () => void fireEvent.click(chip()!))],
+    ['the window closed', () => windowClosed()],
+  ] as const
+  for (const [how, redock] of REDOCKS) {
+    for (const board of factoryBoards('ft')) {
+      it(`${board.id}: ${how} with TX On and nothing on the air, the waterfall is back at once, and no over moves it after`, async () => {
+        localStorage.setItem('nexus.boards.place', JSON.stringify({ v: 1, places: { ft: board.id } }))
+        const r = render(<Ft snap={snapOf({ txEnabled: true })} />)
+        await act(async () => {})
+        const docked = [head(), cells()]
+        await popOut()
+        expect([...head(), ...canvas()], 'popped (the control)').not.toContain('waterfall')
+        await redock()
+        expect([head(), cells()], 'the waterfall is not back where it stood').toEqual(docked)
+        expect(chip()).toBeNull()
+        expect(redockBar()).toBeNull()
+        expect(stops()).toBe(1)
+        for (const next of [{ txEnabled: true, transmitting: true }, { txEnabled: true }, {}, { txEnabled: true }]) {
+          r.rerender(<Ft snap={snapOf(next)} />)
+          await act(async () => {})
+          expect([head(), cells()], `${JSON.stringify(next)}: the board moved`).toEqual(docked)
+        }
+      })
+    }
+
+    for (const [what, on] of [
+      ['an over', { transmitting: true }],
+      ['the radio keyed by itself', { rigKeyed: true }],
+      ['a tune carrier', { tuning: true }],
+      ['another transmission', { txBusyReason: 'Another transmission is in flight — stop it first' }],
+    ] as const) {
+      it(`${how} with TX On during ${what}: nothing moves, nor when it ends; Re-dock pressed then brings the waterfall back`, async () => {
+        const r = render(<Ft snap={snapOf({ txEnabled: true })} />)
+        await act(async () => {})
+        await popOut()
+        r.rerender(<Ft snap={snapOf({ txEnabled: true, ...on })} />)
+        await act(async () => {})
+        await redock()
+        expect(head(), 'the head changed on the air').toEqual(['radioLine'])
+        expect(chip()?.title).toBe(t('operate.waterfall.redock.waitTitle'))
+        await act(async () => void fireEvent.click(chip()!))
+        expect(head(), 'Re-dock pressed again on the air: the head changed').toEqual(['radioLine'])
+        r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+        await act(async () => {})
+        expect(head(), 'it ended, TX On: the head changed without a click').toEqual(['radioLine'])
+        const wrote = writes.length
+        await act(async () => void fireEvent.click(chip()!))
+        expect(head(), 'nothing on the air: Re-dock did not bring it back').toEqual(['radioLine', 'waterfall'])
+        expect(writes.length, 'already docked: the record was written again, which loses the change Undo would take back').toBe(wrote)
+      })
+    }
+  }
+
+  // THE CLICK AND THE START OF AN OVER IN THE SAME MOMENT, on a simulated clock: the over starts at 1000 ms, the screen
+  // reads the station every 300 ms (so it learns of the over up to 300 ms late; here at 1200), and the ⧉, or Re-dock, is
+  // pressed at moments around it. The click decides on the state the screen has. Pressed before 1200 the head moves in
+  // that same moment, and pressed after, not at all; either way nothing moves later, when a hand may be going for Stop TX.
+  for (const which of ['the ⧉', 'Re-dock'] as const) {
+    it(`the over starts as ${which} is pressed: the head moves at the click or not at all, never after it`, async () => {
+      vi.useFakeTimers()
+      try {
+        const moved: string[] = []
+        for (const press of [800, 990, 1000, 1010, 1100, 1190, 1200, 1210, 1400]) {
+          const over = (at: number) => at >= 1000 && at < 1900
+          let now = 0
+          const r = render(<Ft snap={snapOf({ txEnabled: true })} />)
+          const out = () => act(() => void fireEvent.click(screen.getByRole('button', { name: 'pop out' })))
+          if (which === 'Re-dock') out()
+          const poll = setInterval(() => r.rerender(<Ft snap={snapOf({ txEnabled: true, transmitting: over(now) })} />), 300)
+          const changes: number[] = []
+          let was = JSON.stringify(head())
+          for (; now <= 2400; now += 10) {
+            if (now === press) which === 'Re-dock' ? act(() => void fireEvent.click(chip()!)) : out()
+            const is = JSON.stringify(head())
+            if (is !== was) changes.push(now)
+            was = is
+            act(() => void vi.advanceTimersByTime(10))
+          }
+          clearInterval(poll)
+          cleanup()
+          const want = press < 1200 ? [press] : []
+          if (JSON.stringify(changes) !== JSON.stringify(want)) moved.push(`pressed at ${press}: the head moved at ${JSON.stringify(changes)}, not ${JSON.stringify(want)}`)
+        }
+        expect(moved).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  }
 })

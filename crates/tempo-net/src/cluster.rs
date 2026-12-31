@@ -74,6 +74,18 @@ impl ClusterSpot {
         MODES.iter().copied().find(|m| tok.eq_ignore_ascii_case(m))
     }
 
+    /// [`skimmer_mode`](Self::skimmer_mode) where it says which screen a click on this spot opens:
+    /// CW, RTTY, FT8, FT4 and PSK. The other words name no screen of their own, and such a spot goes
+    /// by its frequency, as one no skimmer named does.
+    pub fn click_mode(&self) -> Option<&'static str> {
+        self.skimmer_mode().filter(|m| {
+            matches!(
+                *m,
+                "CW" | "RTTY" | "FT8" | "FT4" | "PSK" | "PSK31" | "PSK63"
+            )
+        })
+    }
+
     /// Is this an RBN RTTY-skimmer spot? A thin wrapper over [`skimmer_mode`], kept for the
     /// display-upgrade call sites that only care about RTTY.
     pub fn is_rbn_rtty(&self) -> bool {

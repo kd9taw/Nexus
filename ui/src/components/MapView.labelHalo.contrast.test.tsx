@@ -141,6 +141,7 @@ const RULES = parseRules(sheet('styles.css') + '\n' + sheet('cockpit-panes.css')
 /** The theme tokens the map letters a label in. */
 const INK_TOKENS = [
   '--text',
+  '--text-dim',
   '--accent',
   '--text-faint',
   '--snr-strong',
@@ -248,6 +249,7 @@ const moving = (call: string, ll: LatLon): AprsStation =>
 /** THE GLOBE, as the APRS map and Connect draw it: every label kind a world-scale map letters. */
 const GLOBE_LABELS: Record<string, Ink> = {
   APRS1: '--text', // a moving APRS station
+  '23 mph': '--text-dim', // its speed; an internet-only station's name is in this ink too
   'BIRD-1': '--text', // a satellite
   SEL: '--accent', // the selected station, and the selected spot
   ATNO1: 'fixed', // needed stations, in their need's colour

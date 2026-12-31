@@ -47,6 +47,7 @@ pub(super) fn pick(e: &mut Engine, name: &str, index: usize, bird: Transponder, 
             single_channel_fm: false,
             uplink_cw: false,
             uplink_sideband: None,
+            receive_only: false,
             class: if bird.half_width_hz == 0 {
                 FM_BIRD
             } else {

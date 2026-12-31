@@ -260,7 +260,7 @@ downloaded once and kept on your computer, with your Conditions layers drawn on 
 download an area it carries a download badge, and pressing it opens the download sheet:
 
 - **Where** — around your station (from your grid square) or around the map's center,
-- **How big** — a square 50, 100, **200** or 400 km across,
+- **How big** — a square 50, 100, **200** or 400 km across, shown in your own units,
 - **Detail** — **All streets** or Main roads.
 
 The sheet shows the exact size before anything downloads, your free disk space (a download needs
@@ -369,7 +369,7 @@ The panes you can assign:
 | Measured MUF | real ionosonde MUF measurements |
 | Satellite Passes | next amateur-satellite passes over your grid |
 | Rotor | rotator control + compass, and the elevation on an az/el rotator (appears once a rotctld is configured) |
-| Contests | upcoming HF and VHF contests from the WA7BNM calendar, grouped as on now, soon, this week and later |
+| Contests | upcoming HF and VHF contests from the WA7BNM calendar, grouped as on now, soon, this week and later; the calendar's name under the list opens its site. Nexus asks the calendar for its list once a day (once an hour while it gets none) and keeps the last one, so it is there without internet too, for up to ten days |
 | Band Scope | a live spectrum of your radio's passband, band noise and signals at a glance; flat while the radio's audio is not reaching Nexus |
 | Amplifier | your linear's own readings (appears once an amplifier is configured) |
 | Clock | UTC and local time in large digits, the date, and today's sunrise and sunset at your grid |

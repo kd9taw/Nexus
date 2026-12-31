@@ -8,6 +8,7 @@ import { useRef } from 'react'
 import type { PaneContext } from '../connect/paneContext'
 import { NEED_CHIP } from '../connect/paneFormat'
 import { useChaseSplit } from './chaseSplit'
+import { chaseWork } from '../../features/chase'
 import { buildChaseFeed, type ChaseFeedItem } from '../../features/chaseFeed'
 import { azimuthLabel, azimuthTitle, azimuthTo } from '../../grid'
 import { t } from '../../i18n'
@@ -105,9 +106,7 @@ export function ChaseFeedPane({ ctx }: { ctx: PaneContext }) {
                 <button
                   type="button"
                   className="chase-work"
-                  onClick={() =>
-                    ctx.onWorkSpot!({ call: i.call, band: i.band, mode: i.mode, freqMhz: i.freqMhz })
-                  }
+                  onClick={() => ctx.onWorkSpot!(chaseWork(i))}
                   title={t('chase.row.work.title')}
                 >
                   {t('chase.row.work.label')}

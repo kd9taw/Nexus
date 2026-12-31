@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { AprsCockpit } from './AprsCockpit'
-import { getAprsStations, type AprsStation } from '../api'
+import { getAprsStations, streetMapDownload, streetMapSize, type AprsStation } from '../api'
+import { __resetStreetMapsForTests } from '../features/streetMaps'
 
 const seen = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }))
 vi.mock('./MapView', () => ({
@@ -23,8 +24,15 @@ vi.mock('./MapView', () => ({
   },
 }))
 
+const street = vi.hoisted(() => ({ shell: false, webgl2: true, packs: [] as unknown[] }))
+vi.mock('../gpu', async (real) => ({ ...(await real<typeof import('../gpu')>()), webgl2Available: () => street.webgl2 }))
 vi.mock('../api', () => ({
-  isTauri: () => false,
+  isTauri: () => street.shell,
+  streetMapInfo: vi.fn(async () => ({ folder: '/maps', bench: false })),
+  streetMapPacks: vi.fn(async () => street.packs),
+  streetMapUnfinished: vi.fn(async () => []),
+  streetMapSize: vi.fn(async () => ({ bytes: 1, tiles: 1, buildDate: '', freeBytes: 9, fits: true })),
+  streetMapDownload: vi.fn(() => new Promise(() => {})),
   aprsArm: vi.fn(async () => []),
   getAprsHeard: vi.fn(async () => []),
   getAprsHealth: vi.fn(async () => ({
@@ -89,6 +97,8 @@ const mapped = () => ((seen.props?.aprs as AprsStation[]) ?? []).map((s) => s.ca
 beforeEach(() => {
   localStorage.clear()
   seen.props = null
+  Object.assign(street, { shell: false, webgl2: true, packs: [] })
+  __resetStreetMapsForTests()
   vi.mocked(getAprsStations).mockResolvedValue({ stations: [CAR, HOUSE, STALE], ttlMin: 60, fadeAfterMin: 20 })
 })
 afterEach(cleanup)
@@ -123,6 +133,38 @@ describe('the APRS map controls', () => {
     expect(listed(c)).toEqual(['W9CAR-9', 'W9FIX'])
     expect(mapped()).toEqual(['W9CAR-9', 'W9FIX'])
     expect(seen.props?.aprsTrailMin).toBe(30)
+  })
+
+  it('with an age filter on, a tick of the clock that drops nobody hands the map the same stations', async () => {
+    await mount()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show stations heard within this time' }), { target: { value: '30' } })
+    const was = seen.props?.aprs
+    // Past one 2 s tick of the cockpit's clock, which the filter is read against.
+    await act(async () => void (await new Promise((r) => setTimeout(r, 2300))))
+    expect(seen.props?.aprs).toBe(was)
+  })
+
+  it('has the map offer the street map only where it can draw one and holds none, and fetches nothing for it', async () => {
+    const offered = async (over: Partial<typeof street>) => {
+      Object.assign(street, { shell: true, webgl2: true, packs: [] }, over)
+      __resetStreetMapsForTests()
+      await mount()
+      const f = seen.props?.aprsStreetOffer as null | (() => void)
+      const sheets = () => screen.queryAllByRole('dialog').length
+      if (f) {
+        expect(sheets()).toBe(0)
+        expect(streetMapSize, 'nothing is asked of the host before the press').not.toHaveBeenCalled()
+        act(() => f())
+        expect(sheets()).toBe(1)
+      }
+      expect(streetMapDownload).not.toHaveBeenCalled()
+      cleanup()
+      return f != null
+    }
+    expect(await offered({ shell: false })).toBe(false)
+    expect(await offered({ webgl2: false })).toBe(false)
+    expect(await offered({ packs: [{ id: 'p', name: 'EM28', bbox: [-97, 37, -93, 40], minZoom: 0, maxZoom: 14, detail: 'streets', bytes: 1, dataDate: '2026-10-04', sha256: 'ab' }] })).toBe(false)
+    expect(await offered({})).toBe(true)
   })
 
   it('Tracks and Labels switch off and stay off for this window', async () => {

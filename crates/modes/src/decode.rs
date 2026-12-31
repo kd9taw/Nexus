@@ -21,7 +21,7 @@ pub struct Decode {
     pub dt: f32,
     /// Audio carrier frequency (Hz).
     pub freq: f32,
-    /// A-priori decode type used (0 = none).
+    /// A-priori decode type used (0 = none; [`Decode::NAP_UNTOLD`] = used, type not known).
     pub nap: i32,
     /// Decode quality in `[0, 1]` (1.0 = perfect; not meaningful for UDP decodes).
     pub qual: f32,
@@ -47,6 +47,23 @@ pub struct Decode {
     /// marks them `^`). Shown, marked; never moves an automatic QSO, never logged or reported
     /// automatically. False from every other decoder and source.
     pub unchecked: bool,
+}
+
+impl Decode {
+    /// [`nap`](Self::nap) of a line another program sent marked low-confidence: WSJT-X marks only
+    /// a decode made with a-priori information, and its UDP Decode does not say which type.
+    pub const NAP_UNTOLD: i32 = -1;
+
+    /// WSJT-X's `?`, the one rule for the decode list and for what other programs are told: a
+    /// decode made with a-priori information whose quality is under 0.17 (WSJT-X 3.0.2
+    /// `lib/decoder.f90`, inside `if(nap.ne.0)` in the FT8, FT4 and FST4 callbacks). A decode made
+    /// without it never is, however weak, nor for want of a quality: several modes hand over 0.0.
+    ///
+    /// JS8 has no a-priori decodes; JS8Call marks its lines by the quality alone.
+    pub fn low_confidence(&self) -> bool {
+        let by_quality_alone = matches!(self.mode, Some(ModeKind::Js8 { .. }));
+        (self.nap != 0 || by_quality_alone) && self.qual < 0.17
+    }
 }
 
 impl From<tempo_fast::Decode> for Decode {
@@ -155,11 +172,11 @@ impl From<ft2::Decode> for Decode {
             dt: d.dt,
             freq: d.freq,
             // ⭐ THE ONE MODE HERE WHOSE AP TYPE IS FT8'S. Unlike Q65's `idec` or
-            // JT65's `ft`, FT2's `nap` IS an iaptype on the same 0..=4 scale — it
-            // is FT4's decoder with a halved symbol time, and it prints the same
-            // `a1`..`a4` annotation. So it goes straight into `nap`, and the decode
-            // row's WSJT-X 'a' marker (`ap: d.nap > 0` in engine.rs) is correct for
-            // it with no further wiring.
+            // JT65's `ft`, FT2's `nap` IS an iaptype: 1 to 3 mean what they mean
+            // there (CQ, my call, my call and the other station's), and FT2 has no
+            // higher ones. The decoder prints it as `a1`..`a3`. So it goes straight
+            // into `nap`, and the decode row's WSJT-X 'a' marker (`ap: d.nap > 0` in
+            // engine.rs) is correct for it with no further wiring.
             nap: d.ap_type,
             // No [0,1] quality metric crosses the ABI (`Ft2DecodeT` has no qual
             // field), so this stays 0.0 rather than inventing a number that would
@@ -289,5 +306,87 @@ mod tests {
         .into();
         assert_eq!(d.raw, None);
         assert_eq!(d.mode, None);
+    }
+
+    /// A strong `CQ K1ABC FN42` through `kind`'s own decoder, no callsign known.
+    fn strong_cq(kind: ModeKind) -> Decode {
+        const MSG: &str = "CQ K1ABC FN42";
+        let mode = crate::make_mode(kind);
+        let wave = mode.gen_wave(&mode.encode(MSG), 12_000.0, 1_500.0);
+        // Over noise, as off the air: JT65's decoder reads nothing out of a silent minute.
+        let mut frame = vec![0i16; mode.frame_samples()];
+        let mut seed: u32 = 0xA5A5;
+        for (i, to) in frame.iter_mut().enumerate() {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = ((seed >> 16) % 347) as f32 - 173.0;
+            *to = (noise + 160.0 * wave.get(i).copied().unwrap_or(0.0)) as i16;
+        }
+        let heard = mode.decode_frame(
+            &frame, 200, 2_900, 3, "", "", 0, 1_500, 0, true, false, false,
+        );
+        let d = heard.iter().find(|d| d.message == MSG);
+        d.unwrap_or_else(|| panic!("{kind:?} heard {heard:?}"))
+            .clone()
+    }
+
+    /// `kind`'s decoder reads a strong station without a-priori information, and says so: the
+    /// line is not marked. CONTROL: the same line, had it been made with a-priori information and
+    /// come out under the quality line, is.
+    fn a_strong_plain_line_is_not_marked(kind: ModeKind) {
+        let d = strong_cq(kind);
+        assert_eq!(d.nap, 0, "{kind:?}: {d:?}");
+        assert!(!d.low_confidence(), "{kind:?}: {d:?}");
+        let ap = Decode {
+            nap: 1,
+            qual: 0.0,
+            ..d
+        };
+        assert!(ap.low_confidence(), "{kind:?}, a-priori");
+    }
+
+    #[test]
+    fn a_strong_ft8_line_is_not_marked() {
+        a_strong_plain_line_is_not_marked(ModeKind::Ft8);
+    }
+
+    #[test]
+    fn a_strong_ft4_line_is_not_marked() {
+        a_strong_plain_line_is_not_marked(ModeKind::Ft4);
+    }
+
+    #[test]
+    fn a_strong_ft2_line_is_not_marked() {
+        a_strong_plain_line_is_not_marked(ModeKind::Ft2);
+    }
+
+    #[test]
+    fn a_strong_fst4_line_is_not_marked() {
+        a_strong_plain_line_is_not_marked(ModeKind::Fst4 {
+            period_s: 15,
+            wspr: false,
+        });
+    }
+
+    #[test]
+    fn a_strong_q65_line_is_not_marked() {
+        a_strong_plain_line_is_not_marked(ModeKind::Q65 {
+            period_s: 15,
+            submode: 0,
+        });
+    }
+
+    #[test]
+    fn a_strong_jt65_line_is_not_marked() {
+        a_strong_plain_line_is_not_marked(ModeKind::Jt65 { submode: 0 });
+    }
+
+    #[test]
+    fn a_strong_msk144_line_is_not_marked() {
+        a_strong_plain_line_is_not_marked(ModeKind::Msk144 { period_s: 15 });
+    }
+
+    #[test]
+    fn a_strong_tempo_line_is_not_marked() {
+        a_strong_plain_line_is_not_marked(ModeKind::TempoFast);
     }
 }

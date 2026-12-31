@@ -201,6 +201,31 @@ impl CaptureResampler {
     }
 }
 
+/// A whole clip at another rate, through the same filter: as many samples as the clip is long
+/// at the new rate, and in step with it (the filter's delay is taken out, to within half an
+/// input sample). Before and after the clip counts as silence. For a caller that converts one
+/// window at a time, like the AI CW decoder: every window is filtered as one piece, so there
+/// is no seam inside it.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+#[must_use]
+pub fn resample_clip(clip: &[f32], in_rate: u32, out_rate: u32) -> Vec<f32> {
+    let mut resampler = CaptureResampler::new(in_rate, out_rate);
+    if resampler.passthrough {
+        return clip.to_vec();
+    }
+    let mut padded = vec![0.0; FIR_TAPS / 2 - 1];
+    padded.extend_from_slice(clip);
+    padded.resize(padded.len() + FIR_TAPS, 0.0);
+    let mut out = resampler.process(&padded);
+    let len = clip.len() as f64 * f64::from(out_rate) / f64::from(in_rate);
+    out.resize(len.round() as usize, 0.0);
+    out
+}
+
 #[cfg(test)]
 #[allow(
     clippy::cast_precision_loss,
@@ -392,5 +417,64 @@ mod tests {
             "48k→12k over 1 s produced {} samples",
             out.len()
         );
+    }
+
+    // ---- a whole clip: the AI CW decoder's 12 kHz window to its model's 3200 Hz ----
+
+    const MODEL_RATE: u32 = 3_200;
+
+    /// The model hears 400 to 1200 Hz. A tone there keeps its level (within 0.1 dB, 0.4 dB at
+    /// the top edge) and its moment (within 0.05 ms), and the clip its length.
+    #[test]
+    fn a_clip_keeps_the_cw_range_as_it_was() {
+        for f in (400..=1200).step_by(50).map(f64::from) {
+            let out = resample_clip(&synth_tone(12_000, f, 2.0, 0.5), 12_000, MODEL_RATE);
+            assert_eq!(out.len(), 6_400);
+            // The tone's amplitude and phase over one second in the middle.
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, &x) in out.iter().enumerate().skip(1_600).take(3_200) {
+                let w = 2.0 * PI * f * i as f64 / f64::from(MODEL_RATE);
+                re += f64::from(x) * w.sin() / 1_600.0;
+                im += f64::from(x) * w.cos() / 1_600.0;
+            }
+            let db = 20.0 * (re.hypot(im) / 0.5).log10();
+            let ms = im.atan2(re) / (2.0 * PI * f) * 1_000.0;
+            let bound = if f <= 1_150.0 { 0.1 } else { 0.4 };
+            assert!(db.abs() < bound, "{f} Hz: {db:.2} dB");
+            assert!(ms.abs() < 0.05, "{f} Hz: {ms:.3} ms");
+        }
+    }
+
+    /// What the receiver lets through above 2000 Hz would land on 400 to 1200 Hz at the
+    /// model's rate, noise and other stations alike: it is taken out first.
+    #[test]
+    fn a_clip_folds_nothing_into_the_cw_range() {
+        for f in (2_000..=6_000).step_by(50).map(f64::from) {
+            let out = resample_clip(&synth_tone(12_000, f, 1.0, 1.0), 12_000, MODEL_RATE);
+            let db = 20.0 * (rms(&out[200..3_000]) * 2.0_f64.sqrt()).max(1e-9).log10();
+            assert!(db < -50.0, "{f} Hz comes through at {db:.1} dB");
+        }
+    }
+
+    /// Two windows of one stream, the second 0.3 s later, read the audio they share alike,
+    /// and neither has a seam: outside its first and last 32 input samples each is the
+    /// stream's own conversion.
+    #[test]
+    fn overlapping_clips_read_their_shared_audio_alike() {
+        let stream = synth_tone(12_000, 700.0, 3.0, 0.5);
+        let a = resample_clip(&stream[..24_000], 12_000, MODEL_RATE);
+        let b = resample_clip(&stream[3_600..27_600], 12_000, MODEL_RATE);
+        for i in 10..a.len() - 960 - 10 {
+            let d = (a[960 + i] - b[i]).abs();
+            assert!(d < 1e-6, "sample {i}: {d}");
+        }
+    }
+
+    /// The same rate, and nothing at all.
+    #[test]
+    fn a_clip_at_its_own_rate_is_unchanged() {
+        let clip = synth_tone(12_000, 700.0, 0.1, 0.5);
+        assert_eq!(resample_clip(&clip, 12_000, 12_000), clip);
+        assert!(resample_clip(&[], 12_000, MODEL_RATE).is_empty());
     }
 }

@@ -156,8 +156,9 @@ window comes back on the modes and bands you last chose in it.
 ### Work a spot
 
 1. Click the row anywhere except the callsign. Nexus QSYs band, mode and exact
-   frequency in one step and opens the cockpit matching the spot's mode class:
-   CW → CW, Phone → Phone, everything else → the digital cockpit.
+   frequency in one step and opens the cockpit of the mode a skimmer named: CW, RTTY,
+   PSK, FT8 or FT4. For any other spot it goes by the class Nexus derives from the
+   frequency: CW → CW, Phone → Phone, everything else → the digital cockpit.
 2. On an FT8 or FT4 row the tier switches first, then the QSY to the spot's exact
    frequency wins over the tier's default dial — click an FT4 spot and the decoder
    is on FT4, not left on FT8.
@@ -181,9 +182,12 @@ is spotted again on that band. The main window and the popped-out window each ke
 mark of their own; a click in the main window is marked in the Spots panel of the
 cockpit it opens, too.
 
-An RTTY row opens the **digital** cockpit at the RTTY frequency, not the RTTY
-cockpit — only FT8 and FT4 route by submode; everything else routes by the
-frequency-derived class. The row's tooltip offers "Work *CALL* …" only when the
+An RTTY row from a skimmer opens the **RTTY** cockpit and a PSK row the **PSK** one, with
+the dial where that cockpit hears the station, so it is not always the spot's own frequency:
+with AFSK the dial stands off by your RTTY tones (on the usual 2125/2295 Hz
+pair, 2.125 kHz above the spot on LSB and 2.295 kHz below it on USB), with FSK it is the
+spot, and for PSK it stands 1 kHz below, or as far as the tone you last clicked in the PSK waterfall. An RTTY spot somebody typed in by hand goes by its
+frequency, whatever the comment says. The row's tooltip offers "Work *CALL* …" only when the
 spot's band is one your band plan knows; on any other band it just names the spot,
 frequency and spotter.
 

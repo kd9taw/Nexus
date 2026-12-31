@@ -13,8 +13,11 @@ it('turns a Spots row into the Needed-board row the Work path takes', () => {
   })
 })
 
-it('keeps FT8 and FT4 as the mode, and falls back to the frequency class for anything else', () => {
+it("keeps the skimmer's own mode, and falls back to the frequency class without one that names a screen", () => {
   expect(spotNeed(spot({ submode: 'FT4' })).mode).toBe('FT4')
-  expect(spotNeed(spot({ submode: 'RTTY' })).mode).toBe('Digital')
+  expect(spotNeed(spot({ submode: 'RTTY' })).mode).toBe('RTTY')
+  expect(spotNeed(spot({ mode: 'Phone', submode: 'RTTY' })).mode).toBe('RTTY')
+  expect(spotNeed(spot({ mode: 'Phone', submode: 'PSK31' }))).toMatchObject({ mode: 'Digital', exactMode: 'PSK31' })
+  expect(spotNeed(spot({ mode: 'Phone', submode: 'JT65' })).mode).toBe('Phone')
   expect(spotNeed(spot({ mode: 'CW', submode: null })).mode).toBe('CW')
 })

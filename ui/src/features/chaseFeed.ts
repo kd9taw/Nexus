@@ -25,6 +25,8 @@ export interface ChaseFeedItem {
   band: string
   /** Work-routing mode (NeedAlert.mode / announced-modes class), null = digital default. */
   mode: string | null
+  /** The skimmer's own mode word, where a spot from the feed is the row. */
+  skimmed?: string | null
   freqMhz: number | null
   score: number
   /** Plain-language "why chase this now". */
@@ -133,6 +135,7 @@ export function buildChaseFeed(
       entity: target.entity,
       band: target.band,
       mode: target.mode,
+      skimmed: target.skimmed,
       freqMhz: target.freqMhz,
       score,
       why,

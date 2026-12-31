@@ -560,6 +560,9 @@ const SHARED = [
   // Phone's Tune note on a Yaesu with USB audio (features/yaesuTuneNote), dismissed once for this
   // computer like the Flex DAX note above.
   'nexus.phone.yaesuTuneNote',
+  // The APRS map's one-time offer of the street map (components/AprsMapParts), put away for good on this computer
+  // whichever window showed it, like the notes above.
+  'nexus.aprs.streetOffer',
   'nexus.freqMarkers.changed',
   // "The Logbook's saved columns or filters changed" (features/logbookHost): the main window's Logbook and the
   // Logbook's own window each hear the other's save as a `storage` event. The whole mechanism between the two.

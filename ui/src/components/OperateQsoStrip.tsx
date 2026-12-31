@@ -463,7 +463,7 @@ function NoteCell({ notes, onSnap, className, cell, pin }: { notes: StripNote[];
   // Words that may stand alone where the room is short (`AlarmWords`; ftStrip.css drops the "+N" beside them) carry the
   // notes that wait in their own hover.
   const whole = (n: StripNote) => n.title ?? n.text
-  const title = top && ((top.level === 'alarm' && top.node) || top.key === 'nopower' ? notes.map(whole).filter(Boolean).join('\n') : whole(top))
+  const title = top && ((top.level === 'alarm' && top.node) || top.key === 'nopower' || top.key === 'deeplate' ? notes.map(whole).filter(Boolean).join('\n') : whole(top))
   const dismiss = (id: number) =>
     void withErrorToast(() => dismissTxAlarm(id), t('cockpit.txAlarm.dismiss.failed')).then((s) => {
       if (s) onSnap?.(s)
@@ -732,6 +732,8 @@ interface Props {
   onSnap?: (s: AppSnapshot) => void
   /** DXpeditions on the air now that announced SuperFox (no decoder here): a note. */
   superFoxCalls?: string[]
+  /** FT2 on Decode depth Deep runs late on this computer (`snap.decodeLoad.deepLate`): a note. */
+  deepLate?: boolean
   /** The contest does not credit this mode (`noCreditNote`): a caution. */
   noCredit?: { words: string; title: string } | null
   /** The contest chip (opens the contest): the last of the notes. */
@@ -937,6 +939,7 @@ export function OperateQsoStrip({
   alarms,
   onSnap,
   superFoxCalls,
+  deepLate,
   noCredit,
   contestChip,
   guided = false,
@@ -1048,7 +1051,7 @@ export function OperateQsoStrip({
 
   // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · no power out · TX refusal · watchdog stop ·
   // tune note · CAT says TX is off · the log is not saved · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
-  // contest chip · IF shift · contour.
+  // contest chip · FT2 on Deep runs late · IF shift · contour.
   const notes: StripNote[] = []
   for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
   const laneNote = (i: StatusItem): StripNote => {
@@ -1120,6 +1123,19 @@ export function OperateQsoStrip({
     })
   }
   if (contestChip) notes.push({ key: 'contest', level: 'info', text: '', node: contestChip })
+  // FT2 on Deep can run late all evening on a slow computer: a quiet note, and where the note shares the message's
+  // cell it never takes the place of a message going out.
+  const inMessageCell = form === 'shared' || isSimpleForm(form)
+  if (deepLate && !(inMessageCell && (txOnAir ?? txNow))) {
+    const text = t('operate.strip.deepLate.words')
+    notes.push({
+      key: 'deeplate',
+      level: 'info',
+      text,
+      title: t('operate.strip.deepLate.title'),
+      node: <AlarmWords item={{ id: 'deeplate', tier: 'info', message: text }} short={t('operate.strip.deepLate.short')} />,
+    })
+  }
   // Last of all: a shift left on from Phone can stay for days, so it shows only when nothing else is up and never puts
   // the contest chip or the no-credit caution behind "+N".
   if (ifShiftHz !== 0) {

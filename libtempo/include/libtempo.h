@@ -764,7 +764,7 @@ typedef struct {
     float dt;            /* time offset, seconds (about -1.0 .. +1.0)    */
     float freq;          /* audio frequency, Hz                          */
     char  message[38];   /* NUL-terminated decoded message text          */
-    int   dtype;         /* 0 = ordinary decode, 1..4 = AP decode type n */
+    int   dtype;         /* 0 = ordinary decode, 1..3 = AP decode type n */
     int   reserved;      /* unused, always 0                             */
 } ft2_decode_t;
 

@@ -314,11 +314,6 @@ export function mb(bytes: number): string {
   return `${(bytes / 1e6).toFixed(bytes < 1e7 ? 2 : 1)} MB`
 }
 
-/** A square's size, in km across: an invariant token. */
-export function kmText(km: number): string {
-  return `${km} km`
-}
-
 /** Gigabytes, for free disk space. */
 export function gb(bytes: number): string {
   return `${(bytes / 1e9).toFixed(1)} GB`

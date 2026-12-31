@@ -20,10 +20,8 @@ import {
   ageFade,
   aprsRedrawMs,
   CATEGORY_VAR,
-  glyphPath,
   resolveSymbol,
   showSymbolAt,
-  sourceRing,
   symbolCategory,
 } from '../aprsSymbols'
 import { MapLegend, MufLegend } from './MapLegend'
@@ -70,7 +68,25 @@ import { drawWedgeTags, mostCovered, placeWedgeTags, wedgeFills, wedgeHoverAt, w
 import { drawOwnTag, ownTagFont, ownTagKeep, ownTagSize, placeOwnTag, type Box, type Mark, type OwnTag, type TagSpot } from '../features/ownStationTag'
 import { useMapPanels } from './useMapPanels'
 import { useRootFontPx } from '../useTextSize'
-import { aprsLabelOrder, aprsTrail, placeAprsLabels } from '../features/aprsMap'
+import { aprsTrail } from '../features/aprsMap'
+import {
+  CLOSEST_KM,
+  REGION_KM,
+  STREET_OFFER_KM,
+  aprsAgeKey,
+  aprsReachKm,
+  canPart,
+  groupMarks,
+  mayGroup,
+  pxPerKm,
+  ringsFor,
+  scaleBar,
+  streetZoomForReach,
+  zoomForReach,
+  type MarkGroup,
+} from '../features/aprsMapView'
+import { arrowOf, drawAprsStations, drawGridSquares, drawRingNames, howWords, agoWords, stationR, stationRim, wayWords, type PlacedStation } from '../features/aprsMapDraw'
+import { AprsGroupButtons, AprsGroupList, AprsMapKey, StreetOffer } from './AprsMapParts'
 import { SAT_ICON_RECTS, SAT_ICON_TILT_DEG } from '../features/satIcon'
 import { surfaceGet, surfaceHasOwn, surfaceSet } from '../features/windowScope'
 import { useStableByKey } from '../features/useStableByKey'
@@ -268,6 +284,7 @@ interface Props {
     call: string
     band: string
     mode: string | null
+    skimmed?: string | null
     freqMhz: number | null
     program?: string
     reference?: string
@@ -306,6 +323,8 @@ interface Props {
    * packet has nothing to put on a map. */
   /** The STATION roster (not the packet log) — see `AprsStation` for why that distinction matters. */
   aprs?: AprsStation[]
+  /** APRS map: every station known, the ones the filter hides too: a packet's path runs through any of them. */
+  aprsRoster?: AprsStation[]
   /** Parks-on-the-air activators for the `ota` layer (see `OtaMapSpot` in Rust). */
   ota?: OtaMapSpot[]
   /** Minutes of silence after which a station fades / is dropped, from the same backend read. */
@@ -335,6 +354,9 @@ interface Props {
   /** APRS map: drawn over the map canvas, above the Layers panel (the station card, the empty-map
    *  note), so they are placed against the map and not against the toolbar. */
   aprsOverlay?: ReactNode
+  /** APRS map: opens the street map's download sheet. Null or absent where there is no street map to offer (one is
+   *  installed, or this computer cannot draw one). */
+  aprsStreetOffer?: (() => void) | null
   /** Bumped by a host that rewrote this surface's stored map setup (Connect's layouts:
    *  features/connectPresets `mapLayers`, through `setIntentMapLayer`): the map reads its layers
    *  again. */
@@ -524,6 +546,8 @@ function loadAprsLayers(): Record<LayerKey, Layer> {
   }
   return out
 }
+/** MapLibre's own last zoom. */
+const STREET_MAX_ZOOM = 22
 const RINGS_KM = [1000, 3000, 5000, 10000]
 
 /** `SP` / `LP` — the ham abbreviations for the short and long great-circle path. Technical
@@ -782,6 +806,7 @@ export function MapView({
   onSelectSat,
   aprs,
   ota,
+  aprsRoster = aprs,
   onSelectAprs,
   selectedAprs,
   aprsFadeAfterMin = 20,
@@ -794,6 +819,7 @@ export function MapView({
   onAprsCentre,
   aprsToolbar,
   aprsOverlay,
+  aprsStreetOffer = null,
   focusBand = null,
   onFocusBand,
   outlook = null,
@@ -945,10 +971,10 @@ export function MapView({
   // never redraws for a pulse nobody can see. (The flare layer shares the tick:
   // its absorption field breathes on the same 1 s cadence while a flare is live.)
   const [pulseTick, setPulseTick] = useState(0)
-  // ⭐ The APRS map's OWN repaint clock — see `aprsRedrawMs` for why it has to exist. The shared
-  // pulse tick above is gated on layers the APRS embed never enables, and `nowMs` is a 60 s clock,
-  // so without this the canvas can hold a stale picture (or a cleared one) for a whole minute.
-  const [aprsTick, setAprsTick] = useState(0)
+  // ⭐ The APRS map's OWN clock — see `aprsRedrawMs` for why it has to exist. The shared pulse tick
+  // above is gated on layers the APRS embed never enables, and `nowMs` is a 60 s clock, so without
+  // this the canvas can hold a stale picture for a whole minute.
+  const [, setAprsTick] = useState(0)
   // ★/All chip state + star-set revision, synced by SAT_CHASE_EVENT so a flip
   // on ANY surface (this Layers panel, the Passes pane, the Satellites section)
   // repaints the sky and the chip immediately — the draw itself still reads
@@ -990,7 +1016,10 @@ export function MapView({
   const [view, setView] = useState<MapView3>(DEFAULT_VIEW)
   const dragRef = useRef<{ x: number; y: number; base: MapView3; moved: boolean } | null>(null)
   // A new home (the host's board changed under the same view) is a new opening view, as a new projection is.
-  useEffect(() => setView(DEFAULT_VIEW), [kind, homeZoom]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The APRS map keeps its reach instead (`aprsFit` below).
+  useEffect(() => {
+    if (!embedded?.aprs) setView(DEFAULT_VIEW)
+  }, [kind, homeZoom]) // eslint-disable-line react-hooks/exhaustive-deps
   // THE STREET CAMERA (features/streetOverlay.ts). `streetView` is the camera the overlays are drawn
   // at: state, so a change redraws them. `liveViewRef` is where MapLibre is this instant and
   // `drawnViewRef` where the overlay canvases were last drawn. Two views of one Mercator differ only by
@@ -1007,18 +1036,21 @@ export function MapView({
   const drawnViewRef = useRef<StreetView | null>(null)
   const streetMovingRef = useRef(false)
   const streetRef = useRef<StreetMapHandle>(null)
+  const aprsGroupsRef = useRef<HTMLDivElement>(null)
   const lockOverlay = () => {
     const drawn = drawnViewRef.current
     const live = liveViewRef.current
     const t = drawn && live ? streetShift(drawn, live) : null
     const css = t && (t.s !== 1 || t.x !== 0 || t.y !== 0) ? `translate(${t.x}px, ${t.y}px) scale(${t.s})` : ''
-    for (const el of [canvasRef.current, fxRef.current]) if (el && el.style.transform !== css) el.style.transform = css
+    for (const el of [canvasRef.current, fxRef.current, aprsGroupsRef.current]) if (el && el.style.transform !== css) el.style.transform = css
   }
   // StreetMap calls this from MapLibre's own frame, and with null when its map goes.
   const onStreetCamera = (cam: StreetCamera | null) => {
     const v = cam ? streetViewOf(cam) : null
     liveViewRef.current = v
     streetMovingRef.current = cam?.moving ?? false
+    // Only the operator moves this map, by hand or by a button.
+    if (cam?.moving) aprsFitted.current = true
     lockOverlay()
     const commit = () => setStreetView((prev) => (sameStreetView(prev, v) ? prev : v))
     const drawn = drawnViewRef.current
@@ -1109,7 +1141,6 @@ export function MapView({
   const placedSatsRef = useRef<
     Array<{ name: string; norad?: number | null; x: number; y: number; chased: boolean }>
   >([])
-  const placedAprsRef = useRef<Array<{ call: string; x: number; y: number }>>([])
   // Sat single-click navigation is DELAYED one double-click window: the first
   // click of a dbl-click-to-★ would otherwise unmount this map before the
   // second click could land (review catch — the gesture was unreachable).
@@ -1206,11 +1237,27 @@ export function MapView({
     }, 1_000)
     return () => clearInterval(id)
   }, [heatPulsing, openingsPulsing, flarePulsing, satsMoving])
+  // A canvas the browser emptied (its graphics were reset, or the window was hidden for long) is painted again at once:
+  // nothing else would, on a map whose stations have not changed.
+  const [canvasRev, setCanvasRev] = useState(0)
+  useEffect(() => {
+    const again = () => {
+      if (!document.hidden) setCanvasRev((n) => n + 1)
+    }
+    const canvas = canvasRef.current
+    canvas?.addEventListener('contextrestored', again)
+    document.addEventListener('visibilitychange', again)
+    return () => {
+      canvas?.removeEventListener('contextrestored', again)
+      document.removeEventListener('visibilitychange', again)
+    }
+  }, [])
   const aprsRedraw = aprsRedrawMs(layers.aprs.visible, aprs?.length ?? 0)
   useEffect(() => {
     if (aprsRedraw == null) return
     const id = setInterval(() => {
-      // No redraws for a hidden tab, like every other tick here.
+      // Nothing for a hidden tab, like every other tick here. A tick only looks at the ages: the map is painted
+      // when they have moved on (`aprsAges`).
       if (!document.hidden) setAprsTick((t) => t + 1)
     }, aprsRedraw)
     return () => clearInterval(id)
@@ -1271,10 +1318,22 @@ export function MapView({
   // Projection centre. Identical to `myQth` everywhere except the APRS map, which
   // borrows the middle of the heard traffic when no grid is configured — without a
   // centre the draw below bails out entirely and the section shows a blank box.
-  const me = useMemo(
-    () => (embedded?.aprs ? aprsMapCenter(myQth, aprs ?? []) : myQth),
-    [embedded?.aprs, myQth, aprs],
-  )
+  // The borrowed centre is held once it is taken (Centre and Local take it again): the middle of the traffic moves with
+  // every station that is heard, and the map must not.
+  const borrowed = useRef<LatLon | null>(null)
+  const [borrowRev, setBorrowRev] = useState(0)
+  const me = useMemo(() => {
+    if (myQth || !embedded?.aprs) return myQth
+    borrowed.current ??= aprsMapCenter(null, aprs ?? [])
+    return borrowed.current
+  }, [embedded?.aprs, myQth, aprs, borrowRev]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** Take it again, and answer the centre from here on: `me` is still the old one until the next render. */
+  const borrowAgain = () => {
+    if (myQth) return myQth
+    borrowed.current = aprsMapCenter(null, aprs ?? [])
+    setBorrowRev((n) => n + 1)
+    return borrowed.current
+  }
   /** The station in words: "KD9TAW · EN52", or the grid alone. */
   const myStation = myCall.trim() ? `${myCall.trim()} · ${myGrid}` : myGrid
   // Never draw "you are here" at a borrowed centre — that would invent a QTH.
@@ -1293,6 +1352,7 @@ export function MapView({
   // operator chose (on Street, MapLibre's camera moves; it owns that view).
   useEffect(() => {
     if (!followAt) return
+    aprsFitted.current = true
     setView((v) => ({ ...v, rotate: null, panX: 0, panY: 0 }))
     if (kind === 'street') streetRef.current?.centreOn(followAt.lon, followAt.lat)
   }, [followKey, kind]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1300,8 +1360,9 @@ export function MapView({
    *  traffic without a grid), at the same zoom, ending any follow. */
   const centreOnMe = () => {
     onAprsCentre?.()
+    aprsFitted.current = true
+    const at = borrowAgain()
     setView((v) => ({ ...v, rotate: null, panX: 0, panY: 0 }))
-    const at = myQth ?? me
     if (kind === 'street' && at) streetRef.current?.centreOn(at.lon, at.lat)
   }
   /** The projection every overlay is placed, drawn and hit-tested through: the 2-D map's own, or on
@@ -1318,9 +1379,76 @@ export function MapView({
           h,
           embedded?.aprs && focusLL ? viewCentredOn(kind, me, focusLL, w, h, view) : view,
         )
-  // Street opens on the station when the pack holds it, else on the pack's own centre.
+  // Street opens on the station (the APRS map with no grid: on what it hears) when the pack holds it, else on the
+  // pack's own centre.
+  const openAt = embedded?.aprs ? me : myQth
   const streetOpenAt: [number, number] | undefined =
-    streetPack && myQth && packCovers(streetPack, myQth.lat, myQth.lon) ? [myQth.lon, myQth.lat] : undefined
+    streetPack && openAt && packCovers(streetPack, openAt.lat, openAt.lon) ? [openAt.lon, openAt.lat] : undefined
+
+  // THE APRS MAP'S REACH. It opens fitted to the stations heard, once: when there are any, and only while the operator
+  // has not moved the view (`aprsFitted`). A station heard after that never moves it; Local fits it again, and Region
+  // is the wide view. The reach carries over from one projection to the next, on the same middle as before.
+  const aprsFitted = useRef(false)
+  const aprsReach = useRef<number | null>(null)
+  // The packet map goes in to `CLOSEST_KM` on every projection, near enough to part the stations of one town.
+  const maxZoom = embedded?.aprs && kind !== 'street' && size.w > 0 ? zoomForReach(kind, me ?? { lat: 0, lon: 0 }, CLOSEST_KM, size.w, size.h, 1) : MAX_ZOOM
+  const heardReach = (c = me) => (c ? aprsReachKm(c, aprs ?? []) : null)
+  /** The reach to open at. One the internet reports from beyond the wide view does not set it: the first near ones do. */
+  const openReach = () => {
+    const km = heardReach()
+    return km != null && km > REGION_KM && !aprs?.some((a) => a.sourceKind !== 'inet' && a.lat != null) ? null : km
+  }
+  /** Show `km` round the middle: `share` of the way to the nearer edge. */
+  const reachTo = (km: number, share?: number, c = me) => {
+    if (!c || size.w === 0) return
+    if (kind === 'street') {
+      streetRef.current?.moveTo(c.lon, c.lat, streetZoomForReach(c.lat, km, size.w, size.h, share))
+      return
+    }
+    const closest = zoomForReach(kind, c, CLOSEST_KM, size.w, size.h, 1)
+    const zoom = Math.max(MIN_ZOOM, Math.min(closest, zoomForReach(kind, c, km, size.w, size.h, share)))
+    setView({ zoom, rotate: null, panX: 0, panY: 0 })
+  }
+  const streetOpenZoom =
+    embedded?.aprs && streetOpenAt && size.w > 0
+      ? streetZoomForReach(streetOpenAt[1], openReach() ?? 80, size.w, size.h)
+      : undefined
+  const lastKind = useRef(kind)
+  // A layout effect: the map is never painted at one reach and then at another.
+  useLayoutEffect(() => {
+    if (!embedded?.aprs || !me || size.w === 0) return
+    const switched = lastKind.current !== kind
+    lastKind.current = kind
+    if (aprsFitted.current) {
+      if (switched && kind !== 'street' && aprsReach.current != null) reachTo(aprsReach.current, 1)
+      return
+    }
+    const km = openReach()
+    if (kind === 'street') {
+      // It opens at its own reach (`streetOpenZoom`); this is for stations heard once it is on screen.
+      if (km == null || !streetView || !streetOpenAt) return
+      aprsFitted.current = true
+      if (Math.abs(streetView.zoom - (streetOpenZoom ?? streetView.zoom)) > 0.05) reachTo(km)
+      return
+    }
+    if (km != null) aprsFitted.current = true
+    reachTo(km ?? REGION_KM, km == null ? 1 : undefined)
+  }, [embedded?.aprs, kind, me, size, aprs, streetView]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (embedded?.aprs && me && kind !== 'street' && size.w > 0)
+      aprsReach.current = Math.min(size.w, size.h) / 2 / pxPerKm(kind, me, view.zoom, size.w, size.h)
+  }, [embedded?.aprs, me, kind, size, view.zoom])
+  const goLocal = () => {
+    onAprsCentre?.()
+    aprsFitted.current = true
+    const c = borrowAgain()
+    reachTo(heardReach(c) ?? 80, undefined, c)
+  }
+  const goRegion = () => {
+    onAprsCentre?.()
+    aprsFitted.current = true
+    reachTo(REGION_KM, 1)
+  }
   // Wheel-zoom — a NON-passive native listener so we can preventDefault (React's
   // onWheel is passive). Re-attaches once the canvas mounts (keyed on `me`).
   useEffect(() => {
@@ -1328,12 +1456,13 @@ export function MapView({
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
+      aprsFitted.current = true
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
-      setView((v) => ({ ...v, zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, v.zoom * factor)) }))
+      setView((v) => ({ ...v, zoom: Math.max(MIN_ZOOM, Math.min(maxZoom, v.zoom * factor)) }))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [me])
+  }, [me, maxZoom])
   const dxCards: WorkableCard[] = useMemo(() => {
     const seen = new Set<string>()
     return (prop?.dxpeditions.workableNow ?? []).filter((c) => {
@@ -1436,6 +1565,94 @@ export function MapView({
   const panels = useMapPanels(wrapRef, mapReady, size)
   const textScale = useRootFontPx() / 16
   const tagSpotRef = useRef<TagSpot | null>(null)
+  // THE APRS MAP'S MARKS: where each station stands on the canvas, and which of them are one counted circle
+  // (features/aprsMapView). Worked out when a station, the view or the selection changes, not on every paint: the
+  // draw, the hit test and the circles' buttons all read this one answer.
+  const aprsSymbolsOn = kind === 'street' || showSymbolAt(view.zoom)
+  // `lists`: the circles whose stations no zoom can part, so a press lists them.
+  const aprsMarks = useMemo((): { stations: PlacedStation[]; groups: MarkGroup[]; lists: Set<string>; perKm: number } => {
+    const proj = layers.aprs.visible || embedded?.aprs ? (size.w > 0 ? projectionFor(size.w, size.h) : null) : null
+    if (!proj) return { stations: [], groups: [], lists: new Set(), perKm: 0 }
+    const isSel = (a: AprsStation) => a.call.toUpperCase() === selectedAprs?.toUpperCase()
+    const placed: PlacedStation[] = []
+    for (const a of layers.aprs.visible ? (aprs ?? []) : []) {
+      const p = a.lat == null || a.lon == null ? null : placePoint(kind, proj, { lat: a.lat, lon: a.lon })
+      if (p) placed.push({ a, x: p[0], y: p[1], r: stationR(a, isSel(a), aprsSymbolsOn, markerScale) })
+    }
+    const mine = myQth && placePoint(kind, proj, myQth)
+    const { groups, loose } = groupMarks(
+      placed
+        .slice()
+        .sort((p, q) => p.a.firstHeardUnix - q.a.firstHeardUnix || (p.a.call < q.a.call ? -1 : 1))
+        .map((p) => ({ key: p.a.call, x: p.x, y: p.y, r: p.r + stationRim(p.a, isSel(p.a), markerScale), may: mayGroup(p.a, selectedAprs ?? null, myCall) })),
+      { near: 23 * markerScale, s: markerScale, map: size, fixed: mine ? [{ x: mine[0], y: mine[1], r: 11 * markerScale }] : [] },
+    )
+    const spot = new Map(placed.map((p) => [p.a.call, p]))
+    const most = kind === 'street' ? 2 ** (STREET_MAX_ZOOM - (streetView?.zoom ?? STREET_MAX_ZOOM)) : maxZoom / view.zoom
+    return {
+      groups,
+      lists: new Set(groups.filter((g) => !canPart(g.keys.map((k) => spot.get(k)!), most, 23 * markerScale)).map((g) => g.id)),
+      // The internet's under the radio's, the newest on top, the picked one over all.
+      stations: placed
+        .filter((p) => loose.has(p.a.call))
+        .sort((p, q) => {
+          const over = (x: PlacedStation) => (isSel(x.a) ? 2 : x.a.sourceKind !== 'inet' ? 1 : 0)
+          return over(p) - over(q) || p.a.lastHeardUnix - q.a.lastHeardUnix
+        }),
+      // The street map is a Mercator: its scale at the middle of the view, not at the equator.
+      perKm: (proj.scale() / 6371) * (kind === 'street' ? 1 / Math.cos(((streetView?.center[1] ?? 0) * Math.PI) / 180) : 1),
+    }
+  }, [embedded?.aprs, layers.aprs.visible, aprs, selectedAprs, myQth, myCall, kind, me, focusLL, view, streetView, size, markerScale, aprsSymbolsOn]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The ages are read on a quarter-minute, so a busy net is painted at most that often for them.
+  const aprsNow = Math.floor((aprsNowSec ?? Date.now() / 1000) / 15) * 15
+  // The picked station's words hold ages too: painted again when they change.
+  const aprsPicked = selectedAprs ? aprs?.find((a) => a.call.toUpperCase() === selectedAprs.toUpperCase()) : undefined
+  const aprsAges = layers.aprs.visible && aprs ? aprsAgeKey(aprs, aprsNow, aprsFadeAfterMin, aprsTtlMin) + (aprsPicked ? wayWords(aprsPicked, aprsNow) : '') : ''
+  const aprsRings = useMemo(
+    () => (embedded?.aprs && myQth && aprsMarks.perKm > 0 ? ringsFor(aprsMarks.perKm, 62 * markerScale, Math.hypot(size.w, size.h), units) : []),
+    [embedded?.aprs, myQth, aprsMarks.perKm, markerScale, size, units],
+  )
+  const scaleMax = Math.round(Math.min(120 * markerScale, size.w * 0.3))
+  const aprsScale = embedded?.aprs && aprsMarks.perKm > 0 ? scaleBar(aprsMarks.perKm, scaleMax, units) : null
+  // A circle pressed whose stations no zoom can part: they are listed.
+  const [aprsListed, setAprsListed] = useState<readonly string[] | null>(null)
+  const listedCalls = aprsListed?.filter((call) => aprs?.some((a) => a.call === call)) ?? []
+  /** A press on a counted circle: zoom in until its stations fill the map, or list them where no zoom parts them. */
+  const pressGroup = (id: string) => {
+    const g = aprsMarks.groups.find((q) => q.id === id)
+    const proj = projectionFor(size.w, size.h)
+    if (!g || !proj || !me) return
+    const inIt = new Set(g.keys)
+    const pts = (aprs ?? []).flatMap((a) => {
+      const p = inIt.has(a.call) && a.lat != null && a.lon != null ? placePoint(kind, proj, { lat: a.lat, lon: a.lon }) : null
+      return p ? [{ x: p[0], y: p[1] }] : []
+    })
+    if (pts.length === 0) return
+    if (aprsMarks.lists.has(id)) {
+      setAprsListed(g.keys)
+      return
+    }
+    const most = kind === 'street' ? 2 ** (STREET_MAX_ZOOM - (streetView?.zoom ?? STREET_MAX_ZOOM)) : maxZoom / view.zoom
+    const [x0, x1] = [Math.min(...pts.map((p) => p.x)), Math.max(...pts.map((p) => p.x))]
+    const [y0, y1] = [Math.min(...pts.map((p) => p.y)), Math.max(...pts.map((p) => p.y))]
+    const mid = proj.invert?.([(x0 + x1) / 2, (y0 + y1) / 2])
+    if (!mid) return
+    const fit = Math.min((0.7 * size.w) / Math.max(1, x1 - x0), (0.7 * size.h) / Math.max(1, y1 - y0))
+    const more = Math.min(most, Math.max(1.5, fit))
+    onAprsCentre?.()
+    aprsFitted.current = true
+    if (kind === 'street') {
+      streetRef.current?.moveTo(mid[0], mid[1], (streetView?.zoom ?? 0) + Math.log2(more))
+      return
+    }
+    const zoom = view.zoom * more
+    if (kind === 'globe') {
+      setView({ zoom, rotate: [-mid[0], -mid[1]], panX: 0, panY: 0 })
+      return
+    }
+    const p = makeProjection(kind, me, size.w, size.h, { zoom, rotate: null, panX: 0, panY: 0 })([mid[0], mid[1]])
+    if (p) setView({ zoom, rotate: null, panX: size.w / 2 - p[0], panY: size.h / 2 - p[1] })
+  }
 
   // Project all stations once per draw input (also used for hit-testing).
   const placed = useMemo(() => {
@@ -1935,6 +2152,27 @@ export function MapView({
     // 2-D map's idle cost, so it is drawn once into an offscreen canvas of the same device size and
     // blitted. Everything that follows (APRS onward) still draws live, in the same order as before.
     // Cost: one extra backing store the size of the map canvas.
+    /** The APRS map's grid squares, in place of the 20° graticule wherever the view is local enough for them. */
+    const aprsSquares = (ctx: CanvasRenderingContext2D, letter: (text: string, x: number, y: number) => void): boolean => {
+      const corners = embedded?.aprs ? [[0, 0], [w, 0], [0, h], [w, h]].map((q) => proj.invert?.(q as [number, number])) : []
+      if (corners.length === 0 || corners.some((q) => !q || !Number.isFinite(q[0]) || !Number.isFinite(q[1]))) return false
+      const [lons, lats] = [corners.map((q) => q![0]), corners.map((q) => q![1])]
+      const bounds = { w: Math.min(...lons), e: Math.max(...lons), s: Math.min(...lats), n: Math.max(...lats) }
+      // Across the antimeridian the corners' longitudes say nothing about what lies between them.
+      if (bounds.e - bounds.w > 180) return false
+      const mid = (((bounds.s + bounds.n) / 2) * Math.PI) / 180
+      return drawGridSquares(ctx, {
+        bounds,
+        pxPerLonDeg: pxPerDegree(proj) * (kind === 'world' ? 1 : Math.cos(mid)),
+        place: (ll) => placePoint(kind, proj, ll),
+        s: ms,
+        ink: baseInk('--map-coast'),
+        mono: cssVar('--font-mono') || 'monospace',
+        opacity: layers.grid.opacity,
+        names: !layers.gridLabels.visible,
+        letter,
+      })
+    }
     const drawBase = (ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>, letters: Box[]) => {
       const letter = (s: string, x: number, y: number) => {
         letters.push(boxOf(ctx, s, x, y))
@@ -2087,7 +2325,7 @@ export function MapView({
           ctx.stroke()
         }
         ctx.globalAlpha = 1
-      } else if (layers.grid.visible) {
+      } else if (layers.grid.visible && !aprsSquares(ctx, letter)) {
         // In the map's own line ink, not the UI's border colour: the grid lies on the basemap, and
         // has to read on it in either UI theme.
         ctx.globalAlpha = layers.grid.opacity * 0.6
@@ -2096,6 +2334,18 @@ export function MapView({
         ctx.strokeStyle = baseInk('--map-coast')
         ctx.lineWidth = 0.5
         ctx.stroke()
+      }
+      // THE RINGS ROUND THE OPERATOR on the APRS map: whole miles or kilometres, every second one stronger.
+      if (aprsRings.length > 0 && myQth) {
+        ctx.strokeStyle = kind === 'street' ? cssVar('--text-dim') : baseInk('--map-coast')
+        for (const [i, ring] of aprsRings.entries()) {
+          ctx.globalAlpha = i % 2 ? 0.62 : 0.4
+          ctx.lineWidth = (i % 2 ? 1 : 0.8) * ms
+          ctx.beginPath()
+          path(rangeRing(myQth, ring.km))
+          ctx.stroke()
+        }
+        ctx.globalAlpha = 1
       }
       // Maidenhead labels on Street: every cell of the finest level that holds an 8-character name, so
       // the ladder runs on to 6-character subsquares and, near zoom 13, to 8-character extended squares.
@@ -2171,7 +2421,7 @@ export function MapView({
         ctx.globalAlpha = 1
       }
     }
-    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, paintStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones]
+    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, paintStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones, aprsRings]
     const cache = baseRef.current
     const base = cache.canvas ?? (cache.canvas = document.createElement('canvas'))
     if (
@@ -2194,37 +2444,23 @@ export function MapView({
     // Device pixels onto device pixels (the transform maps w×h layout px to devW×devH).
     ctx.globalAlpha = 1
     ctx.drawImage(base, 0, 0, w, h)
-    // APRS stations: a dot per positioned station, the operator's selection
-    // accented, plus a short course/speed vector for anything moving. Fed by the
-    // APRS section rather than polled here, so the layer is inert on Connect
-    // unless someone turns it on and something supplies it.
-    placedAprsRef.current = []
+    // APRS stations (features/aprsMapDraw). Fed by the APRS section rather than polled here, so the layer is inert on
+    // Connect unless someone turns it on and something supplies it.
     if (layers.aprs.visible && aprs && aprs.length > 0) {
       const sel = selectedAprs ? selectedAprs.toUpperCase() : null
-      // Symbols only once the view is local enough for them to be legible; see SYMBOL_MIN_ZOOM.
-      const drawSymbols = showSymbolAt(view.zoom)
-      const drawNowSec = aprsNowSec ?? Date.now() / 1000
-      ctx.font = `500 10px ${cssVar('--font-mono') || 'monospace'}`
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'middle'
-      // Newest last so a station that has moved draws its current dot on top of
-      // its older one rather than under it.
-      const positioned = aprs
-        .filter((a) => a.lat != null && a.lon != null)
-        .slice()
-        .sort((a, b) => a.lastHeardUnix - b.lastHeardUnix)
+      const positioned = aprs.filter((a) => a.lat != null && a.lon != null)
       // TRAILS, under every symbol: where each moving station has been (features/aprsMap
       // `aprsTrail`), in its family's colour, the selection's in the accent and heavier with a dot
       // at each report. A run of points the view cannot show (the Globe's far side) breaks the line
       // rather than joining across it.
       if (aprsTracks) {
         for (const a of positioned) {
-          const pts = aprsTrail(a, drawNowSec, aprsTrailMin)
+          const pts = aprsTrail(a, aprsNow, aprsTrailMin)
           if (pts.length === 0) continue
           const isSel = sel != null && a.call.toUpperCase() === sel
           const sym = resolveSymbol(a.symbolTable, a.symbolCode)
           const ink = isSel ? '#5eead4' : cssVar(CATEGORY_VAR[symbolCategory(sym.glyph)]) || 'rgba(203, 213, 225, 0.95)'
-          const fade = ageFade(a.lastHeardUnix, drawNowSec, aprsFadeAfterMin, aprsTtlMin)
+          const fade = ageFade(a.lastHeardUnix, aprsNow, aprsFadeAfterMin, aprsTtlMin)
           const xy = pts.map((q) => placePoint(kind, proj, q))
           ctx.save()
           ctx.globalAlpha = layers.aprs.opacity * fade * (isSel ? 0.95 : 0.7)
@@ -2256,145 +2492,44 @@ export function MapView({
           ctx.restore()
         }
       }
-      for (const a of positioned) {
-        const p = placePoint(kind, proj, { lat: a.lat as number, lon: a.lon as number })
-        if (!p) continue
-        const isSel = sel != null && a.call.toUpperCase() === sel
-        ctx.globalAlpha = layers.aprs.opacity
-        // Course/speed vector: only for a station actually under way. A parked
-        // station with a stale course would otherwise draw a lie.
-        if (a.speedKnots != null && a.speedKnots > 1 && a.courseDeg != null) {
-          const len = Math.min(26, 6 + a.speedKnots * 0.5) * ms
-          const rad = ((a.courseDeg - 90) * Math.PI) / 180
-          ctx.strokeStyle = isSel ? '#5eead4' : 'rgba(148, 163, 184, 0.8)'
-          ctx.lineWidth = 1.2 * ms
-          ctx.beginPath()
-          ctx.moveTo(p[0], p[1])
-          ctx.lineTo(p[0] + Math.cos(rad) * len, p[1] + Math.sin(rad) * len)
-          ctx.stroke()
-        }
-        // ⭐ RF and internet stations must never look alike. That distinction used to live in the
-        // dot — solid meant THIS RECEIVER heard the station, hollow meant only the internet
-        // reports it. A symbol glyph cannot be hollow without becoming unreadable, so the SHAPE
-        // now says what the station IS and the RING says how it reached us. Same language: a
-        // solid outline still means the operator's own antenna.
-        // The store derives the station's source from when each channel last carried it, so there
-        // is nothing to accumulate here any more — one source of truth, no drift.
-        const { ring, alpha } = sourceRing(a.sourceKind)
-        // Silence dims a station on top of everything else. Multiplicative on purpose: an
-        // internet-only station going stale is dimmer than either fact alone, which is right —
-        // both reduce how much it should be asserting.
-        // Wall clock, deliberately NOT `nowMs`: that is the 60 s greyline tick, which would
-        // quantise a station's fade into minute-wide steps and report a fresh decode as a minute old.
-        const fade = ageFade(a.lastHeardUnix, drawNowSec, aprsFadeAfterMin, aprsTtlMin)
-        const ink = isSel ? '#5eead4' : 'rgba(203, 213, 225, 0.95)'
-        if (drawSymbols) {
-          const sym = resolveSymbol(a.symbolTable, a.symbolCode)
-          const size = (isSel ? 20 : 17) * ms
-          ctx.save()
-          ctx.globalAlpha = layers.aprs.opacity * alpha * fade
-          ctx.translate(p[0], p[1])
-          // The ring first, so the glyph sits inside it rather than under it.
-          ctx.strokeStyle = ink
-          ctx.lineWidth = 1.2 * ms
-          ctx.setLineDash(ring === 'dashed' ? [2.5 * ms, 2.5 * ms] : [])
-          ctx.beginPath()
-          ctx.arc(0, 0, size * 0.72, 0, Math.PI * 2)
-          ctx.stroke()
-          // "Both" doubles the ring rather than dimming anything — more evidence, not less.
-          if (ring === 'double') {
-            ctx.beginPath()
-            ctx.arc(0, 0, size * 0.86, 0, Math.PI * 2)
-            ctx.stroke()
-          }
-          ctx.setLineDash([])
-          // Vehicles are drawn nose-up, so a moving one turns to its course. A parked station
-          // keeps a stale course, so only rotate something actually under way.
-          if (sym.rotates && a.courseDeg != null && a.speedKnots != null && a.speedKnots > 1) {
-            ctx.rotate((a.courseDeg * Math.PI) / 180)
-          }
-          // ⭐ Colour says WHAT the station is; the ring above already said how it reached us. The
-          // two channels stay independent, so neither has to compete for the same ink. A selected
-          // station keeps the accent so the selection is never ambiguous.
-          ctx.fillStyle = isSel
-            ? ink
-            : cssVar(CATEGORY_VAR[symbolCategory(sym.glyph)]) || ink
-          ctx.translate(-size / 2, -size / 2)
-          ctx.scale(size / 24, size / 24)
-          ctx.fill(glyphPath(sym.glyph))
-          ctx.restore()
-          // The overlay character rides on top of the glyph, unrotated and unscaled — it is the
-          // operator's own annotation (an iGate's `I`, a digi's hop count) and must stay readable.
-          if (sym.overlay) {
-            ctx.save()
-            ctx.globalAlpha = layers.aprs.opacity * alpha * fade
-            ctx.font = `700 ${Math.round(size * 0.5)}px ${cssVar('--font-mono') || 'monospace'}`
-            ctx.textAlign = 'center'
-            ctx.textBaseline = 'middle'
-            // A dark plate under the character so it reads against any glyph beneath it.
-            ctx.fillStyle = cssVar('--bg') || '#0b1220'
-            ctx.beginPath()
-            ctx.arc(p[0], p[1], size * 0.3, 0, Math.PI * 2)
-            ctx.fill()
-            ctx.fillStyle = ink
-            ctx.fillText(sym.overlay, p[0], p[1])
-            ctx.restore() // also restores font/textAlign/textBaseline for the labels below
-          }
-        } else {
-          // Zoomed out: a screen of glyphs is unreadable mush, and the question at this scale is
-          // "where is there traffic", not "what is each station". Back to dots.
-          const r = (isSel ? 5 : 3.5) * ms
-          ctx.globalAlpha = layers.aprs.opacity * alpha * fade
-          if (ring === 'dashed') {
-            ctx.strokeStyle = isSel ? '#5eead4' : 'rgba(148, 163, 184, 0.85)'
-            ctx.lineWidth = 1.4 * ms
-            ctx.beginPath()
-            ctx.arc(p[0], p[1], r, 0, Math.PI * 2)
-            ctx.stroke()
-          } else {
-            ctx.fillStyle = ink
-            ctx.beginPath()
-            ctx.arc(p[0], p[1], r, 0, Math.PI * 2)
-            ctx.fill()
-            haloStroke(1)
-          }
-        }
-        ctx.globalAlpha = layers.aprs.opacity
-        if (isSel) {
-          ctx.strokeStyle = '#5eead4'
-          ctx.lineWidth = 1.5 * ms
-          ctx.beginPath()
-          ctx.arc(p[0], p[1], (drawSymbols ? 16 : 9) * ms, 0, Math.PI * 2)
-          ctx.stroke()
-        }
-        placedAprsRef.current.push({ call: a.call, x: p[0], y: p[1] })
-        marks.push({ x: p[0], y: p[1], r: (drawSymbols ? 17 : isSel ? 10 : 5) * ms })
+      // The marks first, so the rings' names and the callsign tag keep off them. An arrow's tip is one too.
+      for (const q of aprsMarks.stations) {
+        const { a, x, y, r } = q
+        const isSel = a.call.toUpperCase() === sel
+        marks.push({ x, y, r: r + stationRim(a, isSel, ms) })
+        const arrow = arrowOf(q, ms)
+        if (arrow) marks.push(arrow.head)
       }
-      // LABELS THAT DO NOT COLLIDE (features/aprsMap `placeAprsLabels`): in priority order — the
-      // selection, the moving stations, then the most recently heard — each takes the first free
-      // side of its symbol, clear of the labels already placed and of every other symbol, or is
-      // left out. With Labels off only the selection and the moving stations are candidates, as
-      // the map named them before.
-      const at = new Map(placedAprsRef.current.map((q) => [q.call, q]))
-      const symR = (drawSymbols ? 9 : 4) * ms
-      const clear = (drawSymbols ? 12 : 8) * ms
-      const rowH = 12 * ms
-      const cands = aprsLabelOrder(positioned, selectedAprs ?? null, aprsLabels).flatMap((call) => {
-        const q = at.get(call)
-        return q ? [{ key: call, x: q.x, y: q.y, w: ctx.measureText(call).width, h: rowH, clear }] : []
+      for (const g of aprsMarks.groups) marks.push({ x: g.x, y: g.y, r: g.r + ms })
+      const mono = cssVar('--font-mono') || 'monospace'
+      const ringNames = myQth
+        ? drawRingNames(ctx, { me: myQth, rings: aprsRings, place: (ll) => placePoint(kind, proj, ll), map: { w, h }, s: ms, marks: c ? [...marks, { x: c[0], y: c[1], r: 11 * ms }] : marks, panels, ink: cssVar('--text-dim'), paper: cssVar('--bg'), mono })
+        : []
+      words.push(...ringNames)
+      drawAprsStations(ctx, {
+        stations: aprsMarks.stations,
+        groups: aprsMarks.groups,
+        heard: (aprsRoster ?? aprs).filter((a) => a.lat != null && a.lon != null),
+        selected: selectedAprs ?? null,
+        labels: aprsLabels,
+        symbols: aprsSymbolsOn,
+        place: (ll) => placePoint(kind, proj, ll),
+        map: { w, h },
+        s: ms,
+        nowSec: aprsNow,
+        fadeAfterMin: aprsFadeAfterMin,
+        ttlMin: aprsTtlMin,
+        opacity: layers.aprs.opacity,
+        units,
+        me: myQth,
+        mePx: myQth && placePoint(kind, proj, myQth),
+        keepOff: [...panels, ...ringNames],
+        ink: (token, fallback) => cssVar(token, fallback) || fallback,
+        letter: haloText,
       })
-      const labels = placeAprsLabels(
-        cands,
-        { w, h },
-        placedAprsRef.current.map((q) => ({ x: q.x, y: q.y, r: symR })),
-      )
-      ctx.globalAlpha = layers.aprs.opacity
-      ctx.textAlign = 'left'
-      for (const l of labels) {
-        ctx.fillStyle = sel != null && l.key.toUpperCase() === sel ? '#5eead4' : cssVar('--text') || '#e2e8f0'
-        haloText(l.key, l.x, l.y)
-      }
       ctx.globalAlpha = 1
+    } else if (myQth && aprsRings.length > 0) {
+      words.push(...drawRingNames(ctx, { me: myQth, rings: aprsRings, place: (ll) => placePoint(kind, proj, ll), map: { w, h }, s: ms, marks: c ? [{ x: c[0], y: c[1], r: 11 * ms }] : [], panels, ink: cssVar('--text-dim'), paper: cssVar('--bg'), mono: cssVar('--font-mono') || 'monospace' }))
     }
 
     // Amateur satellites: mini satellite icons at the INTERPOLATED live
@@ -3486,7 +3621,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, station, stationOutlook, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, station, stationOutlook, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, aprsMarks, aprsRings, aprsAges, canvasRev, units, selectedAprs, aprsFadeAfterMin, aprsTtlMin, satFav, satChaseRev, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL, selectedAprs ? aprsRoster : null])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the
@@ -3755,6 +3890,7 @@ export function MapView({
       | { kind: 'spot'; sp: MapSpot }
       | { kind: 'sat'; name: string; norad?: number | null; chased: boolean }
       | { kind: 'aprs'; name: string }
+      | { kind: 'aprsGroup'; id: string; n: number }
       | { kind: 'ota'; sp: OtaMapSpot }
       | { kind: 'muf'; muf: number }
       | { kind: 'sun' }
@@ -3804,9 +3940,13 @@ export function MapView({
     }
     if (layers.aprs.visible) {
       let best: MapHit | null = null
-      for (const { call, x, y } of placedAprsRef.current) {
+      for (const { a, x, y } of aprsMarks.stations) {
         const d = Math.hypot(x - mx, y - my)
-        if (d < hitR && (!best || d < best.d)) best = { kind: 'aprs', d, x, y, name: call }
+        if (d < hitR && (!best || d < best.d)) best = { kind: 'aprs', d, x, y, name: a.call }
+      }
+      for (const g of aprsMarks.groups) {
+        const d = Math.hypot(g.x - mx, g.y - my)
+        if (d < g.r + 2 * markerScale && (!best || d < best.d)) best = { kind: 'aprsGroup', d, x: g.x, y: g.y, id: g.id, n: g.keys.length }
       }
       if (best) return best
     }
@@ -3918,30 +4058,21 @@ export function MapView({
           : t('map.sun.regions.empty', { day })
       }`
     }
+    if (hit.kind === 'aprsGroup') return aprsMarks.lists.has(hit.id) ? t('aprs.map.group.hoverList', { count: hit.n }) : t('aprs.map.group.hover', { count: hit.n })
     if (hit.kind === 'aprs') {
       const a = aprs?.find((x) => x.call === hit.name)
       if (!a) return hit.name
-      const age = Math.max(0, Math.round((aprsNowSec ?? Date.now() / 1000) - a.lastHeardUnix))
-      const when =
-        age < 60
-          ? t('map.hover.aprs.ageSecs', { secs: age })
-          : t('map.hover.aprs.ageMins', { mins: Math.round(age / 60) })
-      const via =
-        a.path.length > 0
-          ? t('map.hover.aprs.via', { path: a.path.join(',') })
-          : t('map.hover.aprs.direct')
+      const nowSec = aprsNowSec ?? Date.now() / 1000
+      const when = agoWords(a.lastHeardUnix, nowSec)
       const moving =
         a.speedKnots != null && a.speedKnots > 1
           ? ` · ${Math.round(a.speedKnots)} kn${a.courseDeg != null ? ` @ ${Math.round(a.courseDeg)}°` : ''}`
           : ''
       // Say how it reached us before saying anything else about it — "heard" and "reported" are
       // different claims, and the tooltip should not blur them.
-      const how =
-        a.sourceKind === 'inet'
-          ? t('map.hover.aprs.how.inet')
-          : a.sourceKind === 'both'
-            ? t('map.hover.aprs.how.both')
-            : t('map.hover.aprs.how.rf')
+      const how = howWords(a)
+      const way = wayWords(a, nowSec)
+      const via = way === ` · ${how}` ? '' : way
       const sym = resolveSymbol(a.symbolTable, a.symbolCode)
       const what = sym.known ? ` · ${sym.label}${sym.overlay ? ` (${sym.overlay})` : ''}` : ''
       return t('map.hover.aprs', {
@@ -4034,6 +4165,7 @@ export function MapView({
       setDragging(true)
     }
     if (!d.moved) return
+    aprsFitted.current = true
     setHover(null)
     setHoverKey(null)
     if (kind === 'globe') {
@@ -4067,6 +4199,11 @@ export function MapView({
       return
     }
     const hit = hitTest(mx, my)
+    if (hit?.kind === 'aprsGroup') {
+      setHover(null)
+      pressGroup(hit.id)
+      return
+    }
     if (hit?.kind === 'aprs') {
       // Selecting on the map selects in the list, and vice versa — one
       // selection, two views of it. No defer: nothing unmounts on an APRS
@@ -4134,6 +4271,7 @@ export function MapView({
         call: hit.sp.call,
         band: hit.sp.band,
         mode: hit.sp.mode ?? null,
+        skimmed: hit.sp.skimmed,
         freqMhz: hit.sp.freqMhz ?? null,
       })
     } else if (hit.kind === 'dxped') {
@@ -4281,7 +4419,7 @@ export function MapView({
           <div className="map-proj" role="group" aria-label={t('map.zoom.aria')}>
             <button
               type="button"
-              onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(1) : setView((v) => ({ ...v, zoom: Math.min(MAX_ZOOM, v.zoom * 1.3) })))}
+              onClick={() => ((aprsFitted.current = true), kind === 'street' ? streetRef.current?.zoomBy(1) : setView((v) => ({ ...v, zoom: Math.min(maxZoom, v.zoom * 1.3) })))}
               title={t('map.zoom.in')}
               aria-label={t('map.zoom.in')}
             >
@@ -4289,11 +4427,19 @@ export function MapView({
             </button>
             <button
               type="button"
-              onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(-1) : setView((v) => ({ ...v, zoom: Math.max(MIN_ZOOM, v.zoom / 1.3) })))}
+              onClick={() => ((aprsFitted.current = true), kind === 'street' ? streetRef.current?.zoomBy(-1) : setView((v) => ({ ...v, zoom: Math.max(MIN_ZOOM, v.zoom / 1.3) })))}
               title={t('map.zoom.out')}
               aria-label={t('map.zoom.out')}
             >
               −
+            </button>
+          </div>
+          <div className="map-proj" role="group" aria-label={t('aprs.map.reach.aria')}>
+            <button type="button" onClick={goLocal} title={t('aprs.map.reach.local.title')}>
+              {t('aprs.map.reach.local')}
+            </button>
+            <button type="button" onClick={goRegion} title={t('aprs.map.reach.region.title', { dist: fmtDistanceKm(REGION_KM, units) })}>
+              {t('aprs.map.reach.region')}
             </button>
           </div>
           <button type="button" className="map-chrome-btn" onClick={centreOnMe} title={t('map.centre.title')}>
@@ -4304,15 +4450,18 @@ export function MapView({
 
       <div className="map-body">
         <div className="map-canvas-wrap" ref={wrapRef}>
-          {StreetMap && kind === 'street' && streetPack && (
+          {StreetMap && kind === 'street' && streetPack && (!embedded?.aprs || size.w > 0) && (
             // THE STREET MAP UNDER THE OVERLAYS: MapLibre's canvas, then this file's overlay canvas,
             // then the chrome. Mounted only while Street is shown (one WebGL context, released on
             // unmount); its © OpenStreetMap credit sits above the overlay canvas.
+            // The APRS map opens it at a reach, so it waits for the map's size.
             <Suspense fallback={null}>
               <StreetMap
                 ref={streetRef}
                 pack={streetPack}
                 center={streetOpenAt}
+                zoom={streetOpenZoom}
+                dim={!!embedded?.aprs}
                 onCamera={onStreetCamera}
                 onPointer={onStreetPointer}
                 cursor={hover ? (hover.info ? 'help' : 'pointer') : undefined}
@@ -4439,6 +4588,7 @@ export function MapView({
               {t('map.sats.allHidden', { count: satAllHidden })}
             </div>
           )}
+          {embedded?.aprs && <AprsGroupButtons groups={aprsMarks.groups} lists={aprsMarks.lists} boxRef={aprsGroupsRef} onPress={pressGroup} />}
           {/* The APRS map's Layers panel: the same overlay as Connect's, with the layers that mean
               something on a 2 m packet map (APRS_LAYER_CHOICES). */}
           {embedded?.aprs && (
@@ -4455,11 +4605,34 @@ export function MapView({
                       checked={layers[k].visible}
                       onChange={(e) => setLayers((L) => ({ ...L, [k]: { ...L[k], visible: e.target.checked } }))}
                     />
-                    {layerLabel(k)}
+                    {k === 'grid' ? t('aprs.map.layer.grid') : layerLabel(k)}
                   </label>
                 </div>
               ))}
             </MapLayersPanel>
+          )}
+          {embedded?.aprs && aprsStreetOffer && kind !== 'street' && aprsMarks.perKm > 0 && Math.min(size.w, size.h) / 2 / aprsMarks.perKm <= STREET_OFFER_KM && (
+            <StreetOffer units={units} onGet={aprsStreetOffer} />
+          )}
+          {aprsScale && (
+            <div className="aprs-scale" style={{ width: scaleMax + 16 }} aria-hidden="true">
+              <div>
+                <span style={{ width: aprsScale.px }}>{aprsScale.label}</span>
+              </div>
+            </div>
+          )}
+          {listedCalls.length > 0 && (
+            <AprsGroupList
+              calls={listedCalls}
+              onPick={(call) => {
+                setAprsListed(null)
+                onSelectAprs?.(call)
+              }}
+              onClose={() => {
+                setAprsListed(null)
+                aprsGroupsRef.current?.focus({ preventScroll: true })
+              }}
+            />
           )}
           {embedded?.aprs && aprsOverlay}
           {/* THE LAYERS PANEL — an overlay pinned top-left of the map: the same place and the same fold
@@ -4661,6 +4834,11 @@ export function MapView({
       {/* THE KEYS, in a strip under the map so that neither covers any of it (`.map-keys` in styles.css). The MUF
           key reads 40 m to 10 m: an HF scale, so the 6m/VHF board, which asks about 6 m and up, does not carry it
           (the diamonds keep their hover). */}
+      {embedded?.aprs && (
+        <div className="map-keys">
+          <AprsMapKey />
+        </div>
+      )}
       {(!embedded || mufKey) && (
         <div className="map-keys">
           {mufKey && <MufLegend />}

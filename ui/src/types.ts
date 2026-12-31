@@ -872,6 +872,9 @@ export interface SatView {
      * pre-classification behaviour, never to a guessed class. An EMPTY array
      * is a different answer: classified, with nothing live to work. */
     classes?: string[] | null
+    /** A satellite that only sends: a weather satellite with pictures on 137 MHz. `amateur` is
+     * false and `classes` empty beside it. Absent otherwise. */
+    receiveOnly?: boolean
   }[]
   /** Sorted by AOS; geometry only — no transponder/workability claim. */
   passes: SatPass[]
@@ -1413,6 +1416,9 @@ export interface MapSpot {
   /** Mode named by the source ("CW", "FT8", "SSB"…) — routes click-to-work to the
    * right cockpit. Null = unknown (treated as digital). */
   mode?: string | null
+  /** The mode the skimmer whose spot this is named, where a click goes by it; `mode` is then the
+   * band plan's guess from the frequency. Absent for every other dot. */
+  skimmed?: string | null
   /** DXCC entity name (cty.dat) — the selected-spot card's "who/where". */
   entity?: string | null
   /** Rarity of the station's grid — only for spots placed by a real grid. */
@@ -2397,6 +2403,8 @@ export interface RadioStatus {
   txVfoAUnconfirmed?: boolean
   /** …or that it has not confirmed the split behind VFO A. */
   txSplitUnconfirmed?: boolean
+  /** …or that the satellite picked only sends: nothing is keyed while it is picked. */
+  txSatReceiveOnly?: boolean
   /** …or that the uplink of the satellite held is not set on the radio. */
   txSatUplinkMissing?: boolean
   /** Beside it: the radio, or Nexus for it, refused that uplink, so SPLIT on is no way out. */
@@ -2594,6 +2602,9 @@ export interface RadioStatus {
   rxOffsetHz: number
   /** Transmit audio offset (Hz) — the red waterfall marker. */
   txOffsetHz: number
+  /** RTTY's mark from the dial (Hz, negative = below), which is what an RTTY contact is logged on.
+   *  Only while the station is on RTTY; absent from an older station too: then the dial is logged. */
+  rttyMarkOffsetHz?: number
   /** Keep the TX offset fixed when RX changes ("Hold Tx Freq"). */
   holdTxFreq: boolean
   /** Skip Tx1: answering a CQ opens with the report. The station's own session flag, so a
@@ -4159,6 +4170,8 @@ export interface NeedAlert {
   admittedAt?: number | null
   /** Which rule put the station on the board, as a short fixed name ('nearRx', 'cluster'). */
   rule?: string
+  /** Working this row leaves Enable TX as it is (`spotMode`). Never sent by the station. */
+  keepTx?: boolean
   /** The board shows its work: "heard by K9LC (EN52, 26 km) + N9CO (62 km)". Each distance in it
    *  arrives as a km token (`{km:26.4}`), written in the operator's units by `fmtKmTokens`. */
   evidence?: string | null
@@ -4215,7 +4228,7 @@ export interface SpotRow {
   /** Band label ('20m'), '' if off the band plan. */
   band: string
   freqMhz: number
-  /** Frequency-derived class: 'CW' | 'Phone' | 'Digital' (drives the filter chips + privilege). */
+  /** Frequency-derived class: 'CW' | 'Phone' | 'Digital' (drives the filter chips). */
   mode: string
   /** Specific mode from the RBN skimmer wire ('FT8'/'FT4'/'RTTY'/'PSK'/'CW'), when carried;
    * null for human-node spots. Shown as `submode ?? mode` so digital modes don't all read 'Digital'. */
@@ -5922,6 +5935,8 @@ export interface DecodeLoad {
   droppedCount: number
   /** A period was dropped in the last ten minutes. */
   droppedRecently?: boolean
+  /** FT2 on Decode depth Deep keeps running past the end of its period on this computer. */
+  deepLate?: boolean
 }
 
 export interface Settings {

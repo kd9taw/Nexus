@@ -1803,9 +1803,9 @@ operators and communities who provide them:
   **SatNOGS material IS redistributed**, in four places — see *Redistributed
   SatNOGS material* below.
 - **CelesTrak** (<https://celestrak.org>, T.S. Kelso) — amateur-satellite
-  TLE / GP orbital elements. Redistributed as part of the satellite catalog
-  mirror described below, and in the seed snapshot of it that the installer
-  bundles.
+  TLE / GP orbital elements and the operational status of weather satellites.
+  Redistributed as part of the satellite catalog mirror described below, and in
+  the seed snapshot of it that the installer bundles.
 - **wspr.live** (the community mirror of wsprnet.org) — WSPR beacon reception
   evidence for the "getting out" check; free non-commercial terms. Data
   courtesy of wspr.live / wsprnet.org contributors.
@@ -1948,7 +1948,9 @@ is derived from:
   names, statuses and transmitter records, **CC BY-SA 4.0**;
 - the **SatNOGS TLE API** — orbital elements, same terms; and
 - **CelesTrak** (<https://celestrak.org>, Dr. T.S. Kelso) — orbital elements
-  from the `amateur` and `satnogs` GP groups, used under CelesTrak's terms.
+  from the `amateur` and `satnogs` GP groups and the operational status of
+  weather satellites from its satellite catalog (SATCAT, group `weather`), used
+  under CelesTrak's terms.
 
 Because the population and status data are BY-SA, the published catalog is an
 adaptation of BY-SA material and is offered under **CC BY-SA 4.0**. The
@@ -1974,7 +1976,9 @@ Being the same payload, it is an adaptation of the same three sources:
   names, statuses and transmitter records, **CC BY-SA 4.0**;
 - the **SatNOGS TLE API** — orbital elements, same terms; and
 - **CelesTrak** (<https://celestrak.org>, Dr. T.S. Kelso) — orbital elements
-  from the `amateur` and `satnogs` GP groups, used under CelesTrak's terms.
+  from the `amateur` and `satnogs` GP groups and the operational status of
+  weather satellites from its satellite catalog (SATCAT, group `weather`), used
+  under CelesTrak's terms.
 
 Of the four, this is the copy that reaches an operator most directly: every
 installer carries one. It is therefore the clearest case for this section's
@@ -1994,7 +1998,11 @@ file is ever copied out of the installer. The adapted catalog is offered under
 `satnogs-transmitters.json` and `satnogs-tle.json` are small hand-picked
 excerpts of the SatNOGS DB and TLE APIs (plus a few synthetic records), kept so
 the generator's derivation and sanity gates are tested without touching the
-network. **CC BY-SA 4.0**, as above.
+network. **CC BY-SA 4.0**, as above. `scripts/fixtures/weather-satellites.json`
+is another such excerpt of the SatNOGS DB (**CC BY-SA 4.0**), with a few rows of
+CelesTrak's status list, and
+`scripts/fixtures/tles/celestrak-satcat-weather.json` is an excerpt of
+CelesTrak's status list.
 
 ### 4. SatNOGS Network observations (Doppler validation)
 

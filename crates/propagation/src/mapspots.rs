@@ -36,6 +36,11 @@ pub struct MapSpot {
     /// Mode named by the source ("CW", "FT8", "SSB"…) when known — routes a map
     /// click-to-work to the right cockpit. `None` = unknown (treated as digital).
     pub mode: Option<String>,
+    /// The mode word of the skimmer whose spot [`freq_mhz`](Self::freq_mhz) is, where it says which
+    /// screen a click opens; `mode` is then the band plan's guess. Filled by the caller, who holds the
+    /// spots; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skimmed: Option<String>,
     /// DXCC entity name resolved from the callsign (cty.dat) — the selected-spot
     /// card's "who/where" line. `None` only when the prefix is unknown.
     pub entity: Option<String>,
@@ -88,6 +93,7 @@ pub fn build_map_spots(now: i64, me_call: &str, spots: &[PathSpot], cap: usize) 
             approx,
             freq_mhz: s.freq_mhz,
             mode: s.mode.clone(),
+            skimmed: None,
             entity: info.as_ref().map(|i| i.entity.to_string()),
             cq_zone: info.as_ref().map(|i| i.cq_zone),
             grid_rarity: if approx {

@@ -22,6 +22,7 @@ import { t } from '../i18n'
 import { T } from '../i18n/T'
 import { locatorAt } from '../features/streetOverlay'
 import type { StreetPack } from '../features/streetPack'
+import { fmtDistanceKm, useUnits, type Units } from '../units'
 import {
   DEFAULT_KM,
   STREET_KMS,
@@ -29,7 +30,6 @@ import {
   cancelStreetDownload,
   clearStreetStop,
   gb,
-  kmText,
   mb,
   removeStreetMap,
   startStreetDownload,
@@ -86,7 +86,7 @@ export function streetErrorText(e: StreetError): string {
 }
 
 /** An area's name as the packs are named: its centre's 6-character square and its size. */
-export const areaName = (a: { lat: number; lon: number; km: number }): string => `${locatorAt(a.lat, a.lon, 6)} ${kmText(a.km)}`
+export const areaName = (a: { lat: number; lon: number; km: number }, units: Units): string => `${locatorAt(a.lat, a.lon, 6)} ${fmtDistanceKm(a.km, units)}`
 
 /** A running download in words. */
 function progressText(p: StreetProgress | null): string {
@@ -123,6 +123,7 @@ export interface StreetDownloadSheetProps {
 
 export function StreetDownloadSheet({ open, onClose, myGrid, mapCentre, onInstalled }: StreetDownloadSheetProps) {
   const { download, unfinished } = useStreetMaps()
+  const units = useUnits()
   // A download that ends after the sheet closed must not change the map under the operator.
   const openRef = useRef(open)
   openRef.current = open
@@ -181,7 +182,7 @@ export function StreetDownloadSheet({ open, onClose, myGrid, mapCentre, onInstal
         <div className="street-sheet-resume" role="status">
           <span>
             {t('map.street.sheet.unfinished', {
-              name: areaName(resumable.area),
+              name: areaName(resumable.area, units),
               done: mb(resumable.doneBytes),
               total: mb(resumable.totalBytes),
             })}
@@ -234,7 +235,7 @@ export function StreetDownloadSheet({ open, onClose, myGrid, mapCentre, onInstal
               disabled={running}
               onClick={() => setKm(k)}
             >
-              {kmText(k)}
+              {fmtDistanceKm(k, units)}
             </button>
           ))}
         </div>

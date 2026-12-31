@@ -1005,6 +1005,7 @@ export function OperateCockpit({
   // the operator deleted.
   const wfStateRef = useRef(wfState)
   wfStateRef.current = wfState
+  const redockLive = useRef(() => {})
   // The close is heard as Tauri's own `tauri://destroyed` for that window, which arrives however
   // it went, as `useContestScreenWindow` hears its window, and never as something its page says on
   // the way out: a close runs no `beforeunload` (WebView2's `Close` "won't trigger" it), and a page
@@ -1018,7 +1019,7 @@ export function OperateCockpit({
     listen(
       'tauri://destroyed',
       () => {
-        if (wfStateRef.current === 'popped') setPanelState('waterfall', 'docked')
+        if (wfStateRef.current === 'popped') redockLive.current()
       },
       { target: { kind: 'WebviewWindow', label: 'panel-waterfall' } },
     )
@@ -1031,9 +1032,23 @@ export function OperateCockpit({
       alive = false
       unlisten?.()
     }
-  }, [setPanelState])
-  const popOutWaterfall = () => setPanelState('waterfall', 'popped')
-  const redockWaterfall = () => setPanelState('waterfall', 'docked')
+  }, [])
+  // THE OPERATOR'S OWN CLICK moves the head with TX On too, when nothing is on the air at that click (`headClosedDrawn`,
+  // below): the ⧉ frees the waterfall's room, and Re-dock, or closing its window, brings it back, so Stop TX moves once,
+  // there and then. During an over or a tune the head stays as it is. Re-dock pressed while a docked waterfall waits
+  // only draws it: writing the record again would lose the change Undo takes back.
+  const nothingOnAir = () => waterfallHold({ ...snap.radio, txEnabled: false }) == null
+  const [, redraw] = useState(0)
+  const popOutWaterfall = () => {
+    if (!boardEditing && nothingOnAir()) headClosedDrawn.current = true
+    setPanelState('waterfall', 'popped')
+  }
+  const redockWaterfall = () => {
+    if (nothingOnAir()) headClosedDrawn.current = false
+    if (wfState === 'docked') redraw((n) => n + 1)
+    else setPanelState('waterfall', 'docked')
+  }
+  redockLive.current = redockWaterfall
   // THE WINDOW FOLLOWS THE RECORD, whatever changed it: the ⧉ and the re-dock buttons, and ⊞ Panels'
   // Undo and Reset. #263, #718: the waterfall came back in the cockpit while its window stayed up
   // beside it — two waterfalls; an Undo of a re-dock left none. The window's own close comes through
@@ -1935,7 +1950,8 @@ export function OperateCockpit({
   // take its room, as 1.25.1's cockpit did; re-docked, it is back where it stood. It is the one change of the head's height outside edit mode on this screen, which that ruling allows for this
   // case only (BoardCanvas's header names it), so it waits while transmit is armed (TX On, or anything on the air):
   // the head stays as it stands, the re-dock bar holding the waterfall's cell, until transmit is off, and Stop TX never
-  // moves under an over or between two. In edit mode the head is the board's as saved (once transmit is off: entered
+  // moves under an over, nor between two but for the operator's own ⧉ or Re-dock (`popOutWaterfall`,
+  // `redockWaterfall`): pressed with TX On and nothing on the air, it moves the head there and then. In edit mode the head is the board's as saved (once transmit is off: entered
   // while it is armed, the hold above wins, and edits wait for TX Off anyway). Only what is drawn changes: the board,
   // and what the head checks above compare, are the board's own, and nothing is written. So while the board drawn is
   // not the board saved its canvas takes no live drag (`drawnNotSaved`): an edge dragged there would size panels
@@ -1959,6 +1975,7 @@ export function OperateCockpit({
       alarms={snap.txAlarms}
       onSnap={onSnap}
       superFoxCalls={superFoxCalls}
+      deepLate={snap.decodeLoad?.deepLate}
       noCredit={noCreditNote(fdActive, fdRuleset, tier)}
       contestChip={contestChip}
       qso={snap.qso}

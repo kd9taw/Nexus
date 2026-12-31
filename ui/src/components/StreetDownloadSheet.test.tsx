@@ -86,6 +86,7 @@ const downloadButton = () => screen.getByRole('button', { name: t('map.street.sh
 const lastAsked = () => api.asked[api.asked.length - 1]
 
 beforeEach(() => {
+  localStorage.setItem('nexus.units', 'metric')
   __resetStreetMapsForTests()
   Object.assign(api, { size: null, unfinished: [], asked: [], download: null })
 })
@@ -104,6 +105,18 @@ describe('the download sheet — the three choices', () => {
     expect(pressedIn(t('map.street.sheet.detail'))).toEqual([t('map.street.sheet.detail.streets')])
     expect(pressedIn(t('map.street.sheet.where'))[0]).toContain(t('map.street.sheet.where.station'))
     expect(lastAsked()).toMatchObject({ km: 200, detail: 'streets' })
+  })
+
+  it('says the sizes in the operator’s own units, and asks for the same squares', async () => {
+    localStorage.setItem('nexus.units', 'imperial')
+    api.unfinished = [
+      { packId: '20261004-streets-200km-3884n09761w', area: { lat: 38.84, lon: -97.61, km: 200, detail: 'streets' }, buildId: '20261004', dataDate: '2026-10-04', doneBytes: 1, totalBytes: 2 },
+    ]
+    const { sheet } = await open()
+    expect(within(group(t('map.street.sheet.size'))).getAllByRole('button').map((b) => b.textContent)).toEqual(['31 mi', '62 mi', '124 mi', '249 mi'])
+    expect(sheet.textContent).toContain('EM18eu 124 mi')
+    expect(sheet.textContent).not.toMatch(/\d km/)
+    expect(lastAsked()).toMatchObject({ km: 200 })
   })
 
   it('asks the exact size again for every choice, and shows it before anything downloads', async () => {

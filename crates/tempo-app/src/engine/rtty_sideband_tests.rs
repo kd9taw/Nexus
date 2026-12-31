@@ -4,6 +4,7 @@
 //! that is, for an upside-down station.
 
 use super::*;
+use crate::test_util::StoredLog;
 
 fn station(side: &str, reverse: bool) -> Engine {
     let mut e = Engine::new("K1ABC", "EN50", 0);
@@ -388,6 +389,141 @@ fn outside_the_rtty_section_the_choice_changes_no_licence_answer() {
     }
 }
 
+/// ⭐ AN RTTY CHANNEL IS ONE PLACE ON THE BAND, whatever keys it: the pair's upper frequency on the plan's
+/// and the lower one a shift below it, on either sideband, normal and reversed, with every shift the
+/// settings offer, a saved pair and a net. With AFSK on USB every pick sent the pair the tones ABOVE
+/// where LSB puts it: 14.083 went out on 14.08742.
+#[test]
+fn an_rtty_channel_is_the_same_place_on_the_band_on_either_sideband() {
+    let plan = crate::bandplan::rtty_band_plan();
+    for (backend, side) in [
+        ("afsk", "lsb"),
+        ("afsk", "usb"),
+        ("fsk", "lsb"),
+        ("fsk", "usb"),
+    ] {
+        for reverse in [false, true] {
+            for shift in [170, 425, 850] {
+                for (low, net) in [(2125, None), (1275, None), (2125, Some(1700.0))] {
+                    let at = format!("{backend} {side} reverse={reverse} {shift} {low} {net:?}");
+                    let fresh = || {
+                        let mut e = station(side, reverse);
+                        let mut s = e.settings().clone();
+                        s.rtty_backend = backend.into();
+                        s.rtty_shift_hz = shift;
+                        s.rtty_low_tone_hz = low;
+                        e.apply_settings(s);
+                        e.set_operating_mode("digital", false);
+                        e.set_frequency(7.074, "40m", "USB");
+                        if let Some(center) = net {
+                            e.rtty_net(center).expect("unkeyed");
+                        }
+                        e
+                    };
+                    // The pair goes out with its upper frequency on `mhz` and a shift between the two.
+                    let on = |e: &Engine, mhz: f64, what: &str| {
+                        let (mark, space) = match backend {
+                            "fsk" => (0.0, -(shift as f32)),
+                            _ => emitted(e),
+                        };
+                        assert_eq!((mark - space).abs(), shift as f32, "{at}: {what}");
+                        let upper = e.settings().dial_mhz * 1e6 + f64::from(mark.max(space));
+                        assert!((upper - mhz * 1e6).abs() < 0.01, "{at}: {what} on {upper}");
+                    };
+                    // The cockpit's own list, every row of it.
+                    let mut e = fresh();
+                    e.set_operating_mode("rtty", false);
+                    let rows = e.rtty_channel_plan();
+                    assert_eq!(rows.len(), plan.len());
+                    for (row, c) in rows.iter().zip(&plan) {
+                        e.set_frequency(row.dial_mhz, &row.band, &row.mode);
+                        on(&e, c.dial_mhz, &c.label);
+                        assert!(e.tx_allowed(), "{at}: {} is a data channel", c.label);
+                    }
+                    let mut e = fresh();
+                    e.set_operating_mode("rtty", false);
+                    e.pick_band("20m", Some("rtty"));
+                    on(&e, 14.083, "a band pick");
+                    let mut e = fresh();
+                    e.set_operating_mode("rtty", true);
+                    on(&e, 7.080, "RTTY entered on 40 m");
+                }
+            }
+        }
+    }
+}
+
+/// LSB and FSK tune, to the last bit, what they did.
+#[test]
+fn an_rtty_channel_on_lsb_or_fsk_is_the_dial_it_was() {
+    for reverse in [false, true] {
+        for (shift, low) in [(170, 2125), (425, 2125), (850, 1275)] {
+            let mut e = station("lsb", reverse);
+            let mut s = e.settings().clone();
+            s.rtty_shift_hz = shift;
+            s.rtty_low_tone_hz = low;
+            e.apply_settings(s.clone());
+            s.rtty_backend = "fsk".into();
+            s.rtty_afsk_sideband = "usb".into();
+            let mut fsk = station("usb", reverse);
+            fsk.apply_settings(s);
+            for c in crate::bandplan::rtty_band_plan() {
+                let lsb = c.dial_mhz + f64::from(low) / 1_000_000.0;
+                assert_eq!(e.rtty_plan_dial(c.dial_mhz).to_bits(), lsb.to_bits());
+                assert_eq!(
+                    fsk.rtty_plan_dial(c.dial_mhz).to_bits(),
+                    c.dial_mhz.to_bits()
+                );
+            }
+        }
+    }
+}
+
+/// THE LICENSE LOCK JUDGES WHAT GOES OUT. On USB the pair is above the dial: with the upper tone just
+/// inside the top of the 20 m data segment it is allowed and just above it refused, where the dial itself
+/// is inside both times. And a pick lands whatever mode the radio last reported.
+#[test]
+fn on_usb_the_lock_judges_the_pair_a_pick_sends() {
+    for reverse in [false, true] {
+        for shift in [170, 425, 850] {
+            let mut e = station("usb", reverse);
+            let mut s = e.settings().clone();
+            s.rtty_shift_hz = shift;
+            e.apply_settings(s);
+            for (mhz, allowed) in [(14.1499, true), (14.1501, false)] {
+                e.set_frequency(e.rtty_plan_dial(mhz), "20m", "LSB");
+                assert_eq!(e.tx_allowed(), allowed, "{shift} {reverse} {mhz}");
+                assert!(e.settings().dial_mhz < 14.150);
+            }
+        }
+    }
+    for class in ["general", "extra", "open"] {
+        for reported in [
+            None,
+            Some("PKTUSB"),
+            Some("PKTLSB"),
+            Some("LSB"),
+            Some("CW"),
+            Some("FM"),
+        ] {
+            // One button a band: "40m-dx" is a second row of 40 m's.
+            let plan = crate::bandplan::rtty_band_plan();
+            for c in plan.iter().filter(|c| !c.band.contains('-')) {
+                let mut e = station("usb", false);
+                e.set_license_class(class);
+                e.set_operating_mode("digital", false);
+                e.rig_mode = reported.map(str::to_string);
+                e.pick_band(&c.band, Some("rtty"));
+                let mark = (e.settings().dial_mhz * 1e6 + 2295.0).round();
+                let on_plan = plan
+                    .iter()
+                    .any(|r| r.band.starts_with(&c.band) && (r.dial_mhz * 1e6).round() == mark);
+                assert!(on_plan, "{class} {reported:?} {}: {mark}", c.band);
+            }
+        }
+    }
+}
+
 /// Everything RTTY's readers answer, in one line: the tones, the Tune tone, the mode word, the
 /// check at three dials, the log and the plan.
 fn answers(e: &Engine) -> String {
@@ -511,5 +647,191 @@ fn with_the_choice_off_an_rtty_over_holds_nothing() {
             !keyed.rtty_over_held() && keyed.hold_rtty().is_ok(),
             "{side}"
         );
+    }
+}
+
+/// How a station sends RTTY, its dial, and where its MARK goes out, Hz, worked out by hand: on LSB (and
+/// in a radio's RTTY mode) audio lands below the dial, on USB above it. In the normal sense the mark is the
+/// upper of the two on the air, with Reverse the lower.
+struct MarkCase {
+    backend: &'static str,
+    side: &'static str,
+    reverse: bool,
+    shift: u32,
+    low: u32,
+    /// Netted on the waterfall to this centre, Hz.
+    net: Option<f32>,
+    dial_mhz: f64,
+    mark_hz: u64,
+}
+
+impl MarkCase {
+    fn name(&self) -> String {
+        let Self {
+            backend,
+            side,
+            reverse,
+            shift,
+            low,
+            net,
+            ..
+        } = self;
+        format!("{backend} {side} reverse={reverse} shift {shift} low {low} net {net:?}")
+    }
+
+    fn station(&self) -> Engine {
+        let mut e = match self.side {
+            "rtty" => flex_rtty(self.low),
+            side => station(side, false),
+        };
+        let mut s = e.settings().clone();
+        s.rtty_backend = self.backend.into();
+        s.rtty_reverse = self.reverse;
+        s.rtty_shift_hz = self.shift;
+        s.rtty_low_tone_hz = self.low;
+        e.apply_settings(s);
+        e.set_frequency(self.dial_mhz, "20m", "LSB");
+        if let Some(center) = self.net {
+            e.rtty_net(center).expect("unkeyed");
+        }
+        e
+    }
+}
+
+#[rustfmt::skip]
+fn mark_cases() -> Vec<MarkCase> {
+    let case = |(backend, side, reverse, shift, low, net, dial_mhz, mark_hz)| MarkCase {
+        backend, side, reverse, shift, low, net, dial_mhz, mark_hz,
+    };
+    [
+        // LSB, dial 14085.125: the mark is the low tone below it. 14085125 - 2125 = 14083000.
+        ("afsk", "lsb", false, 170, 2125, None, 14.085125, 14_083_000),
+        ("afsk", "lsb", false, 425, 2125, None, 14.085125, 14_083_000),
+        ("afsk", "lsb", false, 850, 2125, None, 14.085125, 14_083_000),
+        ("afsk", "lsb", false, 170, 1275, None, 14.085125, 14_083_850), // - 1275
+        ("afsk", "lsb", false, 170, 2125, Some(1500.0), 14.085125, 14_083_710), // - (1500 - 85)
+        // Reversed, it is the high tone: low + shift below the dial.
+        ("afsk", "lsb", true, 170, 2125, None, 14.085125, 14_082_830), // - 2295
+        ("afsk", "lsb", true, 425, 2125, None, 14.085125, 14_082_575), // - 2550
+        ("afsk", "lsb", true, 850, 2125, None, 14.085125, 14_082_150), // - 2975
+        ("afsk", "lsb", true, 170, 1275, None, 14.085125, 14_083_680), // - 1445
+        ("afsk", "lsb", true, 170, 2125, Some(1500.0), 14.085125, 14_083_540), // - (1500 + 85)
+        // USB, dial 14080.705: the mark is the high tone above it. 14080705 + 2295 = 14083000.
+        ("afsk", "usb", false, 170, 2125, None, 14.080705, 14_083_000),
+        ("afsk", "usb", false, 425, 2125, None, 14.080705, 14_083_255), // + 2550
+        ("afsk", "usb", false, 850, 2125, None, 14.080705, 14_083_680), // + 2975
+        ("afsk", "usb", false, 170, 1275, None, 14.080705, 14_082_150), // + 1445
+        ("afsk", "usb", false, 170, 2125, Some(1500.0), 14.080705, 14_082_290), // + (1500 + 85)
+        // Reversed, the low tone.
+        ("afsk", "usb", true, 170, 2125, None, 14.080705, 14_082_830), // + 2125
+        ("afsk", "usb", true, 425, 2125, None, 14.080705, 14_082_830),
+        ("afsk", "usb", true, 850, 2125, None, 14.080705, 14_082_830),
+        ("afsk", "usb", true, 170, 1275, None, 14.080705, 14_081_980), // + 1275
+        ("afsk", "usb", true, 170, 2125, Some(1500.0), 14.080705, 14_082_120), // + (1500 - 85)
+        // True FSK: the dial reads the mark, whatever AFSK is set to. Reverse inverts the key line, so
+        // the mark goes out where the space was, a shift below the dial.
+        ("fsk", "lsb", false, 170, 2125, None, 14.083, 14_083_000),
+        ("fsk", "usb", false, 850, 1275, None, 14.083, 14_083_000),
+        ("fsk", "lsb", true, 170, 2125, None, 14.083, 14_082_830),
+        ("fsk", "usb", true, 850, 1275, None, 14.083, 14_082_150),
+        // A Flex in its own RTTY mode: the dial reads the low tone.
+        ("afsk", "rtty", false, 170, 2125, None, 14.083, 14_083_000),
+        ("afsk", "rtty", true, 170, 1275, None, 14.083, 14_082_830),
+    ]
+    .into_iter()
+    .map(case)
+    .collect()
+}
+
+/// ⭐ AN RTTY CONTACT IS LOGGED ON ITS MARK, whichever way it is sent. The contact the auto-sequencer logs
+/// and the contest's row took the lower tone always: a shift low on USB, a shift high with Reverse on LSB.
+#[test]
+fn an_rtty_contact_nexus_logs_is_on_its_mark() {
+    let mut wrong = Vec::new();
+    for c in mark_cases() {
+        let mut e = c.station();
+        let logged = (e.rtty_qso_record("W1AW", &[]).freq_mhz * 1e6).round() as u64;
+        if logged != c.mark_hz {
+            wrong.push(format!("{}: {logged}, not {}", c.name(), c.mark_hz));
+        }
+        let mut s = e.settings().clone();
+        s.fd_active = true;
+        s.fd_class = "3A".into();
+        s.fd_section = "WI".into();
+        e.apply_settings(s);
+        if let Some(center) = c.net {
+            e.rtty_net(center).expect("unkeyed");
+        }
+        e.set_mode("fieldday-run").unwrap();
+        assert!(e
+            .fd_log_manual_submode("W1AW", "1D", "CT", "DIG", "RTTY")
+            .unwrap());
+        let Mode::FieldDay { station, .. } = &e.mode else {
+            panic!("in Field Day");
+        };
+        let row = station.log.qsos().last().expect("a row").on_air_hz;
+        if row != c.mark_hz {
+            wrong.push(format!("{} contest: {row}, not {}", c.name(), c.mark_hz));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// ⭐ …and the log line of the RTTY screen adds what the snapshot says to the dial beside it, so a contact
+/// entered by hand is on its mark too. It was logged on the dial, 2125 Hz above the mark on LSB.
+#[test]
+fn the_snapshot_says_how_far_the_mark_is_from_the_dial() {
+    let mut wrong = Vec::new();
+    for c in mark_cases() {
+        let wire = serde_json::to_value(c.station().snapshot()).unwrap();
+        let radio = &wire["radio"];
+        let dial = radio["dialMhz"].as_f64().expect("a dial");
+        let mark = radio["rttyMarkOffsetHz"].as_f64().map(|o| dial * 1e6 + o);
+        if mark.map(|m| m.round() as u64) != Some(c.mark_hz) {
+            wrong.push(format!("{}: {mark:?}, not {}", c.name(), c.mark_hz));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    // No other section says it: what they log does not move.
+    for section in ["digital", "phone", "cw", "keyboard", "jtty"] {
+        let mut e = station("usb", true);
+        e.set_operating_mode(section, false);
+        let wire = serde_json::to_value(e.snapshot()).unwrap();
+        assert_eq!(wire["radio"].get("rttyMarkOffsetHz"), None, "{section}");
+    }
+}
+
+/// THE BAND OF THE MARK. The top 2 kHz of 30 m, by hand: mark 10148.5, so on LSB the dial is 10150.625,
+/// which is on no band. The mark may be sent there, and its contact is a 30 m one, not one with no band
+/// (which LoTW refuses).
+#[test]
+fn a_contact_with_the_mark_on_30_m_and_the_dial_above_it_is_a_30_m_contact() {
+    let on_the_edge = || {
+        let mut e = station("lsb", false);
+        e.set_frequency(10.144125, "30m", "LSB");
+        e.observe_rig_freq(10_150_625);
+        assert_eq!(
+            e.settings().band,
+            "",
+            "precondition: the dial names no band"
+        );
+        assert!(e.tx_allowed(), "precondition: the signal is inside 30 m");
+        e
+    };
+    // Nexus's own, and one entered on the log line, whose band is the dial's too.
+    let mut own = on_the_edge();
+    own.log_qso(own.rtty_qso_record("W1AW", &[]));
+    let mut typed = on_the_edge();
+    let rec = QsoRecord {
+        freq_mhz: 10.1485,
+        band: String::new(),
+        ..typed.rtty_qso_record("W1AW", &[])
+    };
+    typed.log_form_qso(rec, StateSource::Operator, Vec::new());
+    for (e, how) in [(own, "own"), (typed, "typed")] {
+        let log = e.stored_log();
+        assert_eq!(log.len(), 1, "{how}");
+        assert_eq!((log[0].freq_mhz * 1e6).round(), 10_148_500.0, "{how}");
+        assert_eq!(log[0].band, "30m", "{how}");
     }
 }

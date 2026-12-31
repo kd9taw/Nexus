@@ -26,8 +26,9 @@ import type { SatExcluded } from '../types'
 
 /** Which chip species to draw. `dead` = there is nothing to work here
  * (`.sat-chip.dead`); `stale` = we cannot currently say where it is or what
- * it is doing (`.sat-chip.stale`). Both already exist in both themes. */
-export type SatHealthTone = 'dead' | 'stale'
+ * it is doing (`.sat-chip.stale`); `quiet` = a plain fact about a working
+ * satellite (`.sat-chip.quiet`). All exist in both themes. */
+export type SatHealthTone = 'dead' | 'stale' | 'quiet'
 
 export interface SatHealth {
   /** Chip text. The `.sat-chip` family is uppercased by CSS — keep it short. */
@@ -72,7 +73,15 @@ export function isGoneStatus(status?: string | null): status is string {
 export function satBirdHealth(
   status?: string | null,
   amateur?: boolean | null,
+  receiveOnly?: boolean,
 ): SatHealth | null {
+  // A weather satellite is not a silent amateur bird: it sends, and there is nothing to work.
+  if (receiveOnly && isInOrbitStatus(status))
+    return {
+      label: t('sat.health.receiveOnly.label'),
+      title: t('sat.health.receiveOnly.title'),
+      tone: 'quiet',
+    }
   if (status == null || status === '') return null // never asked — say nothing
   if (isInOrbitStatus(status)) {
     return amateur === false

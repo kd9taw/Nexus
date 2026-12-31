@@ -551,7 +551,12 @@ impl WsjtxUdpSource {
                     // `xdt = t - 0.5` convention and freq as the audio offset.
                     dt: delta_time as f32,
                     freq: delta_freq as f32,
-                    nap: 0,
+                    // The upstream's own mark, so [`Decode::low_confidence`] gives it back.
+                    nap: if low_confidence {
+                        Decode::NAP_UNTOLD
+                    } else {
+                        0
+                    },
                     qual: if low_confidence { 0.0 } else { 1.0 },
                     rv: None,
                     // Carry the upstream app's mode so the feed labels it truly,

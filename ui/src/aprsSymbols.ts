@@ -429,10 +429,13 @@ export const SYMBOL_MIN_ZOOM = 4
  *
  * So the cadence is now EXPLICIT rather than a side effect of allocation. 2 s matches the
  * long-shipped behaviour this replaces; gated so only a visible APRS layer with stations on it pays.
+ *
+ * A tick reads the stations' ages; the canvas is painted when one has aged enough to look different
+ * (MapView `aprsAges`), and at once when the browser has emptied it (MapView `canvasRev`).
  */
 export const APRS_REDRAW_MS = 2000
 
-/** The repaint interval for an APRS map, or `null` when nothing needs repainting. */
+/** The interval of that clock for an APRS map, or `null` when nothing needs repainting. */
 export function aprsRedrawMs(layerVisible: boolean, stationCount: number): number | null {
   return layerVisible && stationCount > 0 ? APRS_REDRAW_MS : null
 }

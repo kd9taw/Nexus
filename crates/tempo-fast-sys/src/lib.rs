@@ -549,7 +549,7 @@ pub struct Ft2DecodeT {
     pub dt: c_float,
     pub freq: c_float,
     pub message: [u8; 38],
-    /// 0 = ordinary decode, 1..=4 = a-priori decode of AP type n.
+    /// 0 = ordinary decode, 1..=3 = a-priori decode of AP type n.
     pub dtype: c_int,
     /// Unused, always 0.
     pub reserved: c_int,

@@ -1,11 +1,12 @@
-//! Spot me: ONE DX cluster spot of the operator's own call on the station's dial, per press, from
+//! Spot me: ONE DX cluster spot of the operator's own call on the station's frequency, per press, from
 //! either of two buttons: the contest screen's and the Spots board's (in every cockpit that shows
 //! it). Both are this one path.
 //!
 //! - **Only a press posts.** [`contest_self_spot`] and [`cluster_self_spot`] are the commands the
 //!   two buttons call; nothing in the app calls either on a timer or on an event, and nothing here
 //!   retries or repeats. A spot is public.
-//! - **Own call and own dial.** Both are read from the station; the caller sends only the comment.
+//! - **Own call and own dial,** or on RTTY the mark ([`crate::self_spot::mark_offset_hz`]). Both are
+//!   read from the station; the caller sends only the comment.
 //! - **ONE cooldown of [`COOLDOWN`]** from the last spot that went, whichever button sent it: a
 //!   second press inside it (a double-click, an impatient retry, the other button) is refused and
 //!   says how long is left. A refused press does not start one.
@@ -103,7 +104,7 @@ pub fn send_with(
     gate: &Gate,
     now: Instant,
     call: &str,
-    dial_hz: u64,
+    freq_hz: u64,
     comment: &str,
     post: impl FnOnce(f64, &str, &str) -> Result<(), String>,
 ) -> Result<Posted, String> {
@@ -111,7 +112,7 @@ pub fn send_with(
     if call.is_empty() || !crate::is_real_call(&call) {
         return Err(NO_CALL.into());
     }
-    let freq_mhz = dial_hz as f64 / 1e6;
+    let freq_mhz = freq_hz as f64 / 1e6;
     if tempo_app::bandplan::band_for_dial(freq_mhz).is_none() {
         return Err(OFF_BAND.into());
     }
@@ -128,7 +129,7 @@ pub fn send_with(
         Ok(()) => {
             *last = Some(now);
             Ok(Posted {
-                freq_khz: dial_hz as f64 / 1000.0,
+                freq_khz: freq_hz as f64 / 1000.0,
                 call,
                 comment,
                 cooldown_secs: COOLDOWN.as_secs(),
@@ -153,15 +154,18 @@ fn post_cluster(_: f64, _: &str, _: &str) -> Result<(), String> {
     Err("test build: nothing is posted".into())
 }
 
-/// May this press spot, by the station's contest and its rules? The station's call and dial when
-/// it may. `confirmed` is the operator's second press after the self-spot warning.
+/// May this press spot, by the station's contest and its rules? The station's call and frequency
+/// (the dial, or on RTTY the mark) when it may. `confirmed` is the operator's second press after the self-spot warning.
 fn station_spot(eng: &Engine, button: Button, confirmed: bool) -> Result<(String, u64), String> {
     let s = eng.settings();
+    let hz = s
+        .dial_hz()
+        .saturating_add_signed(crate::self_spot::mark_offset_hz(eng));
     if !s.fd_active {
         // Outside a contest the Spots board's button spots on one press; the contest screen's
         // belongs to a contest.
         return match button {
-            Button::Spots => Ok((s.mycall.clone(), s.dial_hz())),
+            Button::Spots => Ok((s.mycall.clone(), hz)),
             Button::Contest => Err(NO_CONTEST.into()),
         };
     }
@@ -176,7 +180,7 @@ fn station_spot(eng: &Engine, button: Button, confirmed: bool) -> Result<(String
     if self_spot != SelfSpot::Allowed && !confirmed {
         return Err(SELF_UNCONFIRMED.into());
     }
-    Ok((s.mycall.clone(), s.dial_hz()))
+    Ok((s.mycall.clone(), hz))
 }
 
 /// Either button's press: the station's checks (the Engine lock is released before anything is
@@ -187,12 +191,12 @@ fn spot(
     comment: &str,
     confirmed: Option<bool>,
 ) -> Result<Posted, String> {
-    let (call, dial_hz) = station_spot(
+    let (call, freq_hz) = station_spot(
         &crate::engine_lock(engine),
         button,
         confirmed.unwrap_or(false),
     )?;
-    send_with(&GATE, Instant::now(), &call, dial_hz, comment, post_cluster)
+    send_with(&GATE, Instant::now(), &call, freq_hz, comment, post_cluster)
 }
 
 /// The contest screen's Spot button: the station's call and dial, the operator's comment.
@@ -400,6 +404,23 @@ mod tests {
             spot(&no_call, Button::Spots, "CQ CW", None).unwrap_err(),
             NO_CALL
         );
+    }
+
+    /// On RTTY both buttons spot the MARK: by hand, LSB 14085.125 - 2.125 = 14083.000. PSK keeps the dial.
+    #[test]
+    fn an_rtty_spot_from_either_button_is_on_the_mark() {
+        for (section, want) in [("rtty", 14_083_000), ("keyboard", 14_085_125)] {
+            for (mut e, button) in [
+                (Engine::new("KD9TAW", "EN61", 0), Button::Spots),
+                (contest_engine("arrlvhf_jan"), Button::Spots),
+                (contest_engine("arrlvhf_jan"), Button::Contest),
+            ] {
+                e.set_operating_mode(section, false);
+                e.set_frequency(14.085125, "20m", "LSB");
+                let (_, hz) = station_spot(&e, button, true).unwrap();
+                assert_eq!(hz, want, "{section} {button:?}");
+            }
+        }
     }
 
     /// With Contest mode on, the Spots board's button is held to the running contest's rules

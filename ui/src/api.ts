@@ -4090,7 +4090,9 @@ export async function setOperatingMode(
  * old dial and the UI never sees a half-applied state. `mode` is the section, and comes back as
  * the snapshot's `workView`: 'keyboard' is PSK's, and 'js8' is Digital named for the JS8 screen
  * (`WORK_SECTION`, features/needs.ts). `keepTx`: a HUNT that stays on the POTA / SOTA board leaves
- * Enable TX as it was; opening the cockpit arms it, as every cockpit's opening does. */
+ * Enable TX as it was; opening the cockpit arms it, as every cockpit's opening does. `skimmed`: a spot
+ * from the feed, worked on the screen of the mode its skimmer named, so the station puts the dial where
+ * that screen hears it. */
 export async function workSpot(
   mode: 'digital' | 'phone' | 'cw' | 'rtty' | 'keyboard' | 'js8' | 'jtty',
   freqMhz: number,
@@ -4099,6 +4101,7 @@ export async function workSpot(
   tier?: 'FT8' | 'FT4' | 'JS8',
   park?: { program: string; reference: string } | null,
   keepTx = false,
+  skimmed = false,
 ): Promise<AppSnapshot> {
   // `call` lets the backend look up the spot's pile-up split ("UP 2") and
   // configure rig split automatically. `tier` is the digital
@@ -4118,6 +4121,7 @@ export async function workSpot(
     ...(park ? { park } : {}),
     // Only when asked, so every other Work's wire is unchanged.
     ...(keepTx ? { keepTx } : {}),
+    ...(skimmed ? { skimmed } : {}),
   })
 }
 
@@ -5220,7 +5224,7 @@ export type AprsSource = 'rf' | 'inet' | 'both'
  * packet log is capped by count with no age expiry, so a busy internet feed evicted stations that
  * were still active, and they blinked off until their next beacon. */
 export interface AprsStation {
-  /** Callsign-SSID — the station identity and the store key. */
+  /** Callsign-SSID — the station identity and the store key. An object: its name, and its sender in brackets. */
   call: string
   /** Last known position. Sticky: a later packet without one does not erase it. */
   lat: number | null
@@ -5231,7 +5235,14 @@ export interface AprsStation {
   text: string
   speedKnots: number | null
   courseDeg: number | null
+  /** The path of the most recent packet, whichever way it came: a hop that carried it is marked `*`. */
   path: string[]
+  /** For an object: the station that put it on the map. An object is a place, not a station. */
+  objectBy?: string | null
+  /** The reception that gave the position; null = no position, absent = this Nexus does not say. */
+  posFrom?: AprsReception | null
+  /** The last reception by the radio, with or without a position; null = never on the radio, absent = as above. */
+  rfLast?: AprsReception | null
   raw: string
   /** Most recent packet from this station, either source. Drives the age column and the fade. */
   lastHeardUnix: number
@@ -5248,6 +5259,17 @@ export interface AprsStation {
   /** Where the station has been, oldest first, ending at its current position — one point per
    * distinct position, held to the age window. Absent until the station has moved. */
   track?: AprsTrackPoint[]
+}
+
+/** How one packet reached us, and so what it proves about the way. Only `heard` (the station's own frame, decoded by
+ * this radio) has a way to the operator; `path` is empty on every other. */
+export interface AprsReception {
+  atUnix: number
+  how: 'heard' | 'relayed' | 'relayedInet' | 'inet'
+  /** The station that relayed it, where the packet says. */
+  by: string | null
+  /** The way to us, a hop that carried it marked `*`; empty when direct. */
+  path: string[]
 }
 
 /** One place a station reported, and when (the latest packet that put it there). */
@@ -7114,6 +7136,7 @@ export type PttRefusal =
   | 'vfoB'
   | 'vfoA'
   | 'splitBehindA'
+  | 'satReceiveOnly'
   | 'satUplink'
   | 'satUplinkRefused'
   | 'tuning'

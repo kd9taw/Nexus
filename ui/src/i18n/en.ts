@@ -4492,6 +4492,11 @@ export const EN = {
   'map.hover.aprs.ageSecs': '{{secs}}s ago',
   'map.hover.aprs.ageMins': '{{mins}}m ago',
   'map.hover.aprs.via': ' · via {{path}}',
+  'map.hover.aprs.unplaced': '{{call}} (position unknown)',
+  'map.hover.aprs.relayed': 'relayed by {{call}}',
+  'map.hover.aprs.relayedNet': 'relayed from the internet by {{call}}',
+  'map.hover.aprs.placed': 'placed by {{call}}',
+  'map.hover.aprs.posInet': 'position from APRS-IS {{when}}',
   'map.hover.aprs.direct': ' · direct',
 
   // The map's right-edge insight rail (components/prop/MapInsightRail.tsx). `MUF` is the
@@ -6288,7 +6293,7 @@ export const EN = {
   'contestSetup.sends.none': 'This contest sends nothing you need to fill in.',
   'contestSetup.sends.checking': 'Checking…',
   // `{{ending}}` is the end of the operator's own call: /P, /R, /M or /QRP.
-  'contestSetup.sends.noSlash': 'In Field Day and RTTY Roundup messages, sign without {{ending}}.',
+  'contestSetup.sends.noSlash': 'In Field Day and RTTY Roundup messages on FT8 and FT4, sign without {{ending}} if your license allows it.',
   'contestSetup.entry.title': 'Your entry',
   'contestSetup.entry.sub': 'What your Cabrillo log declares, for the lines {{contest}} writes.',
   'contestSetup.entry.unset': 'Not set',
@@ -7423,6 +7428,9 @@ export const EN = {
 
   // What a bird's catalog record says about it (features/satHealth.ts) — one chip, rendered
   // by every surface that names a bird. SatNOGS is the database's own name.
+  'sat.health.receiveOnly.label': 'receive only',
+  'sat.health.receiveOnly.title':
+    'Weather satellite, receive only: it sends pictures on 137 MHz and there is nothing on it to transmit to. Nexus does not decode these pictures.',
   'sat.health.silent.label': 'silent',
   'sat.health.silent.title':
     'In orbit, but the catalog lists no live amateur transmitter — the pass geometry is real, there is nothing to work on it.',
@@ -8715,6 +8723,8 @@ export const EN = {
   'txLock.splitBehindA': 'TX locked — Nexus is setting the split, and the radio has not confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in Nexus to set the split again.',
   // XIT left on, another radio used, and back: Nexus only remembers it. '+' and '−' are the buttons beside XIT.
   'txLock.rememberedXit': 'TX locked — the radio may have lost the XIT you left on, and one of the two frequencies is outside your privileges. Press + or − beside XIT to resend it, or click XIT to turn it off.',
+  // Names the choice in the Transponder list ('sat.transponder.none.label') as it reads there.
+  'txLock.satReceiveOnly': 'TX locked — the satellite you picked is receive only. In Satellites, pick another one, or let it go with “None — leave the dial to me”.',
   'txLock.satUplink': "TX locked — this satellite's uplink is not set on the radio, so you would transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set the uplink, let the satellite go, or tune away from it. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios.",
   'txLock.satUplinkRefused': "TX locked — the radio did not take this satellite's uplink, so you would transmit on the wrong frequency, usually its downlink. Let the satellite go, or tune away from it. SPLIT on only tries the uplink again. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios. If transmit stays locked then, read the CAT status.",
   'bandPicker.txLock.splitTitle':
@@ -13460,6 +13470,27 @@ export const EN = {
   'aprs.map.labels.title': 'Name every station on the map; a name with no room beside its symbol is left out. Off: only the selected and moving stations.',
   'aprs.map.follow.label': 'Following {{call}}',
   'aprs.map.follow.title': 'Stop following this station',
+  'aprs.map.layer.grid': 'Grid squares',
+  'aprs.map.reach.aria': 'How far the map reaches',
+  'aprs.map.reach.local': 'Local',
+  'aprs.map.reach.local.title': 'Fit the map to the stations heard',
+  'aprs.map.reach.region': 'Region',
+  'aprs.map.reach.region.title': 'Show about {{dist}} each way',
+  'aprs.map.key.rf': 'On my radio',
+  'aprs.map.key.inet': 'Internet only',
+  'aprs.map.key.both': 'Radio and internet',
+  'aprs.map.key.moving': 'Moving',
+  'aprs.map.key.age': 'The ring empties with age',
+  'aprs.map.key.group': 'Grouped: press to open',
+  'aprs.map.group.aria': 'Grouped stations',
+  'aprs.map.group.hover': 'Internet-only stations here: {{count}}. Press to zoom in.',
+  'aprs.map.group.hoverList': 'Internet-only stations here: {{count}}. Press to list them.',
+  'aprs.map.group.list': 'Stations at this position: {{count}}',
+  'aprs.map.group.close': 'Close',
+  'aprs.map.street.title': 'Want streets here?',
+  'aprs.map.street.body': 'An optional download, usually 80 to 280 MB for a square {{dist}} across. The exact size is shown first.',
+  'aprs.map.street.get': 'Get street map',
+  'aprs.map.street.dismiss': 'Do not offer this again',
   'aprs.card.track.label': 'Track',
   'aprs.card.track.value': '{{dist}} in {{age}}',
   'aprs.card.follow': 'Follow',
@@ -13474,6 +13505,7 @@ export const EN = {
   'aprs.card.close': 'Close',
   'aprs.card.source.rf.label': 'Heard on RF',
   'aprs.card.source.rf.detail': 'your receiver decoded this station {{age}} ago',
+  'aprs.card.source.relay.label': 'Relayed on RF',
   'aprs.card.source.inet.label': 'Via APRS-IS',
   'aprs.card.source.inet.detail': 'the internet feed reported it {{age}} ago',
   'aprs.card.source.unknown.label': 'Source unknown',
@@ -13489,6 +13521,7 @@ export const EN = {
   'aprs.card.path.direct': 'direct — no digipeaters in the path',
   'aprs.card.path.requested': 'direct — requested {{path}}, none used',
   'aprs.card.path.digipeated': 'digipeated via {{path}}',
+  'aprs.card.path.internet': 'relayed from the internet',
   'aprs.card.packets.label': 'Packets',
   'aprs.card.packets.value': '{{count}} since {{age}} ago',
   'aprs.card.wx.title': 'Weather',
@@ -13642,7 +13675,7 @@ export const EN = {
     'The waterfall is in its own window — click to bring it back here',
   'operate.waterfall.redock.short': '⧉ Re-dock waterfall',
   'operate.waterfall.redock.waitTitle':
-    'The waterfall is docked again and comes back here when TX is off',
+    'The waterfall is docked again and comes back here when TX is off, or when you click here while nothing is being transmitted',
   'operate.waterfall.redock.held.tx':
     '⧉ Waterfall popped out — space kept while TX is on, freed at TX Off · click to re-dock',
   'operate.waterfall.redock.held.rig':
@@ -13762,6 +13795,9 @@ export const EN = {
   'operate.strip.ifShift.title': "The radio's IF shift is {{hz}} Hz, so FT8 may be hearing through a moved filter. Nexus never sets a shift in DATA, so it does not put this one back: set it to 0 on the Phone screen (in USB or LSB) or on the radio.",
   'operate.strip.contour.label': 'Contour on',
   'operate.strip.contour.title': "The radio's contour is on, so FT8 may be hearing through a dip or lift in its audio. Nexus never sets the contour in DATA, so it does not switch this one off: switch it off on the Phone screen (in USB or LSB) or on the radio.",
+  'operate.strip.deepLate.words': 'Deep runs late. Norm is less work, but hears fewer very weak stations.',
+  'operate.strip.deepLate.short': 'Deep runs late',
+  'operate.strip.deepLate.title': 'On this computer FT2 is often still decoding when the period ends, so stations show late and your answer can go out one turn later. Decode depth Norm is less work for the computer: it hears stations down to about -12 dB about as well as Deep, weaker ones less often. Nexus does not switch by itself: the depth is set with Fast / Norm / Deep on this screen, or in Settings ▸ FT8 and FT4. It is the depth of your other modes too.',
 
   'operate.strip.autoCq.title':
     'Auto CQ is running — calling CQ continuously, working each station that answers, then returning to CQ for the next one. Click S&P to stop.',

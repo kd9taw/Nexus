@@ -36,6 +36,17 @@ describe('the passes a board plans with', () => {
     expect(plannedPasses(view, NOW, none, true).map((x) => x.name)).toEqual(['RS-44', 'ISS', 'OLDSAT'])
   })
 
+  it('a weather satellite, receive only, is offered only once it is a ★', () => {
+    const withMeteor = {
+      birds: [...view.birds, { name: 'METEOR-M2 4', norad: 59051, classes: [], receiveOnly: true }],
+      passes: [pass('METEOR-M2 4', 5, 14, 80, 59051), ...view.passes],
+    } as unknown as SatView
+    for (const favOnly of [true, false])
+      expect(plannedPasses(withMeteor, NOW, none, favOnly)).toEqual(plannedPasses(view, NOW, none, favOnly))
+    const star = { names: new Set(['METEOR-M2 4']), norads: new Set([59051]) }
+    expect(plannedPasses(withMeteor, NOW, star, true).map((x) => x.name)).toEqual(['METEOR-M2 4'])
+  })
+
   it('a bar starts where the pass does on the window and is as long as the pass, clipped to the window', () => {
     const span = PLAN_HOURS * 3600
     const b = barOf(pass('ISS', 120, 12, 38), NOW)
