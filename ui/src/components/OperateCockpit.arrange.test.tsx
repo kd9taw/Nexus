@@ -413,6 +413,24 @@ describe('⊞ Arrange in FT', () => {
     expect([bandSort().value, rosterSort()]).toEqual(['dt', 'Call ▲'])
   })
 
+  it('the Call Roster keeps a station calling me and the one being worked from a hidden country, before and after a move', async () => {
+    // The roster is drawn in two places here, the stock tree and the arranged columns: each is told both calls.
+    localStorage.setItem('nexus.decodes.countryExclude', '["dl"]')
+    localStorage.setItem('nexus.decodes.countryExclude.hideNeeded', '1')
+    const dl = (call: string, calling: string | null) =>
+      ({ ...snap.stations[0], call, country: 'Fed. Rep. of Germany', calling }) as AppSnapshot['stations'][number]
+    const stations = [dl('DL1ABC', null), dl('DL2CAL', 'KD9TAW'), dl('DL3XX', 'W1AW')]
+    const qso = { state: 'Report', dxcall: 'DL1ABC' } as unknown as AppSnapshot['qso']
+    const rows = () => [...lower().querySelectorAll('.operate-roster .or-row')].map((r) => /DL\d[A-Z]+/.exec(r.textContent ?? '')?.[0]).filter(Boolean).sort()
+    render(<Live layoutMode="roster" snapOver={{ stations, qso }} />)
+    await settle()
+    expect(rows()).toEqual(['DL1ABC', 'DL2CAL'])
+    move('rxfreq', 'left', 'roster')
+    await settle()
+    expect(lower().hasAttribute('data-arranged')).toBe(true)
+    expect(rows()).toEqual(['DL1ABC', 'DL2CAL'])
+  })
+
   it('a double-click on a decode calls the station through the cockpit’s own handler, wherever the pane stands', async () => {
     const calls: unknown[][] = []
     const onCall = (...a: unknown[]) => void calls.push(a)

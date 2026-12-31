@@ -591,8 +591,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         on a decode row shows "CQ DX from United States" and "CQ DX from North America" inside
                         the window and topmost; a real click on the continent's Hide them takes away exactly
                         that continent's CQ DX rows, the chip names it, its Clear brings them back, and nothing
-                        is sent. The row check before the choice and a box planted over Hide them must be
-                        caught (controls) (ui/probe/cqdxmenu-probe.mjs; it builds nothing)
+                        is sent. Then its Countries menu at 1366×768, text size Large, in nine languages: the
+                        "even when new" switch and the words under it in view as it opens, every row in reach by
+                        scrolling. The row check before the choice, a box planted over Hide them and a menu held
+                        from scrolling must be caught (controls) (ui/probe/cqdxmenu-probe.mjs; it builds nothing)
   --desktop needchip    the Confirm need chip's word in the real app at 1366×768 in all nine languages, on the FT
                         Call Roster, the Tempo Stations rail and the Needed board: every chip of every row (need
                         chips, the rarity pill) that is whole with the word put back to "LoTW" is whole with the
@@ -1014,6 +1016,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # cardheight (2026-12-30) joined list 2 at one local run's time under load (571 s), and logbook moved from there to
 # list 9: about 2010 s and 2100 s, at most 72 % of the cap with setup.
 # cardclose (2026-12-30) joined list 12, the lightest (1775 s), at one local run's time (about two minutes).
+# cqdxmenu (list 12) opens the Countries menu in nine languages as well since 2026-12-30: about 25 s in one local run, from 15 s.
 DESKTOP_SHARDS=(
   "settings journeys profiles freeboard tempotall"
   "radioframestage sstvlayout contestpick globefills contestlog"

@@ -56,7 +56,7 @@ describe('the slices are what App holds, field for field', () => {
       myGrid: 'EN52',
       myCall: snap.mycall,
     })
-    expect(s.roster).toEqual({ stations: [STATION], slot: 41, band: '20m', tier: 'FT4', myGrid: 'EN52', workingCall: 'K1ABC' })
+    expect(s.roster).toEqual({ stations: [STATION], slot: 41, band: '20m', tier: 'FT4', myGrid: 'EN52', myCall: snap.mycall, workingCall: 'K1ABC' })
     expect(s.qso).toBe(QSO)
     expect(s.radio).toBe(snap.radio)
     expect(s.needs).toBe(NEEDS)

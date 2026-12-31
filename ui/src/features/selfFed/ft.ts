@@ -64,6 +64,8 @@ export interface FtRosterFeed {
   band: string
   tier: Tier
   myGrid: string
+  /** The operator's callsign: the Call Roster never hides the country of a station calling it. */
+  myCall: string
   /** The call the QSO in progress is with, or null. */
   workingCall: string | null
 }
@@ -144,6 +146,7 @@ export function ftSlicesFrom(
       band: r.band,
       tier,
       myGrid: snap.mygrid,
+      myCall: snap.mycall,
       workingCall: snap.qso?.dxcall ?? null,
     },
     qso: snap.qso,

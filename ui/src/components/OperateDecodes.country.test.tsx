@@ -225,10 +225,11 @@ describe('the picker', () => {
     return screen.getByRole('menu')
   }
 
-  it('offers the 18 countries, labelled with their prefixes', () => {
+  it('offers the 18 countries, labelled with their prefixes, after the "even when new" switch', () => {
     mount()
     const items = within(openMenu()).getAllByRole('menuitemcheckbox')
-    expect(items).toHaveLength(18)
+    expect(items).toHaveLength(19)
+    expect(items[0].textContent).toBe("Hide them even when they're new to you")
     const labels = items.map((i) => i.textContent)
     // The prefix is operator vocabulary; the entity behind it is what matches.
     expect(labels).toContain('Germany (DL)')
@@ -286,14 +287,15 @@ describe('the opt-in "hide them even when they are new to you" tick (#680)', () 
     excludeGermany()
     mount({ decodes: [dl({ newBand: true }), fr({ newDxcc: true, country: 'Fed. Rep. of Germany' })] })
     const menu = openMenu()
-    // The note says what the current state does, in both states.
+    // The note says which new ones still show; ticked, the line under the switch says it, once.
     expect(menu.textContent).toMatch(/new entities or band slots still show/i)
     fireEvent.click(tick(menu))
     expect(localStorage.getItem(HIDE_NEEDED_KEY)).toBe('1')
     expect(showsCall('DL1ABC')).toBe(false)
     expect(showsCall('F5XYZ')).toBe(false)
     expect(tick(screen.getByRole('menu')).getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByRole('menu').textContent).toMatch(/hidden even when new/i)
+    const note = screen.getByRole('menu').querySelector('.country-menu-note')?.textContent
+    expect(note).toBe('A view filter only — decoding, logging and alerts are untouched.')
     // Unticking restores today's rule.
     fireEvent.click(tick(screen.getByRole('menu')))
     expect(localStorage.getItem(HIDE_NEEDED_KEY)).toBe('0')
@@ -314,5 +316,45 @@ describe('the opt-in "hide them even when they are new to you" tick (#680)', () 
     expect(showsCall('DL1ABC')).toBe(true)
     expect(showsCall('DL2XYZ')).toBe(true)
     expect(showsCall('KD9TAW')).toBe(true)
+  })
+
+  // #822: the switch used to appear only after a first tick, so an operator looking for it did not find it.
+  it('is there before anything is hidden, says what it does, and says nothing is hidden yet', () => {
+    mount()
+    const menu = openMenu()
+    expect(menu.textContent).toContain('Nothing is hidden yet')
+    const it = tick(menu)
+    expect(it.getAttribute('aria-checked')).toBe('false')
+    const says = document.getElementById(it.getAttribute('aria-describedby') ?? '')?.textContent ?? ''
+    expect(says).toMatch(/new countries and new band slots then stay hidden too, here and in the Call Roster/i)
+    expect(says).toMatch(/calling you, the one you are working and a call whose country is unknown still show/i)
+  })
+
+  it('set before anything is hidden, hides nothing by itself and holds for the first country ticked', () => {
+    mount({ decodes: [dl({ newBand: true }), fr()] })
+    const menu = openMenu()
+    fireEvent.click(tick(menu))
+    expect(localStorage.getItem(HIDE_NEEDED_KEY)).toBe('1')
+    expect(tick(menu).getAttribute('aria-checked')).toBe('true')
+    expect(showsCall('DL1ABC')).toBe(true)
+    expect(showsCall('F5XYZ')).toBe(true)
+    fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'Germany (DL)' }))
+    expect(showsCall('DL1ABC')).toBe(false)
+    expect(showsCall('F5XYZ')).toBe(true)
+    // Something is hidden now, so the menu no longer says that nothing is.
+    expect(menu.textContent).not.toContain('Nothing is hidden yet')
+  })
+
+  it('opening the menu stores nothing: the default stays off', () => {
+    mount()
+    openMenu()
+    expect(localStorage.getItem(HIDE_NEEDED_KEY)).toBeNull()
+  })
+
+  it('still shows a call whose country is unknown', () => {
+    excludeGermany()
+    localStorage.setItem(HIDE_NEEDED_KEY, '1')
+    mount({ decodes: [decode({ from: '1ABC', country: null, message: 'CQ 1ABC', newBand: true })] })
+    expect(showsCall('1ABC')).toBe(true)
   })
 })

@@ -17,8 +17,13 @@
 //     Europe) still there, the status row's chip naming North America, the stored value `hide-continent`;
 //   · clicks the chip's Clear and finds every row back;
 //   · and that nothing was worked or transmitted by any of it (the stub records callStation and every TX call).
+// AND THE COUNTRIES MENU (#822), on Band Activity's chip row, with nothing hidden yet, at 1366×768, text size Large, in all
+// nine languages: as it opens, the "hide them even when they're new" switch and the words under it are whole and topmost,
+// with the line that says nothing is hidden; and scrolling the menu brings every one of its rows, its search box and its
+// foot note whole and topmost.
 // THE CONTROLS, run every time: the row check read BEFORE the choice must report W1AW present (or it cannot see a row
-// that is there), and a box planted over the submenu's "Hide them" must be caught by the topmost check.
+// that is there), a box planted over the submenu's "Hide them" must be caught by the topmost check, and a Countries menu
+// that cannot scroll must read as one with rows out of reach.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 Band Activity never drew
 import { createServer } from 'vite'
@@ -116,7 +121,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage(s) {
+async function openPage(s, extra = {}) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -128,7 +133,7 @@ async function openPage(s) {
   await call('Emulation.setDeviceMetricsOverride', { width: s.w, height: s.h, deviceScaleFactor: s.scale, mobile: false })
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(300)
-  const ls = { 'nexus.workspace': 'dx', 'tempo-theme': 'dark', 'nexus.locale': 'en' }
+  const ls = { 'nexus.workspace': 'dx', 'tempo-theme': 'dark', 'nexus.locale': 'en', ...extra }
   await evaluate(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
   await call('Page.navigate', { url: `${origin}/#operate` })
   // The pointer GLIDES, as a hand's does: a jump straight from a submenu's trigger to its entry skips the path Radix
@@ -226,6 +231,66 @@ for (const s of SIZES) {
   }
 }
 
+// THE COUNTRIES MENU.
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
+const WORDS = `import('/src/i18n/index.ts').then(({ t }) => ['chip.label', 'hideNeeded', 'hideNeeded.hint', 'none'].map((k) => t('hideCountries.' + k)))`
+const vis = `((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0)`
+/** The Countries button in Band Activity's chips, scrolled to; its centre. */
+const opener = (label) => `(() => { const b = [...document.querySelectorAll('.operate-decodes .od-controls button.od-chip')].filter(${vis}).find((e) => e.textContent.startsWith(${JSON.stringify(label)}))
+  if (!b) return null; b.scrollIntoView({ block: 'nearest' }); const q = b.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`
+/** The open menu, read once it holds still: what stands whole and topmost as it opened, and what never does while it scrolls. */
+const reach = `(async () => { const m = [...document.querySelectorAll('.country-menu')].pop(); if (!m) return null
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r()))
+  const was = m.getBoundingClientRect(); await frame(); await frame(); const box = m.getBoundingClientRect()
+  if (/-200%/.test(m.parentElement?.style.transform ?? '') || was.top !== box.top || was.left !== box.left || was.height !== box.height) return null
+  const parts = [...m.querySelectorAll('[role^=menuitem], input, .country-menu-hint, .country-menu-note')]
+  const whole = (e) => { const q = e.getBoundingClientRect(), b = m.getBoundingClientRect()
+    if (q.left < Math.max(0, b.left) || q.top < Math.max(0, b.top) || q.right > Math.min(innerWidth, b.right) || q.bottom > Math.min(innerHeight, b.bottom)) return false
+    const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return !!hit && (hit === e || e.contains(hit)) }
+  m.scrollTop = 0; await frame()
+  const name = (e) => e.textContent || e.placeholder
+  const first = parts.filter(whole).map(name), seen = new Set()
+  for (let y = 0; ; y += 40) { m.scrollTop = y; await frame(); parts.filter(whole).forEach((e) => seen.add(e)); if (m.scrollTop < y) break }
+  m.scrollTop = 0
+  return { first, parts: parts.length, missed: parts.filter((e) => !seen.has(e)).map(name), height: Math.round(box.height), inside: box.top >= 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight } })()`
+let menus = 0
+let controlReach = false
+{
+  // One page, the language switched live; the roster board, where Band Activity is the narrow side pane.
+  const p = await openPage(LAPTOP, { 'nexus-text-size': 'large', 'nexus.operateLayout': 'roster' })
+  for (const loc of LOCALES) {
+    await p.evaluate(`import('/src/i18n/index.ts').then((m) => { m.setLocale(${JSON.stringify(loc)}); return 1 })`)
+    await sleep(300)
+    const [label, tick, hint, none] = await p.evaluate(WORDS)
+    // Band Activity's chips are folded behind its Filters button on a short pane.
+    const fold = await p.evaluate(`(() => { const b = [...document.querySelectorAll('.operate-decodes .od-fold[aria-expanded=false]')].find(${vis}); if (!b) return null; const q = b.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`)
+    if (fold) await p.press(fold)
+    const tag = `Countries, ${loc}`
+    const at = await until(p, opener(label))
+    if (!at) { red(`${tag}: no such button`); continue }
+    await p.press(at)
+    const r = await until(p, reach)
+    if (!r) { red(`${tag}: the menu did not open`); continue }
+    menus++
+    console.log(`${tag}: menu ${r.height} px high, ${r.first.length} of ${r.parts} parts whole as it opens, all but ${r.missed.length} by scrolling`)
+    for (const w of [none, tick, hint]) if (!r.first.includes(w)) red(`${tag}: ${JSON.stringify(w)} is not whole and topmost as the menu opens`)
+    if (!r.inside) red(`${tag}: the menu stands partly outside the window`)
+    if (r.missed.length) red(`${tag}: never whole and topmost at any scroll position: ${JSON.stringify(r.missed)}`)
+    if (loc === 'en') {
+      // CONTROL 3: the menu held from scrolling, over the fit's own inline style.
+      await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'held'; s.textContent = '.country-menu { overflow: clip !important }'; document.head.appendChild(s); return 1 })()`)
+      const held = await until(p, reach)
+      controlReach = (held?.missed.length ?? 0) > 0
+      await p.evaluate(`(document.getElementById('held')?.remove(), 1)`)
+    }
+    await p.press({ x: 5, y: LAPTOP.h - 5 })
+    await until(p, `document.querySelectorAll('[role=menu]').length === 0`)
+  }
+  const sent = await p.evaluate('globalThis.__sent()')
+  if (sent.length) red(`Countries: sent ${JSON.stringify(sent)}`)
+  await p.close()
+}
+
 await browser.close?.()
 await server.close()
 await rm(cacheDir, { recursive: true, force: true }).catch(() => {})
@@ -233,5 +298,7 @@ if (!drew) { console.log('cqdxmenu: ERROR Band Activity never drew'); process.ex
 console.log(`CONTROL — the row check sees W1AW before the choice: ${controlRows ? 'yes' : 'NO'}; a box planted over "Hide them": ${controlCover ? 'caught' : 'NOT caught'}`)
 if (!controlRows) red('CONTROL: the row check did not see W1AW before the choice — it cannot tell a hidden row from a missing one')
 if (!controlCover) red('CONTROL: a box over "Hide them" was not caught — the topmost check cannot fail')
-console.log(reds.length ? `cqdxmenu: FAIL — ${reds.length} red` : `cqdxmenu: PASS — ${drew} sizes, both entries on screen and topmost, Hide by continent hid exactly North America's CQ DX, Clear brought them back, nothing sent, both controls caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+console.log(`CONTROL — a Countries menu that cannot scroll: ${controlReach ? 'caught' : 'NOT caught'}`)
+if (!controlReach) red('CONTROL: a Countries menu held from scrolling lost no row — the reach check cannot fail')
+console.log(reds.length ? `cqdxmenu: FAIL — ${reds.length} red` : `cqdxmenu: PASS — ${drew} sizes, both entries on screen and topmost, Hide by continent hid exactly North America's CQ DX, Clear brought them back, ${menus} Countries menus with the switch in view and every row in reach, nothing sent, every control caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
 process.exit(reds.length ? 1 : 0)
