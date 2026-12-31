@@ -32,9 +32,14 @@ const CAP = 0.45
 const CURTAIN_CAP = 0.6
 /** The most frames a second the light's own motion may ask for. */
 const RATE = Number(/AMBIENT_RATES = \[(\d+)/.exec(await readFile(join(UI, 'src/features/globeLight.ts'), 'utf8'))[1])
-/** The light the heat of these 400 spots put on the screen while it was dots added up, by zoom (radii up): the sum over the 1x frame of what each pixel
- * gained, white at most. Measured 2026-12-30. */
-const WAS = { 0.8: 3128, 1.95: 2642, 3.2: 2161 }
+/** The light the heat of these 400 spots put on the screen while it was dots added up, by device pixels per CSS pixel (the lines over it are one
+ * device pixel wide) and by zoom (radii up): the sum of what each pixel gained, white at most, on a frame HIGH CSS pixels high. Measured
+ * 2026-12-31 on the globe as it drew dots, in this same busy sky at MOMENT. */
+const WAS = { 1: { 0.8: 2834, 1.95: 2481, 3.2: 2115 }, 2: { 0.8: 2915, 1.95: 2615, 3.2: 2256 } }
+const HIGH = 391
+/** When every sky without a `clock` of its own is: a layer lies over the ground, and by day the ground is darker than the city lights by night, so
+ * the same heat adds more light then. Of the hours tried in December and June, it adds the most at 14 and 15 UTC in December. */
+const MOMENT = Date.UTC(2026, 11, 31, 15)
 const PROP = JSON.parse(await readFile(join(UI, 'src/remote-web/__fixtures__/navigation-connect.json'), 'utf8')).prop
 const OVATION = [...inflateSync(Buffer.from(JSON.parse(await readFile(join(UI, 'probe/ovation-grid.json'), 'utf8')).grid, 'base64'))]
   .map((prob, k) => ({ lat: Math.floor(k / 180) * 2 - 90, lon: ((k % 180) * 2 + 180) % 360 - 180, prob }))
@@ -57,7 +62,7 @@ const GRIDS = [...new Set([...some(700, () => square(29 + rnd() * 20, -124 + rnd
 const wedge = { band: '20m', mode: 'Unknown', octant: 'SW', bearingDeg: 230, maxKm: 3000, probability: 0.7, stations: 40, confidence: 'Likely', confidenceScore: 0.7, reciprocalPairs: 3, anomalyZ: 5, onsetSecs: 600, isNew: false, note: '' }
 
 /** The skies. `xray`: the X-rays now (W/m²); `protons`: the cap's absorption (dB at 30 MHz); `from`: where the globe is looked at from;
- * `clock`: the moment it all happens at, where the sun matters; `shine`: the most light
+ * `clock`: the moment it all happens at (MOMENT where it has none); `shine`: the most light
  * the aurora may have in the mean. `kp`: the Kp now; `watch`: NOAA's G watch; `aurora`: what NOAA's chances are multiplied by. */
 const SKIES = {
   quiet: { kp: 2, watch: 0, aurora: 0, spots: [lone(), spot(45, -70, '20m', 60)], decodes: [], openings: [] },
@@ -108,8 +113,21 @@ const LAYERS = JSON.stringify(Object.fromEntries(['spots', 'decodes', 'arcs', 'r
 const GPU = `(() => { for (const G of [WebGLRenderingContext, WebGL2RenderingContext]) { const get = G.prototype.getParameter; G.prototype.getParameter = function (p) { return p === 37446 ? 'ANGLE (probe)' : get.call(this, p) } } })()`
 // The page's clock set to a moment, running on from there.
 const clockAt = (ms) => `(() => { const real = Date, off = ${ms} - real.now(); window.Date = class extends real { constructor(...a) { if (a.length) super(...a); else super(real.now() + off) } static now() { return real.now() + off } } })()`
-// A graphics card that needs `ms` for a frame, as its fences tell it.
-const cardOf = (ms) => `(() => { const G = WebGL2RenderingContext.prototype, at = new WeakMap(), fence = G.fenceSync, ask = G.getSyncParameter; G.fenceSync = function (...a) { const f = fence.apply(this, a); if (f) at.set(f, performance.now()); return f }; G.getSyncParameter = function (f, k) { return k === this.SYNC_STATUS ? (performance.now() - at.get(f) >= ${ms} ? this.SIGNALED : this.UNSIGNALED) : ask.call(this, f, k) } })()`
+// A graphics card that needs `ms` for a frame, as its fences tell it, on a computer that needs nothing: the globe times a frame by the page's
+// clock, so the time this machine takes to draw it and to come back to it is taken out of that clock. A busy test machine judges the same.
+const cardOf = (ms) => `(() => {
+  const G = WebGL2RenderingContext.prototype, at = new WeakMap(), fence = G.fenceSync, ask = G.getSyncParameter, real = performance.now.bind(performance)
+  let lost = 0
+  const now = performance.now = () => real() - lost
+  G.fenceSync = function (...a) { const f = fence.apply(this, a); lost += now() - (window.__drawnFrom ?? now()); if (f) at.set(f, now()); return f }
+  G.getSyncParameter = function (f, k) {
+    if (k !== this.SYNC_STATUS) return ask.call(this, f, k)
+    const late = now() - at.get(f) - ${ms}
+    if (late < 0) return this.UNSIGNALED
+    lost += late
+    return this.SIGNALED
+  }
+})()`
 // three.js announces each renderer to this object (its own devtools hook): the scene, the camera and the frame drawn before the bloom are read there.
 const HOOK = `(() => {
   const d = window.__THREE_DEVTOOLS__ = new EventTarget()
@@ -118,7 +136,7 @@ const HOOK = `(() => {
     if (!r.render) return
     const was = r.render
     r.render = function (scene, camera) {
-      if (camera.isPerspectiveCamera && !window.__own) { window.__frames++; window.__globe = { r, scene, camera, target: r.getRenderTarget() } }
+      if (camera.isPerspectiveCamera && !window.__own) { window.__drawnFrom = performance.now(); window.__frames++; window.__globe = { r, scene, camera, target: r.getRenderTarget() } }
       return was.call(this, scene, camera)
     }
   })
@@ -193,7 +211,7 @@ const HOOK = `(() => {
       G.size = [bare.w, bare.h]
       for (let p = 0; p < bare.lum.length; p++) { if (Math.abs(noLines.lum[p] - plain.lum[p]) <= .02) continue; const d = differ(bare, plain, p); if (d > .15) { n++; was += d; is += Math.min(d, differ(under, noLines, p)) } }
       const r3 = (v) => Array.isArray(v) ? v.map(r3) : +v.toFixed(3)
-      return { hot, brightest: r3(brightest), heat: r3(most(heat)), sum: Math.round(sum / devicePixelRatio ** 2), aurora: r3(most(aurora)), glow: r3(most(glow)), busy: r3(on(heat, ${JSON.stringify(beside(BUSY))})), lone: r3(on(heat, ${JSON.stringify(beside(LONE))})), step: r3(step), covers, lines: n > 50 ? r3(is / was) : null, veil: lies ? { lies, tint: r3(tint.map((v) => v / lies)), lines: crossed > 50 ? r3(keeps / stood) : null } : null, shine: r3(shine / (covers || 1)) }
+      return { hot, brightest: r3(brightest), heat: r3(most(heat)), sum: Math.round(sum * (${HIGH} / bare.h) ** 2), aurora: r3(most(aurora)), glow: r3(most(glow)), busy: r3(on(heat, ${JSON.stringify(beside(BUSY))})), lone: r3(on(heat, ${JSON.stringify(beside(LONE))})), step: r3(step), covers, lines: n > 50 ? r3(is / was) : null, veil: lies ? { lies, tint: r3(tint.map((v) => v / lies)), lines: crossed > 50 ? r3(keeps / stood) : null } : null, shine: r3(shine / (covers || 1)) }
     },
     // The same lines on the finished screen, bloom and all: how far a line stands from the ground beside it (0 to 1, the middle one of them all).
     async read(png) {
@@ -218,7 +236,7 @@ async function open(sky, { scale = 1, theme = 'dark', reduced = false, card = nu
   const p = await app.openPage('connect', { ...size, scale }, { ...SEEN, 'tempo-theme': theme, 'probe.sky': sky, 'nexus.connect.intents': JSON.stringify({ dx: { map: '3d' } }), 'nexus.connect.globe3d.layers': LAYERS })
   await p.call('Page.enable', {})
   if (reduced) await p.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-  for (const source of [GPU, HOOK, ...(SKIES[sky].clock ? [clockAt(SKIES[sky].clock)] : []), ...(card ? [cardOf(card)] : [])]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
+  for (const source of [GPU, HOOK, clockAt(SKIES[sky].clock ?? MOMENT), ...(card ? [cardOf(card)] : [])]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
   await p.call('Page.reload', {})
   const need = `!!window.__globe && !!__glow.named(/^coast$/).length && !!__glow.named(/:heat$/).length` + (SKIES[sky].aurora ? ` && !!__glow.named(/:aurora$/).length` : '') + (SKIES[sky].decodes.length ? ` && !!__glow.named(/^light:heard$/).length` : '')
     + (SKIES[sky].xray || SKIES[sky].protons ? ` && !!__glow.named(/:(flare|pca)$/).length` : '')
@@ -232,7 +250,7 @@ async function open(sky, { scale = 1, theme = 'dark', reduced = false, card = nu
   return p
 }
 /** One view against every promise; true where all hold. */
-function judge(tag, m, { aurora, shine, crowd, alt, veil }) {
+function judge(tag, m, { aurora, shine, crowd, scale, alt, veil }) {
   say(`${tag}: ${JSON.stringify(m)}`)
   const was = code
   const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -242,7 +260,7 @@ function judge(tag, m, { aurora, shine, crowd, alt, veil }) {
   if (m.glow > CAP) red(`CAP ${tag}: the aurora's glow on the ground adds ${m.glow} (cap ${CAP})`)
   if (m.aurora > CURTAIN_CAP) red(`CAP ${tag}: the aurora with its curtains adds ${m.aurora} (cap ${CURTAIN_CAP})`)
   if (shine && m.shine > shine) red(`CAP ${tag}: the aurora with its curtains has ${m.shine} of light in the mean (at most ${shine})`)
-  if (crowd && m.sum > WAS[alt] / 2) red(`DIM ${tag}: the band heat puts ${m.sum} of light on the screen (it was ${WAS[alt]}, half of that at most)`)
+  if (crowd && m.sum > WAS[scale][alt] / 2) red(`DIM ${tag}: the band heat puts ${m.sum} of light on the screen (it was ${WAS[scale][alt]}, half of that at most)`)
   if (m.lone[2] < 0.02) red(`SEEN ${tag}: a lone 40 m spot's warmth is gone (${m.lone})`)
   if (crowd && !(lum(m.busy) > 1.5 * lum(m.lone))) red(`SEEN ${tag}: a busy place is no warmer than one spot (${m.busy} against ${m.lone})`)
   if (crowd && !(m.busy[2] > 1.5 * m.busy[1] && m.busy[1] > 1.5 * m.busy[0])) red(`SEEN ${tag}: the busy place has lost 40 m's blue (${m.busy})`)
@@ -282,7 +300,7 @@ try {
       await p.evaluate('__glow.layers(0); 1'); await wake()
       m.bare = await stands()
       await p.evaluate('__glow.layers(1); 1')
-      judge(`${sky}, ${alt} radii up, ${scale}x, ${theme}`, m, { aurora: SKIES[sky].aurora > 0, shine: SKIES[sky].shine, crowd: SKIES[sky].spots.length > 100, alt, veil: SKIES[sky].xray ? 'flare' : SKIES[sky].protons ? 'polar cap' : null })
+      judge(`${sky}, ${alt} radii up, ${scale}x, ${theme}`, m, { aurora: SKIES[sky].aurora > 0, shine: SKIES[sky].shine, crowd: SKIES[sky].spots.length > 100, scale, alt, veil: SKIES[sky].xray ? 'flare' : SKIES[sky].protons ? 'polar cap' : null })
     }
     if (sky === 'watch' && scale === 1) {
       const was = code
