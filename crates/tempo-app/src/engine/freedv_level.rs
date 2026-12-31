@@ -16,7 +16,7 @@
 //! - **A plain ceiling** where it has a ratio of 20 to 1 from the same -1.5 dBFS.
 //!
 //! ⛔ Samples in, as many samples out: it can neither key nor end an over. The voice comes out
-//! [`DELAY`] samples late, 4 ms.
+//! 63 samples late, 4 ms.
 use super::freedv_tx::{SPEECH, SPEECH_RATE};
 use crate::freedv_native::FreedvMicWord;
 use std::collections::VecDeque;
@@ -38,18 +38,18 @@ const OVER_THE_ROOM_DB: f32 = 8.0;
 const UNDER_THE_VOICE_DB: f32 = 10.0;
 /// The pieces that make 400 ms, and five seconds.
 const MOMENT: usize = 10;
+const MEMORY: usize = 125;
 /// A voice has a pitch, from 70 to 400 Hz: this many of those 400 ms' pieces repeat themselves that
 /// closely. A fan that starts and a keyboard are as loud and have none.
 const SHORTEST: usize = 40;
 const LONGEST: usize = 228;
 const ALIKE: f32 = 0.7;
 const PITCHED: usize = 3;
-const MEMORY: usize = 125;
 
 /// -1.5 dBFS: no sample leaves here above it.
 const CEILING: f32 = 0.841_395;
+/// The samples it looks at, so the voice comes out one fewer late.
 const WINDOW: usize = 64;
-pub(super) const DELAY: usize = WINDOW - 1;
 /// The way back up, with a time constant of 0.25 s, for each sample.
 const BACK: f32 = 1.0 / (0.25 * SPEECH_RATE as f32);
 

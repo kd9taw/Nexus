@@ -8,6 +8,8 @@ use crate::mic::{MicTick, PC_MIC};
 use std::time::{Duration, Instant};
 
 const RATE: usize = SPEECH_RATE as usize;
+/// The samples the voice comes out late.
+const DELAY: usize = WINDOW - 1;
 
 /// In FreeDV with PTT held, on a radio that is not keyed yet.
 fn pressed() -> Engine {
