@@ -187,6 +187,27 @@ describe('the RTTY cockpit can log a contact by hand', () => {
     expect(rec.band).toBe('20m')
     expect(rec.rstSent).toBe('599') // the digital report, like PSK and CW — not phone's 59
   })
+
+  // By hand: LSB 14085.125 - 2.125 = 14083.000; USB 14080.705 + 2.295 = 14083.000; reversed on LSB
+  // 14085.125 - 2.295 = 14082.830; FSK, the dial. A station older than the field says nothing: the dial.
+  it.each([
+    ['AFSK on LSB', 14.085125, -2125, 14.083],
+    ['AFSK on USB', 14.080705, 2295, 14.083],
+    ['AFSK on LSB, reversed', 14.085125, -2295, 14.08283],
+    ['true FSK', 14.083, 0, 14.083],
+    ['an older station', 14.085125, undefined, 14.085125],
+  ])('logs the MARK, not the dial: %s', async (_how, dialMhz, rttyMarkOffsetHz, want) => {
+    await renderCockpit({ ...snap, radio: { ...snap.radio, dialMhz, rttyMarkOffsetHz } } as unknown as AppSnapshot)
+    const pane = document.querySelector('[data-pane="log"]') as HTMLElement
+    await act(async () => {
+      fireEvent.change(pane.querySelector('.le-call') as HTMLInputElement, { target: { value: 'w1abc' } })
+    })
+    await act(async () => {
+      fireEvent.click(pane.querySelector('.le-log-btn') as HTMLElement)
+    })
+    await waitFor(() => expect(logQso).toHaveBeenCalled())
+    expect(logQso.mock.calls[0][0].freqMhz).toBe(want)
+  })
 })
 
 describe('the RTTY cockpit works FIELD DAY (all-mode FD, digital class)', () => {

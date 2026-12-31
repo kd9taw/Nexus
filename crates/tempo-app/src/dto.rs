@@ -2750,6 +2750,10 @@ pub struct RadioStatus {
     /// Transmit audio offset (Hz) — the red waterfall marker.
     #[serde(default = "default_offset")]
     pub tx_offset_hz: f32,
+    /// RTTY's mark from the dial (Hz, negative below it), which the RTTY screen's log line adds to
+    /// the dial (`Engine::rtty_mark_offset_hz`). ABSENT outside the RTTY section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rtty_mark_offset_hz: Option<f64>,
     /// Keep TX offset fixed when RX changes (WSJT-X "Hold Tx Freq").
     #[serde(default)]
     pub hold_tx_freq: bool,

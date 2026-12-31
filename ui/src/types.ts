@@ -2592,6 +2592,9 @@ export interface RadioStatus {
   rxOffsetHz: number
   /** Transmit audio offset (Hz) — the red waterfall marker. */
   txOffsetHz: number
+  /** RTTY's mark from the dial (Hz, negative = below), which is what an RTTY contact is logged on.
+   *  Only while the station is on RTTY; absent from an older station too: then the dial is logged. */
+  rttyMarkOffsetHz?: number
   /** Keep the TX offset fixed when RX changes ("Hold Tx Freq"). */
   holdTxFreq: boolean
   /** Skip Tx1: answering a CQ opens with the report. The station's own session flag, so a

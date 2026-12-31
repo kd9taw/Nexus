@@ -462,6 +462,7 @@ impl AppState {
                 beacon: false,
                 rx_offset_hz: 1500.0,
                 tx_offset_hz: 1500.0,
+                rtty_mark_offset_hz: None,
                 hold_tx_freq: false,
                 skip_tx1: false,
                 clock_offset_ms: None,

@@ -132,6 +132,32 @@ impl Engine {
         self.rtty_tx_mark_hz() - dial_reads
     }
 
+    /// Where the MARK goes out from the dial, Hz, negative below it. By convention an RTTY frequency
+    /// is the mark's, not the dial's, and that is what a contact is logged on.
+    ///
+    /// The mark is the lower tone, or with the tones swapped (USB, or Reverse on LSB) the upper one, on
+    /// the side of the dial the radio reports or is commanded, else the one chosen. Under true FSK the
+    /// dial reads the mark, and Reverse inverts the key line: the mark is then the lower of the two.
+    pub fn rtty_mark_offset_hz(&self) -> f64 {
+        let fsk = self.rtty_fsk();
+        let low = if fsk {
+            0.0
+        } else {
+            self.rtty_mark_from_dial_hz()
+        };
+        let swap = if self.rtty_reverse() {
+            f64::from(self.rtty_shift_hz())
+        } else {
+            0.0
+        };
+        let usb = || self.settings.rtty_afsk_usb();
+        if !fsk && self.rtty_afsk_usb_side().unwrap_or_else(usb) {
+            low + swap
+        } else {
+            -(low + swap)
+        }
+    }
+
     /// What the radio must report before a key and through the over, while the RTTY section runs in
     /// the radio's own RTTY mode: `(mark, shift, low tone sent, frequency)`, Hz. `None` otherwise.
     pub fn rtty_radio_tones(&self) -> Option<(u32, u32, f32, u64)> {
