@@ -657,7 +657,7 @@ this bundled copy (§7), so CAT works offline. Hamlib is GPL/LGPL — compatible
 Nexus's GPLv3.
 
 `resources/freedv/*` is bundled the same way on every platform: `nexus-radev2`, the program that
-decodes RADEV2, built from `vendor/` by `scripts/build-freedv-helper.sh`, with the license texts of
+receives and sends RADEV2, built from `vendor/` by `scripts/build-freedv-helper.sh`, with the license texts of
 `licenses/freedv/`. `src-tauri/build.rs` refuses a release build without it, and
 `scripts/check-freedv-package.sh` looks for it in each finished package.
 

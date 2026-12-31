@@ -1,7 +1,7 @@
 //! While FreeDV is Phone's mode nothing but Tune may key the radio, whoever asks, and whoever has
 //! not picked it notices nothing. And FreeDV ends where the radio goes to FM.
 use super::*;
-use crate::freedv_native::FreedvTxRefusal;
+use crate::freedv_native::{FreedvHelper, FreedvNativeDto, FreedvTxRefusal};
 use crate::mic::{MicFeed, MicFrame, MicTick, MIC, PC_MIC};
 use crate::remote_control::ptt_hold::PttHold;
 use crate::remote_control::transmit::TransmitAuthority;
@@ -153,19 +153,29 @@ fn anything_keys(e: &mut Engine) -> bool {
         || e.tx_owner().is_some_and(|o| o != TxOwner::Tune)
 }
 
+/// In a build that receives only, and in one that sends FreeDV with its program running: there PTT with
+/// this computer's microphone arms an over, and the plain voice pushed into it here keys nothing.
 #[test]
 fn in_freedv_nothing_keys_but_tune() {
     let mut wrong = String::new();
     for road in &ROADS {
-        for freedv in [false, true] {
+        for (freedv, sends) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut e = station(road.set);
+            if sends {
+                e.build_freedv_transmit_for_test();
+            }
             e.select_freedv(freedv);
+            e.freedv_link().show(FreedvNativeDto {
+                helper: FreedvHelper::Ready,
+                ..Default::default()
+            });
             e.freedv_tick();
             assert!(e.tx_enabled() && e.freedv_link().selected() == freedv);
             let keyed = (road.key)(&mut e);
-            eprintln!("FreeDV {freedv} | {} | keys {keyed}", road.what);
+            let what = format!("FreeDV {freedv}, sends it {sends}, {}", road.what);
+            eprintln!("{what} | keys {keyed}");
             if keyed != (!freedv || road.what == TUNE) {
-                wrong += &format!("FreeDV {freedv}, {}: keyed {keyed}\n", road.what);
+                wrong += &format!("{what}: keyed {keyed}\n");
             }
         }
     }
@@ -292,7 +302,7 @@ fn a_refused_key_says_that_it_is_freedv() {
 /// A release and every stop go out in FreeDV, whatever its program does.
 #[test]
 fn a_release_and_a_stop_are_never_refused_in_freedv() {
-    use crate::freedv_native::{FreedvHelper::*, FreedvNativeDto};
+    use crate::freedv_native::FreedvHelper::*;
     for helper in [Ready, NotAnswering, GaveUp, Absent] {
         let mut e = station(|_| ());
         e.select_freedv(true);
@@ -317,12 +327,17 @@ fn a_release_and_a_stop_are_never_refused_in_freedv() {
 }
 
 /// ⛔ Whatever its program does, given up included, where the radio's plain sound is in the speaker
-/// again: no way of keying is let through, and a pick of another mode lets PTT key at once.
+/// again: no way of keying is let through, and a pick of another mode lets PTT key at once. In a build
+/// that sends FreeDV too, but for the one over it is for: this computer's microphone, the program ready.
 #[test]
 fn whatever_the_program_does_a_key_is_refused_until_freedv_is_left() {
-    use crate::freedv_native::{FreedvHelper::*, FreedvNativeDto};
-    for helper in [Starting, Ready, NotAnswering, Restarting, GaveUp, Absent] {
+    use crate::freedv_native::FreedvHelper::*;
+    let programs = [Starting, Ready, NotAnswering, Restarting, GaveUp, Absent];
+    for (helper, sends) in programs.into_iter().flat_map(|p| [(p, false), (p, true)]) {
         let show = |e: &mut Engine| {
+            if sends {
+                e.build_freedv_transmit_for_test();
+            }
             e.select_freedv(true);
             e.freedv_link().show(FreedvNativeDto {
                 helper,
@@ -333,13 +348,21 @@ fn whatever_the_program_does_a_key_is_refused_until_freedv_is_left() {
         for road in ROADS.iter().filter(|r| r.what != TUNE) {
             let mut e = station(road.set);
             show(&mut e);
-            assert!(!(road.key)(&mut e), "{helper:?}: {}", road.what);
-            assert!(!anything_keys(&mut e), "{helper:?}: {}", road.what);
+            assert!(!(road.key)(&mut e), "{helper:?} {sends}: {}", road.what);
+            let its_over = e.freedv_over().is_some();
+            let may = sends && helper == Ready && road.what.contains("this computer's");
+            assert_eq!(its_over, may, "{helper:?} {sends}: {}", road.what);
+            assert!(may || !anything_keys(&mut e), "{helper:?}: {}", road.what);
         }
         let mut e = station(|_| ());
         show(&mut e);
         let shown = e.snapshot().freedv_native.unwrap();
-        assert_eq!(shown.refusal, Some(FreedvTxRefusal::NotYet), "{helper:?}");
+        let why = match (sends, helper) {
+            (false, _) => FreedvTxRefusal::NotYet,
+            (true, Ready) => FreedvTxRefusal::NoMic,
+            (true, _) => FreedvTxRefusal::NotRunning,
+        };
+        assert_eq!(shown.refusal, Some(why), "{helper:?} {sends}");
         e.request_sideband_override(Some("LSB"));
         e.set_ptt(true);
         assert!(e.manual_ptt(), "{helper:?}: LSB keys at once");
