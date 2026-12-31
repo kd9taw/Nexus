@@ -32,7 +32,7 @@
 //! ⚠️ **The file is outside data, and one bad row costs one row**: [`read`] leaves out a row it
 //! cannot use, such as one with a date form of a later build, and keeps the rest. [`check`], run
 //! before the file is changed or published (`contest-calendar-check`), is strict: a row the app
-//! would leave out, and a name it would pass over, are faults there.
+//! would leave out, a name it would pass over, and one contest under two ids are faults there.
 
 use crate::fd_rules::{
     dates::{contests_between, unix_from_text, window_from_text, window_text, DateRule},
@@ -228,6 +228,15 @@ pub fn read(text: &str) -> Result<(Vec<CalendarContest>, Vec<String>), String> {
     rows(text).map(|rows| split(&rows))
 }
 
+/// A name to compare: capitals, signs and the word "contest" aside.
+fn same(a: &str, b: &str) -> bool {
+    let plain = |name: &str| {
+        let name = name.to_lowercase().replace("contest", "");
+        name.replace(|c: char| !c.is_alphanumeric(), "")
+    };
+    plain(a) == plain(b)
+}
+
 /// ⭐ **Every fault of a list, one line each**; empty is a list that may go out. Strict where
 /// [`read`] is lenient, and it holds each date rule to the dates the sponsor published.
 pub fn check(text: &str) -> Vec<String> {
@@ -246,11 +255,24 @@ pub fn check(text: &str) -> Vec<String> {
         }
     }
     let logged = rulesets();
-    for c in &contests {
-        if logged
-            .iter()
-            .any(|r| r.event == c.id || r.meta.name == c.name)
-        {
+    for (at, c) in contests.iter().enumerate() {
+        let twin = |o: &&CalendarContest| same(&o.name, &c.name) || same(&o.short, &c.short);
+        if let Some(o) = contests[..at].iter().find(twin) {
+            faults.push(format!(
+                "{}: the same contest as {}, by its name",
+                c.id, o.id
+            ));
+        }
+        faults.extend(c.dates.short_years().map(|(year, own, by_rule)| {
+            format!(
+                "{}: overrides {year} has {own} of the {by_rule} windows of that year (a correction \
+                 names them all)",
+                c.id
+            )
+        }));
+        if logged.iter().any(|r| {
+            r.event == c.id || same(&r.meta.name, &c.name) || same(&r.meta.short, &c.short)
+        }) {
             faults.push(format!(
                 "{}: Nexus logs it, so its rules have its dates",
                 c.id

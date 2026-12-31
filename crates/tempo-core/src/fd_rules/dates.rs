@@ -15,7 +15,7 @@
 //! | `nth_full` / `last_full` | the Saturday of that full weekend | `month`, `n` 1 to 4 |
 //! | `nth_weekday` / `last_weekday` | that weekday of the month | `month`, `weekday`, `n` 1 to 5 |
 //! | `date` | the same date every year | `month`, `day` |
-//! | `weekly` | that weekday, every week | `weekday` |
+//! | `weekly` | that weekday, every week | `weekday`; no `overrides` |
 //! | `listed` | none: the sponsor names the dates year by year | `overrides` and nothing else |
 //!
 //! * `every_month`: `true` in place of `month`, for the first four forms ("the fourth Wednesday of
@@ -24,7 +24,7 @@
 //!   `start_minute`, `duration_hours`, `duration_minutes`; only `start_hour_utc` is required.
 //! * `never_on` `{month, day}`: the rule's day is never that date, and a count goes on without it
 //!   ("first full weekend of January, but never on January 1"); a weekly contest skips it.
-//! * `overrides`: one year's own windows, all of them, in place of the rule's; `[]` is a year
+//! * `overrides`: one year's own windows, ALL of them, in place of the rule's; `[]` is a year
 //!   it does not run. "2027 runs a week later" is
 //!   `"overrides": { "2027": ["2027-02-05 22:00 to 2027-02-07 22:00"] }` ([`window_from_text`]).
 //!
@@ -33,10 +33,10 @@
 //!
 //! ⚠️ **A new meaning is a new `form`, never a new key or value inside one of these.** A form
 //! this build does not know is `None` from [`DateRule::parse`], so its reader can leave that one
-//! contest out, or fall back; an unknown key inside a known form is an error, because passed over
-//! it would show a wrong date. This is also why a rules file carries a new form under
-//! `window.dates` and never as a new `weekend` word: released builds refuse the WHOLE file over an
-//! unknown `weekend`, and ignore a key they do not know.
+//! contest out, or fall back; a key the form does not use, known elsewhere or not, is an error,
+//! because passed over it would show a wrong date. This is also why a rules file carries a new
+//! form under `window.dates` and never as a new `weekend` word: released builds refuse the WHOLE
+//! file over an unknown `weekend`, and ignore a key they do not know.
 
 use super::{
     civil_year_of_unix, days_from_civil, days_in_month, rulesets, weekday, EventWindow, SATURDAY,
@@ -235,10 +235,23 @@ impl DateRule {
     /// Read one `dates` block. `Ok(None)` is a `form` this build does not know.
     pub fn parse(json: &serde_json::Value) -> Result<Option<Self>, String> {
         // The form is read alone first: what stands beside one of a later build may have any shape.
-        match json["form"].as_str().ok_or("no form")? {
-            "nth_full" | "last_full" | "nth_weekday" | "last_weekday" | "date" | "weekly"
-            | "listed" => {}
+        let form = json["form"].as_str().ok_or("no form")?;
+        let names = match form {
+            "nth_full" => "month every_month n never_on parts overrides",
+            "last_full" => "month every_month never_on parts overrides",
+            "nth_weekday" => "month every_month weekday n never_on parts overrides",
+            "last_weekday" => "month every_month weekday never_on parts overrides",
+            "date" => "month day never_on parts overrides",
+            "weekly" => "weekday never_on parts",
+            "listed" => "overrides",
             _ => return Ok(None),
+        };
+        let used = |name: &str| name == "form" || names.split(' ').any(|n| n == name);
+        let mut given = json.as_object().into_iter().flat_map(|o| o.keys());
+        if let Some(name) = given.find(|name| !used(name)) {
+            return Err(format!(
+                "{name:?} with the form {form:?} (it takes {names})"
+            ));
         }
         let s: DateSpec =
             serde::Deserialize::deserialize(json).map_err(|e: serde_json::Error| e.to_string())?;
@@ -269,9 +282,6 @@ impl DateRule {
             },
             _ => DayRule::Listed,
         };
-        if s.every_month && matches!(day, DayRule::Date { .. } | DayRule::Weekly { .. }) {
-            return Err(format!("every_month with the form {:?}", s.form));
-        }
         let never_on = s.never_on.map(|d| check_date(d.month, d.day)).transpose()?;
         let parts = s
             .parts
@@ -279,17 +289,14 @@ impl DateRule {
             .map(PartSpec::checked)
             .collect::<Result<Vec<_>, _>>()?;
         if day == DayRule::Listed {
-            if s.overrides.is_empty() || !parts.is_empty() {
-                return Err("a listed contest has its windows in overrides, and no parts".into());
+            if s.overrides.is_empty() {
+                return Err("a listed contest has its windows in overrides".into());
             }
         } else if parts.is_empty() || parts.len() > MAX_PARTS {
             return Err(format!("{} parts (1 to {MAX_PARTS})", parts.len()));
         }
         if parts.windows(2).any(|p| p[0].0 + p[0].1 > p[1].0) {
             return Err("parts overlap or are out of order".into());
-        }
-        if matches!(day, DayRule::Weekly { .. }) && !s.overrides.is_empty() {
-            return Err("overrides are a year's own dates, and this one is weekly".into());
         }
         let mut overrides = BTreeMap::new();
         for (key, windows) in s.overrides {
@@ -375,12 +382,23 @@ impl DateRule {
         self.overrides.values().flatten().copied()
     }
 
+    /// The years whose own windows are fewer than the rule gives, as `(year, own, by the rule)`:
+    /// whoever wrote them named what moved and lost the rest. A year of none is one it does not run.
+    pub(crate) fn short_years(&self) -> impl Iterator<Item = (u16, usize, usize)> + '_ {
+        let count = |(year, own): (&u16, &Vec<_>)| (*year, own.len(), self.by_rule(*year).len());
+        let years = self.overrides.iter().map(count);
+        years.filter(|&(_, own, by_rule)| own > 0 && own < by_rule)
+    }
+
     /// Every window whose day is in `year`, in order. The first can begin in the old year and the
     /// last can end in the next one.
     pub fn windows_in(&self, year: u16) -> Vec<EventWindow> {
-        if let Some(own) = self.overrides.get(&year) {
-            return own.clone();
-        }
+        let own = self.overrides.get(&year);
+        own.cloned().unwrap_or_else(|| self.by_rule(year))
+    }
+
+    /// [`windows_in`](Self::windows_in) without `overrides`.
+    fn by_rule(&self, year: u16) -> Vec<EventWindow> {
         self.days_of(year)
             .into_iter()
             .flat_map(|day| {

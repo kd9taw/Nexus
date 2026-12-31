@@ -539,6 +539,49 @@ fn a_misspelled_name_is_refused() {
     }
 }
 
+/// A name of another form is refused too: `nth_full` with a weekday would show the Saturday of a
+/// contest that runs on a Sunday.
+#[test]
+fn a_name_the_form_does_not_use_is_refused() {
+    let part = json!([{ "start_hour_utc": 0, "duration_hours": 24 }]);
+    let full = json!({ "form": "nth_full", "month": 1, "n": 1, "parts": part });
+    let last_full = json!({ "form": "last_full", "month": 1, "parts": part });
+    let nth = json!({ "form": "nth_weekday", "month": 1, "weekday": "sun", "n": 1, "parts": part });
+    let last = json!({ "form": "last_weekday", "month": 1, "weekday": "sun", "parts": part });
+    let date = json!({ "form": "date", "month": 1, "day": 1, "parts": part });
+    let weekly = json!({ "form": "weekly", "weekday": "sun", "parts": part });
+    let listed = json!({ "form": "listed",
+        "overrides": { "2027": ["2027-01-30 00:00 to 2027-01-31 00:00"] } });
+    for (good, name, value) in [
+        (&full, "weekday", json!("sun")),
+        (&full, "day", json!(3)),
+        (&last_full, "n", json!(1)),
+        (&last_full, "weekday", json!("sun")),
+        (&last_full, "day", json!(3)),
+        (&nth, "day", json!(3)),
+        (&last, "n", json!(1)),
+        (&last, "day", json!(3)),
+        (&date, "n", json!(1)),
+        (&date, "weekday", json!("sun")),
+        (&date, "every_month", json!(false)),
+        (&weekly, "month", json!(1)),
+        (&weekly, "n", json!(1)),
+        (&weekly, "day", json!(3)),
+        (&weekly, "overrides", json!({})),
+        (&listed, "month", json!(1)),
+        (&listed, "n", json!(1)),
+        (&listed, "weekday", json!("sun")),
+        (&listed, "never_on", json!({ "month": 1, "day": 1 })),
+        (&listed, "parts", json!([])),
+    ] {
+        assert!(DateRule::parse(good).is_ok(), "{good}");
+        let mut bad = good.clone();
+        bad[name] = value;
+        let why = DateRule::parse(&bad).expect_err(&format!("{name} in {good}"));
+        assert!(why.contains(&format!("{name:?}")), "{why}");
+    }
+}
+
 /// A PC whose clock starts at 1970 gets an answer: that week's Wednesday, 7 January.
 #[test]
 fn the_first_days_of_1970() {

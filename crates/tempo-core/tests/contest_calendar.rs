@@ -137,6 +137,8 @@ fn the_check_names_every_fault() {
         ("the id is not", "/id", json!("Test CW")),
         ("Nexus logs it", "/id", json!("cqww_cw")),
         ("Nexus logs it", "/name", json!("ARRL Field Day")),
+        ("Nexus logs it", "/name", json!("ARRL FIELD DAY Contest")),
+        ("Nexus logs it", "/short", json!("cq ww cw")),
         ("published: ", "/published/0", json!("5 February 2027")),
     ] {
         let found = faults(|row| {
@@ -149,15 +151,23 @@ fn the_check_names_every_fault() {
         assert!(found.contains(want), "{at}: {found:?}");
         assert_eq!(found.lines().count(), 1, "{at}: {found:?}");
     }
-    let twice = |id: &str| {
+    let twice = |id: &str, name: &str, short: &str| {
         let mut file: Value = serde_json::from_str(&list(|_| ())).unwrap();
         let mut second = file["contests"][0].clone();
-        second["id"] = json!(id);
+        (second["id"], second["name"], second["short"]) = (json!(id), json!(name), json!(short));
         file["contests"].as_array_mut().unwrap().push(second);
         check(&file.to_string())
     };
-    assert_eq!(twice("test_cw"), ["test_cw: the id is there twice"]);
-    assert_eq!(twice("test_ssb"), [""; 0]);
+    assert_eq!(
+        twice("test_cw", "Another", "Other"),
+        ["test_cw: the id is there twice"]
+    );
+    // One contest typed by two people under two ids; and two contests of one weekend.
+    let same = ["testcw: the same contest as test_cw, by its name"];
+    assert_eq!(twice("testcw", "A Test Contest", "Other"), same);
+    assert_eq!(twice("testcw", "a TEST", "Other"), same);
+    assert_eq!(twice("testcw", "Another", "TEST"), same);
+    assert_eq!(twice("test_ssb", "Another", "Other"), [""; 0]);
 }
 
 /// Only `https://` pages with a host name are links.
@@ -224,6 +234,38 @@ fn a_rule_that_disagrees_with_the_published_dates() {
     };
     assert_eq!(weekly("2026-01-01 03:00 to 2026-01-01 04:00"), "");
     assert!(weekly("2026-01-02 03:00 to 2026-01-02 04:00").contains("does not give"));
+}
+
+/// ⭐ **A correction stands for the whole year**, so one that names only what moved loses the rest:
+/// the other part of a weekend, or the other months. `[]` is a year without the contest.
+#[test]
+fn a_correction_that_names_only_what_moved() {
+    let two_parts = |own: Value| {
+        faults(|row| {
+            row["dates"]["parts"] = json!([
+                { "start_hour_utc": 20, "duration_hours": 9 },
+                { "start_day": 1, "start_hour_utc": 13, "duration_hours": 11 }]);
+            row["dates"]["overrides"] = json!({ "2027": own });
+            row["published"] = json!([]);
+        })
+    };
+    let (first, second) = (
+        "2027-02-13 20:00 to 2027-02-14 05:00",
+        "2027-02-14 13:00 to 2027-02-15 00:00",
+    );
+    assert_eq!(
+        two_parts(json!([first])),
+        "test_cw: overrides 2027 has 1 of the 2 windows of that year (a correction names them all)"
+    );
+    assert_eq!(two_parts(json!([first, second])), "");
+    assert_eq!(two_parts(json!([])), "");
+    let monthly = faults(|row| {
+        row["dates"] = json!({ "form": "nth_weekday", "every_month": true, "weekday": "wed", "n": 4,
+            "parts": [{ "start_hour_utc": 0, "duration_hours": 2 }],
+            "overrides": { "2027": ["2027-03-31 00:00 to 2027-03-31 02:00"] } });
+        row["published"] = json!([]);
+    });
+    assert!(monthly.contains("1 of the 12 windows"), "{monthly}");
 }
 
 /// The rules know the 23 contests Nexus logs, and the list none of them.
