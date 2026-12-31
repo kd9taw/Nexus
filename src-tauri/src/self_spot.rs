@@ -26,6 +26,7 @@
 //! tests, and the test build's doors refuse. Tests hand [`send_with`] their own posters.
 use propagation::live::pota::{spot_excerpt, SpotAnswer, SpotPost};
 use serde::Serialize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tempo_app::{dto::Tier, engine::Engine, settings::OperatingMode};
@@ -74,6 +75,8 @@ pub struct Context {
     /// The station's dial is not on `dial_hz`: only the QRT of a spot that stands there may go, which
     /// [`send`] looks up.
     pub off_dial: bool,
+    /// Which activation of this session it is for ([`ENDED`]).
+    pub activation: u64,
     /// From the dial to the frequency posted ([`mark_offset_hz`]).
     pub mark_offset_hz: i64,
     /// The pota.app name for the mode the station is on, if pota.app lists one.
@@ -150,6 +153,7 @@ impl Context {
             reference: active,
             dial_hz,
             off_dial,
+            activation: ENDED.load(Ordering::Relaxed),
             mark_offset_hz: mark_offset_hz(engine),
             mode: pota_mode(engine),
             comment,
@@ -272,9 +276,10 @@ struct GateState {
     /// Target, park (the cluster's: every park of the line), frequency and comment: a QRT is
     /// not a repeat of the spot it ends.
     recent: Vec<(Target, String, String, String, Instant)>,
-    /// The activation (as [`Context::reference`]), dial and [`Context::mark_offset_hz`] a target last
-    /// took a spot for, other than a QRT: where a QRT is sent ([`send_with`]).
-    spotted: Option<(String, u64, i64)>,
+    /// The activation ([`Context::activation`], [`Context::reference`]), dial and
+    /// [`Context::mark_offset_hz`] a target last took a spot for, other than a QRT: where a QRT is
+    /// sent ([`send_with`]).
+    spotted: Option<(u64, String, u64, i64)>,
 }
 
 impl Default for Gate {
@@ -302,14 +307,9 @@ impl Gate {
                 .unwrap_or_else(PoisonError::into_inner)
                 .spotted
                 .as_ref()
-                .is_some_and(|(at, hz, _)| *at == ctx.reference && *hz == ctx.dial_hz)
-    }
-
-    fn forget_spotted(&self) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .spotted = None;
+                .is_some_and(|(n, at, hz, _)| {
+                    *n == ctx.activation && *at == ctx.reference && *hz == ctx.dial_hz
+                })
     }
 }
 
@@ -332,7 +332,12 @@ impl GateState {
         self.recent
             .push((target, park.into(), freq.into(), ctx.comment.clone(), now));
         if ctx.comment != QRT {
-            self.spotted = Some((ctx.reference.clone(), ctx.dial_hz, ctx.mark_offset_hz));
+            self.spotted = Some((
+                ctx.activation,
+                ctx.reference.clone(),
+                ctx.dial_hz,
+                ctx.mark_offset_hz,
+            ));
         }
     }
 }
@@ -340,11 +345,17 @@ impl GateState {
 /// The process's one gate: the desktop and the Remote station share a session.
 static GATE: Gate = Gate::new();
 
+/// How many activations have ended in this session: the number of the one that runs now. Counted and
+/// read under the Engine lock.
+static ENDED: AtomicU64 = AtomicU64::new(0);
+
 /// Stop: the activation's spot is over, so no QRT may later go on the frequency it was spotted
 /// on — the same park started again in this session is a new activation, spotted afresh.
-/// ⛔ Never with the Engine locked: it waits for a press that is still posting ([`Context::confirmed`]).
+/// ⛔ It only counts, and never asks for the gate: that is held for as long as a spot is being posted,
+/// and whoever ends the activation has the Engine locked and one of the app's few worker threads,
+/// both of which Stop TX needs.
 pub fn activation_ended() {
-    GATE.forget_spotted();
+    ENDED.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Post one press through the real doors (the refusing ones in a test build). ⛔ With the Engine lock
@@ -377,8 +388,11 @@ pub fn send_with(
     // up here, not in `confirmed`: a press holds this gate while it posts, and that one runs under
     // the Engine lock.
     let offset = match &gate.spotted {
-        Some((at, dial, offset))
-            if ctx.comment == QRT && *at == ctx.reference && *dial == ctx.dial_hz =>
+        Some((n, at, dial, offset))
+            if ctx.comment == QRT
+                && *n == ctx.activation
+                && *at == ctx.reference
+                && *dial == ctx.dial_hz =>
         {
             *offset
         }
@@ -575,7 +589,8 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
-    /// [`Context::confirmed`] and [`send`]'s look-up, on a gate of the test's own.
+    /// [`Context::confirmed`] and [`send`]'s look-up, on a gate of the test's own and in one activation
+    /// (other tests end theirs).
     fn confirmed_in(
         gate: &Gate,
         engine: &Engine,
@@ -583,7 +598,10 @@ mod tests {
         dial_hz: u64,
         comment: &str,
     ) -> Result<Context, Refusal> {
-        let ctx = Context::confirmed(engine, reference, dial_hz, comment)?;
+        let ctx = Context {
+            activation: 0,
+            ..Context::confirmed(engine, reference, dial_hz, comment)?
+        };
         gate.allows(&ctx).then_some(ctx).ok_or(Refusal::Moved)
     }
 
@@ -594,6 +612,7 @@ mod tests {
             reference: "US-0001".into(),
             dial_hz: 14_285_000,
             off_dial: false,
+            activation: 0,
             mark_offset_hz: 0,
             mode: Some("SSB"),
             comment: DEFAULT_COMMENT.into(),
@@ -1215,6 +1234,7 @@ mod tests {
                 reference: "US-0001".into(),
                 dial_hz: dial,
                 off_dial: false,
+                activation: confirmed.activation,
                 mark_offset_hz: 0,
                 mode: Some("FT8"),
                 comment: "QRV".into(),
@@ -1301,12 +1321,13 @@ mod tests {
         assert_eq!(confirm(spotted + 1_000, "QRT"), Err(Refusal::Moved));
         assert_eq!(confirm(dial, "QRT"), Ok(dial), "the dial, as always");
         // Stop, and the same park started again later: its old spot is not this activation's.
-        gate.forget_spotted();
-        assert_eq!(
-            confirm(spotted, "QRT"),
-            Err(Refusal::Moved),
-            "a stopped activation's spot"
-        );
+        let later = Context {
+            activation: 1,
+            off_dial: true,
+            comment: QRT.into(),
+            ..at.clone()
+        };
+        assert!(!gate.allows(&later), "a stopped activation's spot");
         assert_eq!(confirm(dial, "QRT"), Ok(dial));
         press(
             &gate,

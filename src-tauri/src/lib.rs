@@ -58719,15 +58719,12 @@ fn clear_activation_on(
     let mut eng = engine_lock(engine);
     let profile = eng.settings().active_station_profile.clone();
     let back = eng.clear_activation_from(afar.is_some());
+    self_spot::activation_ended();
     let dto = tempo_app::dto::ActivationDto {
         station_profile_back: back,
         ..activation_now(&eng)
     };
-    let moved = profile_move_saved(&eng, &profile);
-    // ⛔ With the Engine let go: this waits for a spot that is still being posted.
-    drop(eng);
-    self_spot::activation_ended();
-    (dto, moved)
+    (dto, profile_move_saved(&eng, &profile))
 }
 
 /// The operator's "Still activating": an activation taken up at launch, paused until now, stamps
