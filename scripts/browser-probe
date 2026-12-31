@@ -115,7 +115,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop besttimes   the Best times box in the dashboard rail beside a TX strip and dock, at
                         the CORE screens and 1366×768 at 175%: no transmit control moves or
                         is covered when its answer lands, with a control (the box bare above the
-                        strip) where Stop TX must move (ui/probe/besttimes-probe.mjs)
+                        strip) where Stop TX must move; and the chart by path at 1366×768 and 2560×1440,
+                        nine languages, Normal and Larger text: the three buttons whole and working by
+                        mouse and keyboard, the long-path L whole and readable in every cell
+                        (ui/probe/besttimes-probe.mjs)
   --desktop journeygrid the Journey award boards in the Awards section (Worked All States, CQ Zones), at
                         1366×768 in all nine languages and the CORE screens: every square names its
                         code whole and legibly inside it, hover names it, nothing spills sideways;
