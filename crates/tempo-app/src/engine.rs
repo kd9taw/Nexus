@@ -203,6 +203,10 @@ mod lotw_location_tests;
 mod memory_channel_tests;
 mod meter_stats;
 mod mode_entry;
+/// The receiver follows the Moon: WSJT-X's Doppler methods, receive only.
+pub mod moon_steer;
+#[cfg(test)]
+mod moon_steer_tests;
 /// Your state on a contact (ADIF `MY_STATE`): a US or Canadian one only as a state code.
 #[cfg(test)]
 mod my_state_tests;
@@ -2720,6 +2724,8 @@ enum TxDialUnknown {
     SatUplink,
     /// …because the radio, or Nexus for it, refused that uplink: SPLIT on only asks for it again.
     SatUplinkRefused,
+    /// A Doppler method for the Moon is picked, which steers the receiver alone ([`moon_steer`]).
+    MoonSteered,
 }
 /// The TX lock of a B press the radio has not confirmed ([`vfo_b_lock`]), at a press.
 const VFO_B_LOCKED: &str = "TX locked — you pressed B, and the radio has not confirmed that it \
@@ -2773,6 +2779,13 @@ const REFUSED_SAT_UPLINK_REFUSED: &str =
     "Not sent: the radio did not take this satellite's uplink, so it would have \
      gone out on the wrong frequency, usually its downlink. Let the satellite go, \
      or tune away from it, then send it again.";
+/// A Doppler method for the Moon is picked ([`moon_steer`]).
+const MOON_STEERED_LOCKED: &str =
+    "TX locked — a Doppler method is picked in the Moon panel, and Nexus steers only the \
+     receiver with it. Pick None there to transmit.";
+const REFUSED_MOON_STEERED: &str =
+    "Not sent: a Doppler method is picked in the Moon panel, and Nexus steers only the \
+     receiver with it. Pick None there, then send it again.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
@@ -6797,6 +6810,11 @@ pub struct Engine {
     /// the threshold, by any slot where the cutoff is not in force, and on unkey
     /// ([`Self::clear_rig_tx_meters`]).
     swr_over_count: u8,
+    /// While the loop is keyed ([`Self::observe_loop_keyed`]): when the latest SWR reading came, or
+    /// the key if none has. And the radio an over ended on with none for [`SWR_STOP_BLIND_AFTER`]
+    /// ([`Self::swr_stop_unread`]).
+    swr_read_at: Option<Instant>,
+    swr_unread_on: Option<u32>,
     rig_tx_alc: Option<f32>,
     /// Where the radio's own ALC zone ends on `rig_tx_alc`'s bar, as the reading came: see
     /// [`Self::observe_rig_tx_alc`]. `None` = 1.0 is the top of the zone.
@@ -7419,6 +7437,13 @@ pub struct Engine {
     aprs_channel_hz: Option<u64>,
     /// The ISS channel's Doppler state ([`aprs_iss`]); live only while `aprs_fm` holds.
     aprs_iss: aprs_iss::AprsIss,
+    /// The Moon's Doppler method picked ([`moon_steer`]), why the last one ended by itself, and
+    /// the sked frequency owed to the radio being left. Session only: every start is on None.
+    moon: Option<moon_steer::MoonSteer>,
+    moon_ended: Option<&'static str>,
+    moon_left: Option<u64>,
+    /// The VFOs and receivers of this radio left where they were steered to: dial and sked, in Hz.
+    moon_vfos: Vec<(u64, u64)>,
     /// The rig is parked on an FM CHANNEL — a repeater or FM simplex frequency (session-only, never
     /// persisted). Set by [`Engine::repeater_tune`], the SSTV strip's FM rows (`sstv_tune`) and an
     /// FM channel the app parks (`tune_channel`, the ISS downlink); makes `rig_mode_effective`
@@ -8418,6 +8443,9 @@ pub const TUNE_TONE_HZ: f32 = 1500.0;
 /// The longest a refused Tune press during a slot over is shown beside Tune (seconds): an FT8
 /// period. The note goes sooner, with the over ([`Engine::set_tune_for`]).
 const TUNE_OVER_REFUSED_SECS: u64 = 15;
+/// How long a transmission goes on without one SWR reading before the high-SWR cutoff is said to be
+/// unable to act ([`Engine::swr_stop_unread`]): three of its readings, one every 600 ms.
+const SWR_STOP_BLIND_AFTER: Duration = Duration::from_secs(2);
 /// How long, from its key, a Tune shorter than this is said to have gone out at the power set on the
 /// radio (seconds); a longer one for as long as it lasts ([`Engine::tuned_at_the_radios_own_power`]).
 const TUNED_UNSET_SECS: u64 = 15;
@@ -10115,6 +10143,8 @@ impl Engine {
             qrz_book_turns: std::collections::BTreeMap::new(),
             rig_tx_swr: None,
             swr_over_count: 0,
+            swr_read_at: None,
+            swr_unread_on: None,
             rig_tx_alc: None,
             rig_tx_alc_zone: None,
             rig_tx_po_w: None,
@@ -10276,6 +10306,10 @@ impl Engine {
             aprs_band: "2m",
             aprs_channel_hz: None,
             aprs_iss: aprs_iss::AprsIss::default(),
+            moon: None,
+            moon_ended: None,
+            moon_left: None,
+            moon_vfos: Vec::new(),
             fm_channel: false,
             fm_channel_kept: false,
             fm_channel_simplex: false,
@@ -12038,6 +12072,7 @@ impl Engine {
             }
         }
         self.sat_pick_waiting = None; // the radio chosen since is the newer choice
+        self.moon_leaves();
         self.remote_readings.invalidate();
         // Where the dial was, for a contact a handoff onto another band ends (`on_band_change`).
         let made_on = self.made_on_now();
@@ -12952,6 +12987,10 @@ impl Engine {
     /// `split_may_hold`: false only for the reading a PTT read has just confirmed as a knob
     /// turned onto the split's TX frequency ([`Self::observe_rig_ptt_read`]).
     fn observe_rig_freq_as(&mut self, hz: u64, vfo_select: bool, split_may_hold: bool) {
+        // Steered by the Moon: the sked frequency this reading stands for, or nothing to adopt.
+        let Some(hz) = self.moon_reading(hz, vfo_select) else {
+            return;
+        };
         let mhz = hz as f64 / 1_000_000.0;
         // Is this the first thing the CAT link has ever said? Then it is not a knob move at
         // all: it is the link reporting where the rig ALREADY was, which is the boot seed's
@@ -14981,6 +15020,7 @@ impl Engine {
         self.vfo_dirty.then(|| {
             self.vfo_dirty = false;
             self.vfo_select_out = Some(self.active_vfo_b);
+            self.moon_leaves_a_vfo();
             self.repeater_vfo_pressed();
             self.active_vfo_b
         })
@@ -17374,6 +17414,12 @@ impl Engine {
         }
     }
 
+    /// A microphone's or a program's over was let go of and plays out its last: the loop starts no
+    /// read of its own in it, so the unkey waits for none.
+    pub fn voice_let_go(&self) -> bool {
+        self.mic.releasing() || self.pc_mic.over.releasing() || self.tci.over.releasing()
+    }
+
     /// Whether what the radio loop took to key as `key` is still asked for: neither let go of nor
     /// stopped since. For a loop that had to wait for the radio between taking it and the key.
     pub fn still_asked(&self, key: KeyAsked) -> bool {
@@ -18812,7 +18858,30 @@ impl Engine {
     /// ([`Self::clear_rig_tx_meters`]). A mirror of the loop's state, never a second opinion of the
     /// engine's: it keys nothing and gates no key.
     pub fn observe_loop_keyed(&mut self, keyed: bool) {
+        if keyed != self.loop_keyed {
+            if self.swr_overdue() {
+                self.swr_unread_on = Some(self.settings.active_radio);
+            }
+            self.swr_read_at = keyed.then(Instant::now);
+        }
         self.loop_keyed = keyed;
+    }
+
+    /// The cutoff is on, and the station keyed for [`SWR_STOP_BLIND_AFTER`] without an SWR reading.
+    fn swr_overdue(&self) -> bool {
+        self.settings.swr_stop_ratio().is_some()
+            && self
+                .swr_read_at
+                .is_some_and(|at| at.elapsed() >= SWR_STOP_BLIND_AFTER)
+    }
+
+    /// The high-SWR cutoff is on and got no SWR reading for [`SWR_STOP_BLIND_AFTER`] of the over on
+    /// the air, or of the last one that long: it cannot act, whatever keeps the readings away. The
+    /// next reading takes it back. ⚠️ DISPLAY ONLY: it gates nothing and stops nothing.
+    fn swr_stop_unread(&self) -> bool {
+        self.swr_overdue()
+            || (self.settings.swr_stop_ratio().is_some()
+                && self.swr_unread_on == Some(self.settings.active_radio))
     }
 
     /// Whether the radio loop last said the station is keyed ([`Self::observe_loop_keyed`]).
@@ -18936,6 +19005,8 @@ impl Engine {
             self.rig_tx_comp_db = comp_db;
         }
         if let Some(v) = swr {
+            self.swr_unread_on = None;
+            self.swr_read_at = self.swr_read_at.map(|_| Instant::now());
             self.observe_swr_for_cutoff(v);
         }
         // After the cutoff, which may have halted the over: the bus shows what the snapshot will.
@@ -31268,6 +31339,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// channel's Doppler correction confirms its writes by it ([`aprs_iss`]).
     pub fn rig_freq_read(&mut self, hz: u64) {
         self.aprs_iss_rig_read(hz);
+        self.moon_read(hz);
         // A fresh "not transmitting" speaks only for the reading right after it: a reading of
         // anything but the split's TX frequency spends it here, whether or not the loop goes on
         // to hand it to `observe_rig_freq` (an unchanged dial never reaches it).
@@ -31285,6 +31357,7 @@ Pick the one you operate from on the Contests page in Settings.",
     pub fn rig_dial_applied(&mut self, hz: u64) {
         self.vfo_a_took_the_dial(hz);
         self.aprs_iss_rig_applied(hz);
+        self.moon_took(hz);
         if let Some(b) = self.sat_binding.as_mut() {
             if b.pending_downlink_mhz
                 .is_some_and(|m| (m * 1e6).round() as u64 == hz)
@@ -31358,6 +31431,9 @@ Pick the one you operate from on the Contests page in Settings.",
         if self.sat_receive_only() {
             return Some(TxDialUnknown::SatReceiveOnly);
         }
+        if self.moon_steering() {
+            return Some(TxDialUnknown::MoonSteered);
+        }
         match self.vfo_lock_why() {
             Some(VfoLockWhy::B) => Some(TxDialUnknown::VfoB),
             Some(VfoLockWhy::A) => Some(TxDialUnknown::VfoA),
@@ -31383,6 +31459,7 @@ Pick the one you operate from on the Contests page in Settings.",
             TxDialUnknown::SatReceiveOnly => "the satellite picked is receive only",
             TxDialUnknown::SatUplink => "the satellite's uplink is not set on the radio",
             TxDialUnknown::SatUplinkRefused => "the radio did not take the satellite's uplink",
+            TxDialUnknown::MoonSteered => "a Doppler method for the Moon is picked",
         })
     }
 
@@ -38130,6 +38207,7 @@ contact yourself."
             Some(TxDialUnknown::SatReceiveOnly) => REFUSED_SAT_RECEIVE_ONLY,
             Some(TxDialUnknown::SatUplink) => REFUSED_SAT_UPLINK,
             Some(TxDialUnknown::SatUplinkRefused) => REFUSED_SAT_UPLINK_REFUSED,
+            Some(TxDialUnknown::MoonSteered) => REFUSED_MOON_STEERED,
             None if self.remembered_xit_refused() => REFUSED_REMEMBERED_XIT,
             None if self.other_dial_refused().is_some() => REFUSED_OTHER_DIAL,
             None => usual,
@@ -38151,6 +38229,7 @@ contact yourself."
             Some(TxDialUnknown::SatUplinkRefused) => {
                 return Some(SAT_UPLINK_REFUSED_LOCKED.to_string())
             }
+            Some(TxDialUnknown::MoonSteered) => return Some(MOON_STEERED_LOCKED.to_string()),
             None if self.remembered_xit_refused() => {
                 return Some(REMEMBERED_XIT_LOCKED.to_string())
             }
@@ -38551,6 +38630,10 @@ contact yourself."
     ///   3. The rig says split and neither of the above can say where → refuse.
     ///   4. Otherwise simplex, and the dial is the emission.
     pub fn tx_freq_verdict(&self) -> TxFreqVerdict {
+        // ⛔ The radio is on the Moon's receive frequency, which is no frequency to transmit on.
+        if self.moon_steering() {
+            return TxFreqVerdict::SplitUnverified;
+        }
         if self.on_memory() {
             return TxFreqVerdict::SplitUnverified;
         }
@@ -40544,6 +40627,7 @@ contact yourself."
         // THE ONE PLACE that shows or hides Submode, F Tol and Sync on the FT screen: they are there
         // while the decoder reads them.
         s.radio.eme_decode = self.eme_decode().filter(|_| self.settings.vhf_features);
+        s.radio.moon_steer = self.moon_shown();
         s.radio.rig_confirmed = self.rig_confirmed;
         s.radio.flex_dax_tx = self.flex_dax_tx;
         s.radio.flex_radio_has_mic = self.flex_radio_has_mic;
@@ -40710,6 +40794,7 @@ contact yourself."
         self.tx_extras.fill_snapshot(&mut s.radio);
         self.fill_no_power(&mut s.radio);
         s.radio.swr_scale_verified = self.settings.swr_scale_is_verified();
+        s.radio.swr_stop_unread = self.swr_stop_unread();
         // The ACTIVE radio's rating, so the meter's PO scale follows a radio switch rather than
         // describing whichever rig was selected when the cockpit mounted.
         s.radio.rated_watts = self.active_rated_watts();
@@ -93088,6 +93173,54 @@ mod tests {
     /// are `None` on this cycle).
     fn swr_reading(e: &mut Engine, v: f32) {
         e.observe_rig_tx_meters(Some(v), None, None, None);
+    }
+
+    /// THE CUTOFF THAT GETS NO SWR READING SAYS SO: two seconds into an over and not before, still
+    /// after that over, and until the next reading. Never with it switched off, nor of another radio,
+    /// nor about an over that ended first.
+    #[test]
+    fn a_cutoff_without_readings_says_it_cannot_act() {
+        let unread = |e: &Engine| e.snapshot().radio.swr_stop_unread;
+        let keyed_since = |e: &mut Engine, ms: u64| {
+            e.observe_loop_keyed(true);
+            e.swr_read_at = Instant::now().checked_sub(Duration::from_millis(ms));
+        };
+        let mut e = swr_engine(2.5);
+        e.observe_loop_keyed(true);
+        assert!(!unread(&e), "it has only just keyed");
+        keyed_since(&mut e, 1_500);
+        assert!(!unread(&e), "a reading may still come");
+        e.observe_loop_keyed(false);
+        assert!(!unread(&e), "an over that ended before it was due");
+
+        keyed_since(&mut e, 2_100);
+        assert!(unread(&e), "two seconds and not one reading");
+        assert!(e.tx_enabled(), "it is said, and nothing is stopped");
+        e.observe_loop_keyed(false);
+        assert!(unread(&e), "and it still stands when the over is over");
+        e.settings.swr_stop_enabled = false;
+        assert!(!unread(&e), "switched off, there is nothing to say");
+        e.settings.swr_stop_enabled = true;
+        let radio = e.settings.active_radio;
+        e.settings.active_radio = radio + 1;
+        assert!(!unread(&e), "another radio has not been silent");
+        e.settings.active_radio = radio;
+        assert!(unread(&e), "premise: it stands until a reading");
+        e.observe_loop_keyed(true);
+        swr_reading(&mut e, 1.3);
+        assert!(!unread(&e), "a reading takes it back");
+
+        // Readings that stop coming in the middle of an over; ALC and power are no SWR.
+        keyed_since(&mut e, 2_100);
+        e.observe_rig_tx_meters(None, Some(0.3), Some(50.0), None);
+        assert!(unread(&e));
+        // An over with the cutoff off, in which nobody asked.
+        swr_reading(&mut e, 1.3);
+        e.settings.swr_stop_enabled = false;
+        keyed_since(&mut e, 9_000);
+        e.observe_loop_keyed(false);
+        e.settings.swr_stop_enabled = true;
+        assert!(!unread(&e), "switched on after it, it has not failed yet");
     }
 
     /// The transmit-meter mirror as the snapshot carries it, for comparing with the bus.

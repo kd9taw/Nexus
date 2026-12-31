@@ -1066,9 +1066,15 @@ impl CivBackend {
     /// Read a `15 <sub>` transmit meter and format it through `cal` (raw 0–255 → engineering
     /// unit) to `decimals` places. Returns None if the rig doesn't answer (e.g. not keyed).
     fn tx_meter(&self, sub: u8, cal: impl Fn(u16) -> f32, decimals: usize) -> Option<String> {
-        let f = self
-            .read(commands::read_meter(self.addr, sub), 0x15, Some(sub))
-            .ok()?;
+        // ⛔ A stop that comes after this does not wait for the answer.
+        let stopped = self.stop_tx().map(|stop| {
+            let before = stop.ends();
+            Box::new(move || stop.ends() != before) as super::engine::Unless
+        });
+        let question = commands::read_meter(self.addr, sub);
+        let (cmd, sub_cmd) = (question.cmd, Some(sub));
+        let expect = Expect::Reply { cmd, sub: sub_cmd };
+        let f = self.h.request(question, expect, stopped).ok()?;
         let raw = commands::parse_meter_raw(&f, sub)?;
         Some(format!("{:.*}", decimals, cal(raw)))
     }
@@ -1310,6 +1316,14 @@ impl CivBackend {
             // Every read selects the Sub band and hands it back.
             RxAddressing::HeldSelection => Some(SubReadRoute::OnRequest),
         }
+    }
+
+    /// Ask `question`, a command and its sub command with no value behind them, and hand back what the
+    /// radio's own answer has there. Nothing here is served from what it said before.
+    pub(crate) fn ask(&self, question: [u8; 2]) -> Result<Vec<u8>, CivError> {
+        let [cmd, sub] = question;
+        let f = self.read(Frame::command(self.addr, cmd, &[sub]), cmd, Some(sub))?;
+        Ok(f.data.get(1..).unwrap_or_default().to_vec())
     }
 
     /// VFO B's frequency, or its mode: the VFO that is not selected (`25 01`, `26 01`; the Sub on
@@ -2712,8 +2726,11 @@ impl CivDaemon {
                             // Transient accept errors (an aborted pending connection —
                             // WSAECONNRESET on Windows) must NOT kill the listener: a
                             // healthy daemon would turn permanently connection-refused.
+                            // (10 ms: after a question given up the unkey comes on a new
+                            // connection, and a stop that comes before the next question is
+                            // read here goes unseen by it.)
                             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                                std::thread::sleep(Duration::from_millis(50));
+                                std::thread::sleep(Duration::from_millis(10));
                             }
                             Err(_) => {
                                 std::thread::sleep(Duration::from_millis(50));
@@ -2867,6 +2884,12 @@ impl CivDaemon {
         let ask = commands::read_split(self.civ.addr);
         let f = self.civ.read(ask, 0x0F, None).ok()?;
         commands::parse_split(&f)
+    }
+
+    /// The backend, for the questions a `Rig` on this daemon asks the radio itself (`Rig::says_tx_hz`).
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn backend(&self) -> Arc<CivBackend> {
+        Arc::clone(&self.civ)
     }
 
     /// May the radio's selection stand on Sub, with Main not back yet? While it does, this
@@ -8912,5 +8935,314 @@ mod tests {
                 "byte {byte} through this link ({served})"
             );
         }
+    }
+
+    // ── A STOP AND A PTT WRITE DO NOT WAIT FOR A METER'S ANSWER ──────────────────────────────
+
+    use super::super::engine::tests_support::{piece_after, Pieces, SlowRadio};
+
+    /// How the radio treats the FIRST meter question; it answers every later one in 5 ms.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum FirstMeter {
+        Answers,
+        /// `FA`: it has no such reading now.
+        Refuses,
+        /// Its answer never arrives.
+        Lost,
+        /// The two halves of its answer 20 ms apart.
+        InTwo,
+    }
+
+    /// What ends the wait for a meter.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Ends {
+        /// Stop TX, and the unkey once the question is over: the radio loop's own order.
+        Stop,
+        /// The unkey itself, from another connection.
+        Unkey,
+        /// …or a key.
+        Key,
+    }
+
+    /// An IC-7300's backend on `radio`, which has `deadline` for each answer, with a stop handle.
+    fn on_slow_radio(
+        radio: SlowRadio,
+        deadline: Duration,
+        shared: bool,
+    ) -> (CivEngine, CivBackend, tempo_app::engine::StopTx, Written) {
+        let (model, written) = (Some(IcomModel::Ic7300), radio.written.clone());
+        let e = CivEngine::start_on_bus(Box::new(radio), 0x94, model, deadline, shared);
+        let b = CivBackend::new(e.handle(), 0x94, Arc::default(), 1, model);
+        let stop = tempo_app::engine::StopTx::default();
+        *b.stop_tx.lock().unwrap() = Some(stop.clone());
+        assert!(b.set_ptt(false), "premise: past the start's housekeeping");
+        written.lock().unwrap().clear();
+        (e, b, stop, written)
+    }
+
+    fn from_radio(cmd: u8, data: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![0xFE, 0xFE, 0xE0, 0x94, cmd];
+        bytes.extend_from_slice(data);
+        bytes.push(0xFD);
+        bytes
+    }
+
+    /// The SWR meter's `nth` reading (raw 48, 80, 120: each its own).
+    fn reading(nth: usize) -> [u8; 2] {
+        [[0x00, 0x48], [0x00, 0x80], [0x01, 0x20]][nth.min(2)]
+    }
+
+    fn swr(nth: usize) -> Option<String> {
+        let raw = [48, 80, 120][nth];
+        Some(format!("{:.2}", commands::swr_from_raw(raw)))
+    }
+
+    /// The radio of one scene: PTT is answered in 5 ms, the first meter question `ms` after it.
+    fn slow_meter(first: FirstMeter, ms: u64) -> impl FnMut(&Frame) -> Pieces + Send {
+        let mut asked = 0;
+        move |f| {
+            if f.cmd != 0x15 {
+                return piece_after(5, from_radio(0xFB, &[]));
+            }
+            let [hi, lo] = reading(asked);
+            let answer = from_radio(0x15, &[f.data[0], hi, lo]);
+            asked += 1;
+            match first {
+                _ if asked > 1 => piece_after(5, answer),
+                FirstMeter::Answers => piece_after(ms, answer),
+                FirstMeter::Refuses => piece_after(ms, from_radio(0xFA, &[])),
+                FirstMeter::Lost => Vec::new(),
+                FirstMeter::InTwo => {
+                    let (a, b) = answer.split_at(6);
+                    let mut pieces = piece_after(ms, a.to_vec());
+                    pieces.extend(piece_after(ms + 20, b.to_vec()));
+                    pieces
+                }
+            }
+        }
+    }
+
+    /// One scene: a meter question, `ends` `at` ms into it, then a key, the same question, an unkey.
+    /// `Err`: what was wrong.
+    fn a_stop_in_a_meter_question(
+        (first, ms, at): (FirstMeter, u64, u64),
+        ends: Ends,
+        (echo, far, shared): (bool, bool, bool),
+    ) -> Result<(), String> {
+        let mut radio = SlowRadio::new(slow_meter(first, ms));
+        (radio.echo, radio.far) = (echo, far);
+        let (_e, b, stop, written) = on_slow_radio(radio, Duration::from_secs(2), shared);
+        let on = ends == Ends::Key;
+        let (first_read, ptt) = std::thread::scope(|s| {
+            let read = s.spawn(|| b.level("SWR"));
+            while !written.lock().unwrap().iter().any(|(_, f)| f.cmd == 0x15) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::thread::sleep(Duration::from_millis(at));
+            if ends == Ends::Stop {
+                stop.press();
+                let read = read.join().unwrap();
+                return (read, b.set_ptt(on));
+            }
+            let ptt = b.set_ptt(on);
+            (read.join().unwrap(), ptt)
+        });
+        // (Past the stop: the last look before a key would refuse it, which is not what is asked.)
+        *b.stop_tx.lock().unwrap() = Some(Default::default());
+        let key = b.set_ptt(true);
+        let again = b.level("SWR");
+        let last = b.set_ptt(false);
+        let ptts: Vec<u8> = written
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, f)| f.cmd == 0x1C)
+            .map(|(_, f)| f.data[1])
+            .collect();
+        let told = first_read.is_none() || first_read == swr(0);
+        if ptt && key && last && told && again == swr(1) && ptts == [u8::from(on), 1, 0] {
+            return Ok(());
+        }
+        Err(format!(
+            "ptt {ptt}, key {key}, last {last}; read {first_read:?}, then {again:?}; wire {ptts:?}"
+        ))
+    }
+
+    /// ⛔ THE LATE ANSWER OF A METER QUESTION GIVEN UP FOR A STOP, A KEY OR AN UNKEY IS NEVER TAKEN
+    /// FOR ANYTHING ELSE: not for the PTT's own answer, nor for the next reading of the same meter.
+    /// At every moment of the exchange, with and without echo, the answer whole, refused, lost or in
+    /// two pieces: each PTT write goes out once, in order, and is answered as the radio answered it.
+    #[test]
+    fn a_meter_given_up_for_a_stop_answers_nothing_else() {
+        let mut scenes = Vec::new();
+        for link in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, true),
+        ] {
+            for ms in [5, 40, 120, 200] {
+                for at in [1, 30, 60, 110, 190] {
+                    if at > ms + 30 {
+                        continue; // answered long before
+                    }
+                    for first in [
+                        FirstMeter::Answers,
+                        FirstMeter::Refuses,
+                        FirstMeter::Lost,
+                        FirstMeter::InTwo,
+                    ] {
+                        for ends in [Ends::Stop, Ends::Unkey, Ends::Key] {
+                            scenes.push(((first, ms, at), ends, link));
+                        }
+                    }
+                }
+            }
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let bad = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for _ in 0..64 {
+                s.spawn(|| {
+                    while let Some(scene) = scenes.get(next.fetch_add(1, Ordering::SeqCst)) {
+                        if let Err(why) = a_stop_in_a_meter_question(scene.0, scene.1, scene.2) {
+                            bad.lock().unwrap().push(format!("{scene:?}: {why}"));
+                        }
+                    }
+                });
+            }
+        });
+        let bad = bad.into_inner().unwrap();
+        assert!(
+            bad.is_empty(),
+            "{} of {}:\n{}",
+            bad.len(),
+            scenes.len(),
+            bad.join("\n")
+        );
+    }
+
+    /// ⛔ A STOP, A KEY AND AN UNKEY DO NOT WAIT FOR A METER THE RADIO DOES NOT ANSWER. Here it has
+    /// ten seconds for each answer, so a PTT write that waited for it would be as late.
+    #[test]
+    fn no_ptt_write_waits_for_a_silent_meter() {
+        for shared in [false, true] {
+            for ends in [Ends::Stop, Ends::Unkey, Ends::Key] {
+                let radio = SlowRadio::new(slow_meter(FirstMeter::Lost, 0));
+                let (_e, b, stop, _) = on_slow_radio(radio, Duration::from_secs(10), shared);
+                let asked = std::time::Instant::now();
+                std::thread::scope(|s| {
+                    let read = s.spawn(|| b.level("SWR"));
+                    std::thread::sleep(Duration::from_millis(50));
+                    if ends == Ends::Stop {
+                        stop.press();
+                        assert_eq!(read.join().unwrap(), None);
+                    }
+                    assert!(b.set_ptt(ends == Ends::Key), "{ends:?}: answered");
+                });
+                let took = asked.elapsed();
+                assert!(took < Duration::from_secs(5), "{ends:?}: {took:?}");
+            }
+        }
+    }
+
+    /// ⛔ A HEALTHY RADIO'S ANSWER IS LET IN, a stop pressed or not: the unkey never goes out into an
+    /// answer on its way, where a one-wire bus would lose both. The stop is pressed as the question
+    /// goes out. One radio answers in 3 ms, its echo first; the other's bus is so slow that the
+    /// echo takes 60 ms and the answer 75 more. (Ten tries: a stall of 25 ms on a loaded PC gives one
+    /// up, rightly.)
+    #[test]
+    fn a_stop_lets_a_healthy_radio_answer_first() {
+        for slow_bus in [false, true] {
+            let read = (0..10).any(|_| {
+                let pressed = tempo_app::engine::StopTx::default();
+                let (press, mut answer) = (pressed.clone(), slow_meter(FirstMeter::Answers, 3));
+                let mut radio = SlowRadio::new(move |f| {
+                    let whole = answer(f);
+                    if f.cmd != 0x15 {
+                        return whole;
+                    }
+                    press.press();
+                    if !slow_bus {
+                        return whole;
+                    }
+                    // Echo, then answer, two bytes every 15 ms.
+                    let bytes = [f.to_bytes(), whole[0].1.clone()].concat();
+                    let pieces = bytes.chunks(2).zip(1..);
+                    pieces
+                        .map(|(two, n)| (Duration::from_millis(15 * n), two.to_vec()))
+                        .collect()
+                });
+                radio.echo = !slow_bus;
+                let (_e, b, ..) = on_slow_radio(radio, Duration::from_secs(2), false);
+                *b.stop_tx.lock().unwrap() = Some(pressed);
+                b.level("SWR") == swr(0)
+            });
+            assert!(read, "slow bus {slow_bus}: every answer was given up");
+        }
+    }
+
+    /// A meter given up at the end of an over does not hold back the scope's picture after it: the
+    /// three seconds are for a scope read given up around a key.
+    #[test]
+    fn a_meter_given_up_does_not_hold_back_the_scope() {
+        let mut slow = slow_meter(FirstMeter::Lost, 0);
+        let radio = SlowRadio::new(move |f| match (f.cmd, f.data.as_slice()) {
+            (0x27, [0x10]) => piece_after(5, from_radio(0x27, &[0x10, 0x01])),
+            _ => slow(f),
+        });
+        let (e, b, stop, written) = on_slow_radio(radio, Duration::from_secs(2), false);
+        std::thread::scope(|s| {
+            let read = s.spawn(|| b.level("SWR"));
+            std::thread::sleep(Duration::from_millis(50));
+            stop.press();
+            assert_eq!(read.join().unwrap(), None, "premise: given up");
+        });
+        assert!(b.set_ptt(false));
+        e.set_scope_enabled(true);
+        let from = std::time::Instant::now();
+        while !written.lock().unwrap().iter().any(|(_, f)| f.cmd == 0x27) {
+            let waited = from.elapsed();
+            assert!(waited < Duration::from_secs(2), "no scope read yet");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// ⛔ A METER THE RADIO ANSWERS LATE IS STILL READ WHILE NOBODY STOPS ANYTHING: the high-SWR stop
+    /// lives on these readings, and a radio of 40 to 200 ms must not be blind to it.
+    #[test]
+    fn a_late_meter_is_still_read_while_nobody_stops() {
+        for ms in [40, 80, 200] {
+            let radio = SlowRadio::new(slow_meter(FirstMeter::Answers, ms));
+            let (_e, b, ..) = on_slow_radio(radio, Duration::from_secs(2), false);
+            assert_eq!(b.level("SWR"), swr(0), "{ms} ms");
+        }
+    }
+
+    /// ⛔ A KEY AND THE UNKEY BEHIND IT, both waiting while a meter is late, go out in that order.
+    #[test]
+    fn a_key_and_its_unkey_behind_a_late_meter_keep_their_order() {
+        let radio = SlowRadio::new(slow_meter(FirstMeter::Lost, 0));
+        let (e, b, _, written) = on_slow_radio(radio, Duration::from_secs(2), false);
+        std::thread::scope(|s| {
+            s.spawn(|| b.level("SWR"));
+            while !written.lock().unwrap().iter().any(|(_, f)| f.cmd == 0x15) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            // Straight into the engine's channel, one behind the other.
+            let h = e.handle();
+            let on = s.spawn(move || h.transact(commands::set_ptt(0x94, true), Expect::Ack));
+            std::thread::sleep(Duration::from_millis(5));
+            assert!(b.set_ptt(false));
+            assert!(on.join().unwrap().is_ok());
+        });
+        let ptts: Vec<u8> = written
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, f)| f.cmd == 0x1C)
+            .map(|(_, f)| f.data[1])
+            .collect();
+        assert_eq!(ptts, [1, 0]);
     }
 }

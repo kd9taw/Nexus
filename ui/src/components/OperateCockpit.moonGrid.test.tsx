@@ -44,12 +44,11 @@ afterEach(() => {
   resetBoards()
 })
 
-it('a DX grid typed in the dock is the one the Moon panel asks for and shows', async () => {
-  showBoard('ft', FT_EME_BOARD.id)
+function cockpit(over: Partial<AppSnapshot['radio']> = {}) {
   const noop = () => {}
   const snap = {
     mycall: 'KD9TAW', mygrid: 'EN61', stations: [], recentDecodes: [], conversations: [], highlights: [], harqRescues: 0, clearTick: 0,
-    qso: null, link: { tier: 'FT8', periodSecs: 15 }, radio: FULL_FT.radio,
+    qso: null, link: { tier: 'FT8', periodSecs: 15 }, radio: { ...FULL_FT.radio, ...over },
   } as unknown as AppSnapshot
   render(
     <OperateCockpit snap={snap} theme="dark" tier="FT8" bandPlan={[]} roster={<div />} needByCall={new Map()} selectedCall={null} layoutMode="roster"
@@ -57,9 +56,14 @@ it('a DX grid typed in the dock is the one the Moon panel asks for and shows', a
       onTune={noop} onCall={noop} onSetTxLevel={noop} onSetMode={noop} onSetTxEven={noop} onSetTxCycleAuto={noop} onSetTxEnabled={noop} onHaltTx={noop}
       onSetTune={noop} onSetHoldTxFreq={noop} onSelect={noop} onLayoutMode={noop} onLog={noop} onOverrideTx={noop} onFreetext={noop} onResend={noop} />,
   )
-  const settle = async () => {
-    for (let i = 0; i < 4; i++) await act(async () => {})
-  }
+}
+const settle = async () => {
+  for (let i = 0; i < 4; i++) await act(async () => {})
+}
+
+it('a DX grid typed in the dock is the one the Moon panel asks for and shows', async () => {
+  showBoard('ft', FT_EME_BOARD.id)
+  cockpit()
   await settle()
   const panel = () => document.querySelector('.moon-panel')!.textContent!
   expect(panel()).toContain(t('moon.dx.none'))
@@ -68,4 +72,14 @@ it('a DX grid typed in the dock is the one the Moon panel asks for and shows', a
   expect(vi.mocked(api.getMoonStatus).mock.lastCall).toEqual(['JN02'])
   expect(panel()).toContain('DX JN02')
   expect(panel()).toMatch(/DX Doppler .307 Hz/)
+})
+
+it('and the one the receiver is steered by while Full Doppler is picked, with no Moon panel on the board', async () => {
+  const pick = vi.mocked(api.setMoonDoppler)
+  cockpit({ moonSteer: { method: 'full', rxHz: -307, dialMhz: 144.119693, state: 'follows' } })
+  await settle()
+  expect(document.querySelector('.moon-panel')).toBeNull()
+  fireEvent.change(screen.getByRole('textbox', { name: t('operate.tx.dxGrid.aria') }), { target: { value: 'jn02' } })
+  await settle()
+  expect(pick.mock.calls).toEqual([['full', 'JN02']])
 })

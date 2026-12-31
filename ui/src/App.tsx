@@ -276,6 +276,7 @@ import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
 import { useAprsIsStatus, useCallbookLogins, useConnectionNotices } from './features/connectionNotices'
 import { heldLine, txOnHeldLane } from './features/txOnHeld'
+import { swrStopLane } from './features/swrStop'
 import { drivesAnotherStation } from './features/durableStore'
 import { boardWindowNamesNow } from './features/widgets/boardHost'
 import { reopenWindowsAtStart } from './features/windowReopen'
@@ -1136,6 +1137,11 @@ function App() {
   useEffect(() => {
     setStatus('clockRepairHold', clockRepairHoldLane(snap?.radio.clockRepairTxHeld))
   }, [snap?.radio.clockRepairTxHeld])
+
+  // The high-SWR stop is on and got no reading while the station transmitted: it cannot act.
+  useEffect(() => {
+    setStatus('swrStop', swrStopLane(snap?.radio.swrStopUnread))
+  }, [snap?.radio.swrStopUnread])
 
   // A TX On refused because a newly signed-in device that is not yet approved controls the station:
   // the latch stays dark, so the lane says why while the hold stands — where to approve it at the

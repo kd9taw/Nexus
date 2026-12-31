@@ -302,6 +302,8 @@ function swrStop(r: StationReads): Verdict {
   if (r.radio.catOk !== true || r.radio.audioErrorKind === 'engineStopped') {
     return { light: 'unknown', claim: t('settings.home.power.swrWaits'), to }
   }
+  // The radio answers, but gave no SWR while it transmitted.
+  if (r.radio.swrStopUnread) return { light: 'look', claim: t('settings.home.power.swrDead'), why: t('settings.home.power.swrWaits'), to }
   return { light: 'good', claim: t('settings.home.power.swrOn'), why: t('settings.home.power.swrOn.why'), to }
 }
 

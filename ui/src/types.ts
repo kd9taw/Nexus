@@ -2291,6 +2291,9 @@ export interface RadioStatus {
    * — the first is true and this is false, which is a cutoff the operator was told they had
    * and does not; Settings warns on exactly that pair. Display-only; it gates nothing. */
   flexMeterStream?: boolean
+  /** The high-SWR stop is on, and for two seconds of a transmission (this one, or the last) no SWR
+   * reading came in: it cannot act. The next reading takes it back. Absent when false. */
+  swrStopUnread?: boolean
   /** The ACTIVE radio's rated output in watts — full scale for the analog meter's PO arc, so a
    *  QRP set does not sit on the first tick and an amp does not pin. Follows a radio switch.
    *  ⚠️ NOT the power cap: that is a FRACTION of this, and is drawn as a mark ON the scale. */
@@ -2493,6 +2496,8 @@ export interface RadioStatus {
   /** JT65's or Q65's own controls (submode 0 for A, F Tol in Hz, JT65's Sync threshold): there on those two tiers
    *  only, and on none while the station does not show them, or is older than them. */
   emeDecode?: { submode: number; ftolHz: number; sync?: number }
+  /** The receiver following the Moon: absent while no Doppler method is picked and none ended by itself. */
+  moonSteer?: MoonSteer
   /** Whether a QSO recording (audio bridge) is streaming live RX to disk. Persists across
    * nav — drives the Phone cockpit's REC badge. */
   qsoRecording: boolean
@@ -4412,6 +4417,17 @@ export interface MoonStatus {
   echoDelayS?: number
   /** The Moon from the grid asked about, and the shift between the two stations (WSJT-X's DxDop). */
   dx?: { azDeg: number; elDeg: number; dopplerHz: number } | null
+}
+/** WSJT-X's Doppler methods offered beside None: "Constant frequency on Moon" and "Full Doppler to DX Grid". */
+export type MoonMethod = 'constant' | 'full'
+/** The receiver following the Moon (`radio.moonSteer`). With a method TX is locked and `radio.dialMhz` is the Sked
+ *  frequency; `rxHz` is WSJT-X's Rx figure in the radio's dial, `dialMhz` that dial. `state`: `follows`, `waiting` or
+ *  `catDown`; with `none`, why the steering ended by itself (`whyNotSteering`). */
+export interface MoonSteer {
+  method: 'none' | MoonMethod
+  rxHz: number
+  dialMhz: number
+  state: string
 }
 /** A span with the Moon up, in unix seconds; `start` is now while it is open. */
 export interface MoonWindow {

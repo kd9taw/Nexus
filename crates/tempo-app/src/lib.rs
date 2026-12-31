@@ -308,6 +308,7 @@ impl AppState {
                 flex_atu: None,
                 flex_atu_refused: false,
                 flex_meter_stream: false,
+                swr_stop_unread: false,
                 rated_watts: 100,
                 dial_mhz: 14.074, // FT8 20m (default mode)
                 band: "20m".to_string(),
@@ -433,6 +434,7 @@ impl AppState {
                 decode_depth: 3,
                 msk144_ftol_hz: 50,
                 eme_decode: None,
+                moon_steer: None,
                 qso_recording: false,
                 cat_ok: None,
                 cat_detail: String::new(),

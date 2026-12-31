@@ -13,6 +13,9 @@ use crate::monitor::SpscRing;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use tempo_app::mic::PC_MIC;
 
+/// The high-SWR cutoff where the over has little sound ahead.
+mod swr_short;
+
 const DEVICE: &str = "plughw:CARD=Headset,DEV=0";
 /// The card: 48 kHz, a block every 10 ms.
 const RATE: usize = 48_000;

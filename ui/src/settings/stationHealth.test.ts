@@ -214,6 +214,10 @@ describe('what needs the operator', () => {
   it('an SWR stop that is on and cannot act is said, one that is off is not', () => {
     expect(needs({ radio: { swrScaleVerified: false } })).toEqual(['swr'])
     expect(needs({ saved: { swrStopEnabled: false } })).toEqual([])
+    // Trusted, answering, and yet no SWR came in while it transmitted.
+    expect(needs({ radio: { swrStopUnread: true } })).toEqual(['swr'])
+    expect(part('power', { radio: { swrStopUnread: true } }).light).toBe('look')
+    expect(needs({ radio: { swrStopUnread: true }, saved: { swrStopEnabled: false } })).toEqual([])
   })
 
   it('names every failing part and check', () => {

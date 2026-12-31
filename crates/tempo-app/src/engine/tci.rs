@@ -592,6 +592,7 @@ impl Engine {
             Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
             Some(TxDialUnknown::SatReceiveOnly) => Refusal::SatReceiveOnly,
             Some(TxDialUnknown::SatUplink | TxDialUnknown::SatUplinkRefused) => Refusal::SatUplink,
+            Some(TxDialUnknown::MoonSteered) => Refusal::MoonSteered,
             None => Refusal::Licence,
         }
     }
@@ -697,6 +698,12 @@ impl Engine {
 
     // ── The radio loop ───────────────────────────────────────────────────────────────────────
 
+    /// How far ahead (ms) the loop may queue a program's audio, given whether it waits for the
+    /// high-SWR cutoff's `reads` in its over ([`MicLatch::reach`]).
+    pub fn tci_reach_ms(&mut self, reads: bool) -> u64 {
+        self.tci.over.reach(reads)
+    }
+
     /// One radio-loop tick of the programs' keys: the ONLY path from a program's audio to the
     /// transmitter, and the per-tick predicate of its over ([`MicLatch::tick`]). The loop
     /// keys, plays and unkeys what this answers, as it does the Remote microphone's.
@@ -760,7 +767,7 @@ impl Engine {
         if self.key_waits && !self.tci.over.keyed() {
             arrived.clear();
         }
-        let budget_ms = budget_ms.clamp(0.0, TCI_OVER.max_push_ms as f64);
+        let budget_ms = budget_ms.clamp(0.0, self.tci.over.reach_ms() as f64);
         let budget = (budget_ms * f64::from(TCI_OVER.rate_hz) / 1000.0) as usize;
         let res = self.tci.over.tick(gates, arrived, budget);
         if let Some(why) = res.drop {
