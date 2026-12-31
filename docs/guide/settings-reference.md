@@ -2897,8 +2897,8 @@ logbook does not ask.
 every contact in the QRZ logbook that its key opens. With the station's key those are the station's
 contacts. So here they ask first, and the question names both logbooks: your QRZ logbook and this
 profile's. Nothing is fetched or added unless you answer **Copy**. **Pull confirmations
-automatically** adds the same contacts and does not ask: turn it on here only if the key is for the
-event's own QRZ logbook.
+automatically** adds the same contacts by itself, so turning it on here asks the same question, and
+it stays off unless you answer **Copy**. Once on, it does not ask again.
 
 Two things are not offered in such a window, because they give access to the station: Remote
 and the shared station log. Use the main Nexus window for both. A copy made by **Automatic log
@@ -3033,8 +3033,9 @@ whether or not something is stored. **Set** saves one, **Forget** removes it.
 - **Auto-upload QSOs to QRZ** — push each logged QSO to your QRZ logbook.
 - **Pull confirmations automatically** — "As people confirm on QRZ, the
   confirmations flow in on their own — no need to press Sync. After the first run
-  only what CHANGED is fetched." The last pull time is shown. QRZ confirmations
-  **never count toward DXCC or WAS**, which need LoTW or a card.
+  only what CHANGED is fetched. It also adds QSOs you logged elsewhere." The last
+  pull time is shown. QRZ confirmations **never count toward DXCC or WAS**, which
+  need LoTW or a card.
 - **Two-way sync** — **Sync from QRZ now** pulls your QRZ logbook **down**,
   adding QSOs you logged elsewhere (e.g. a phone app in the field) and marking
   QRZ-confirmed contacts. Safe to run repeatedly (deduped).
@@ -3210,6 +3211,14 @@ doesn't cry wolf.
   the event ends.
 - **DX Cluster / RBN spots** — "Surface 'new ones' from the Reverse Beacon
   Network on the Needed board + Conditions." Takes effect on restart.
+- **Show stations from the FreeDV list** — off by default. "Nexus connects to
+  qso.freedv.org, the FreeDV project’s server, and only reads its list of stations. The
+  server sees your internet address, as any server does, and your version of Nexus. Your
+  callsign and location are not sent." You are not on the list yourself, and other stations do
+  not see that you are reading it. While it is on, a line under it says how many stations are
+  connected and how many of them are sending, or when Nexus tries again if the server cannot be
+  reached. Two Nexus windows on one computer share one connection. What you see of it is under
+  [Spots ▸ FreeDV stations](spots.md#freedv-stations).
 - **Phone/SSB cluster nodes** — human DX-cluster nodes for SSB/phone spots, since
   RBN only carries CW and digital. Two choices:
   - **Pick working nodes automatically (recommended)**, the default. "Nexus keeps

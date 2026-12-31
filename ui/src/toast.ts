@@ -33,6 +33,8 @@ export interface Toast {
    *  stand in a row of their own under the message. */
   tertiaryAction?: () => void
   tertiaryLabel?: string
+  /** The same row of buttons under a long message with two: the corner then gives it room for all of it. */
+  buttonRow?: boolean
   /** Why its action did not happen, shown under the message once it failed (`keepToast`). */
   note?: string
   /** An ALERT about the world — a decode, a spot, a band opening, space weather — that the app
@@ -54,6 +56,7 @@ export interface ToastOptions {
   secondaryLabel?: string
   tertiaryAction?: () => void
   tertiaryLabel?: string
+  buttonRow?: boolean
   alert?: boolean
   spoken?: boolean
   onClose?: () => void

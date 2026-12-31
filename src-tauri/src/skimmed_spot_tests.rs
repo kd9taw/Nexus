@@ -604,7 +604,7 @@ fn my_privileges_asks_about_the_mode_the_click_opens() {
         engine_lock(&engine).set_license_class("extra");
         let spots: SharedSpots = Default::default();
         spots.lock().unwrap().push(line("HI3K", khz, RTTY, rbn));
-        let rows = crate::read_spots_with(&spots, &engine, false, &|| None).expect("rows");
+        let rows = crate::read_spots_with(&spots, &[], &engine, false, &|| None).expect("rows");
         (rows[0].licensed, rows[0].mode.clone())
     };
     assert_eq!(licensed(7089.8, true), (true, "Phone".into()));

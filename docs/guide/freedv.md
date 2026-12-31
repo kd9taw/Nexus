@@ -35,6 +35,15 @@ callsign ever comes. Tune about 100 Hz up or down until the voice is clear. Nexu
 by itself. If the voice is clear already, there is nothing to do: the station may send no callsign. The
 line goes when a callsign comes, when the signal goes, and when you tune.
 
+The first time you pick RADEV2, a message in the corner asks **Show FreeDV stations in Spots?**
+**Show** turns on **Show stations from the FreeDV list**, and the stations that send FreeDV now stand
+[among your spots](spots.md#freedv-stations). **Not now**, **✕** or **Esc** leaves it off, and Nexus
+connects to nothing for it. Either way it does not ask again; the switch stays in
+[Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you). The
+message goes away while you transmit and comes back the next time you pick RADEV2, until you answer
+it. It does not appear in a contest, in an unassisted entry or while somebody watches the screen over
+Nexus Remote.
+
 **To talk,** you need a microphone at the station's computer and a radio that takes its transmit audio
 from the computer, as it does for FT8:
 
@@ -326,6 +335,17 @@ it was: save it again 3 kHz lower, as USB.
 
 14.236 MHz is also the second SSTV overflow channel in Nexus's SSTV list, whose note now says it is
 FreeDV's 20 m center. Check before sending an image there.
+
+## 8. Who is on the air: the FreeDV list as spots
+
+FreeDV's programs report to the FreeDV project's server, qso.freedv.org, who is connected, on which
+frequency, who is sending and who decoded whom. With **Show stations from the FreeDV list** on, in
+[Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you) (off as
+Nexus ships), Nexus reads that list and shows its active stations with your other spots:
+[Spots ▸ FreeDV stations](spots.md#freedv-stations) says which, and what their rows mean.
+
+Nexus only reads. It sends neither your callsign nor your location, so this does not put you on the
+list: FreeDV's own program does that, if you turn its reporting on.
 
 ## Related
 

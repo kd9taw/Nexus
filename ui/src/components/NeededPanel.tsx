@@ -35,15 +35,18 @@ import {
   ageLabel,
   DEFAULT_FILTERS,
   ALL_MODES_ON,
-  MODE_CLASSES,
+  MODE_CHIPS,
   type NeededFilters,
   type NeedTypeFilter,
+  shownMode,
+  type ModeChip,
   type ModeClass,
   type ModeSet,
   NEED_TYPE_VALUES,
   HIDEABLE_NEED_TYPES,
   type HideableNeedType,
 } from '../neededFilters'
+import { RADEV2 } from '../features/freedvList'
 import { rotorMoveAsked } from '../features/rotorAsked'
 import { pointRotator, readRotator, openQrzPage } from '../api'
 import { t } from '../i18n'
@@ -182,6 +185,8 @@ function loadFilters(key: string, initial: NeededFilters = DEFAULT_FILTERS): Nee
       Digital: typeof pm.Digital === 'boolean' ? pm.Digital : true,
       CW: typeof pm.CW === 'boolean' ? pm.CW : true,
       Phone: typeof pm.Phone === 'boolean' ? pm.Phone : true,
+      // Absent in a record older than its chip: as Phone, the voice rows the operator chose to see or not.
+      RADEV2: typeof pm.RADEV2 === 'boolean' ? pm.RADEV2 : pm.Phone !== false,
     }
     return {
       needTypes,
@@ -203,7 +208,9 @@ function loadFilters(key: string, initial: NeededFilters = DEFAULT_FILTERS): Nee
 
 /** The board's default filters with only `modes` switched on — a pane's first-run default. */
 function openingFilters(modes: readonly ModeClass[]): NeededFilters {
-  const on = Object.fromEntries(MODE_CLASSES.map((c) => [c, modes.includes(c)])) as ModeSet
+  const on = Object.fromEntries(
+    MODE_CHIPS.map((c) => [c, modes.includes(c === RADEV2 ? 'Phone' : c)]),
+  ) as ModeSet
   return { ...DEFAULT_FILTERS, modes: on }
 }
 
@@ -305,10 +312,11 @@ function needTypeLabel(value: NeedTypeFilter): string {
 }
 
 // Mode classes: the label IS the mode-class name, an invariant token in every language.
-const MODE_OPTS: { value: ModeClass; label: string }[] = [
+const MODE_OPTS: { value: ModeChip; label: string }[] = [
   { value: 'Digital', label: 'Digital' },
   { value: 'CW', label: 'CW' },
   { value: 'Phone', label: 'Phone' },
+  { value: RADEV2, label: RADEV2 },
 ]
 
 export interface NeededPanelProps {
@@ -339,6 +347,8 @@ export interface NeededPanelProps {
    * is the ONLY source of Phone needs (RBN has no phone), so an empty board reads correctly:
    * "source up, nothing I need is spotted" vs "source down". Omitted in the pop-out window. */
   phoneSource?: { status: FeedStatus; host: string | null; spotsSeen: number } | null
+  /** Is the FreeDV list switched on (Settings `freedvList`)? The RADEV2 chip then waits for its first row. */
+  freedvList?: boolean
   /** Open Settings at a section id (see settings/registry.ts). Omitted in the pop-out window
    * (no cross-window nav) → the phone-source line stays plain text there. */
   onOpenSettings?: (target: string) => void
@@ -444,6 +454,7 @@ export function NeededPanel({
   onOpenSettings,
   contestActive,
   onShowAllSpots,
+  freedvList = false,
   pane,
   section,
 }: NeededPanelProps) {
@@ -537,7 +548,7 @@ export function NeededPanel({
     })
   }, [filterKey])
 
-  const toggleMode = useCallback((mode: ModeClass) => {
+  const toggleMode = useCallback((mode: ModeChip) => {
     setFilters((prev) => {
       const next: NeededFilters = {
         ...prev,
@@ -577,11 +588,16 @@ export function NeededPanel({
   // The US states present on the board — a chip that can never match is a trap.
   const availableStates = useMemo(() => presentStates(alerts), [alerts])
 
+  // The RADEV2 chip is there while it can match a row: the FreeDV list is on, or one is on the board.
+  const modeOpts = MODE_OPTS.filter(
+    (o) => o.value !== RADEV2 || freedvList || alerts.some((a) => shownMode(a) === RADEV2),
+  )
+
   const hasActiveFilters =
     filters.needTypes.length > 0 ||
     filters.hiddenTypes.length > 0 ||
     filters.bands.length > 0 ||
-    MODE_CLASSES.some((c) => !filters.modes[c]) ||
+    modeOpts.some((o) => !filters.modes[o.value]) ||
     filters.licensedOnly ||
     filters.states.length > 0
   // The view opens the bar for an active filter until Filter is pressed; from then on the button alone opens
@@ -621,7 +637,7 @@ export function NeededPanel({
           c = a.entity.localeCompare(b.entity)
           break
         case 'mode':
-          c = a.mode.localeCompare(b.mode)
+          c = shownMode(a).localeCompare(shownMode(b))
           break
         case 'zone':
           // zone 0 = unknown → keep at the end of ascending.
@@ -644,7 +660,7 @@ export function NeededPanel({
   const keys = useMemo(() => {
     const listed = new Map<string, number>()
     return rows.map((a) => {
-      const k = `${a.call}|${a.band}|${a.mode}`
+      const k = `${a.call}|${a.band}|${shownMode(a)}`
       const n = listed.get(k) ?? 0
       listed.set(k, n + 1)
       return n ? `${k}|${n}` : k // the same station listed twice is two rows
@@ -792,7 +808,7 @@ export function NeededPanel({
             // 0 spots → SSB isn't reaching the app; spots>0 but needs=0 → arriving, but
             // none are a need for your log (so an empty Phone column is correct, not a bug).
             const ssb = phoneSource.spotsSeen
-            const phoneNeeds = alerts.filter((a) => a.mode === 'Phone').length
+            const phoneNeeds = alerts.filter((a) => shownMode(a) === 'Phone').length
             return (
               <div className={`np-phone-src ${cls}`} title={title}>
                 {text}
@@ -892,7 +908,7 @@ export function NeededPanel({
           {/* Mode chips — multi-select: tick the modes you operate (a non-CW op hides CW).
               Independent toggles, not exclusive; an "off" mode is dimmed. */}
           <div className="np-filter-group" role="group" aria-label={t('needed.filters.modes.aria')}>
-            {MODE_OPTS.map((opt) => (
+            {modeOpts.map((opt) => (
               <button
                 key={opt.value}
                 type="button"
@@ -982,6 +998,7 @@ export function NeededPanel({
             const a = rows[i]
             const placed = list.row(i)
             const canQsy = knownBands.has(a.band)
+            const mode = shownMode(a)
             const isVoiceCw = a.mode === 'CW' || a.mode === 'Phone'
             // Every mode is click-to-work when the host wires onWork (main window):
             // the work path QSYs the rig AND opens the matching cockpit — a Digital
@@ -999,13 +1016,13 @@ export function NeededPanel({
               ? a.freqMhz
                 ? t('needed.row.work.titleFreq', {
                     call: a.call,
-                    mode: a.mode,
+                    mode,
                     band: a.band,
                     freq: a.freqMhz.toFixed(3),
                   })
-                : t('needed.row.work.title', { call: a.call, mode: a.mode, band: a.band })
+                : t('needed.row.work.title', { call: a.call, mode, band: a.band })
               : isVoiceCw
-                ? t('needed.row.mainWindow.title', { call: a.call, mode: a.mode })
+                ? t('needed.row.mainWindow.title', { call: a.call, mode })
                 : canQsy
                   ? a.freqMhz
                     ? t('needed.row.qsy.titleFreq', { freq: a.freqMhz.toFixed(3), call: a.call })
@@ -1030,14 +1047,14 @@ export function NeededPanel({
                         entity: a.entity,
                         deg: az.deg,
                         band: a.band,
-                        mode: a.mode,
+                        mode,
                         tags: [...a.tags, ...awardChips(a).map((c) => c.label)].join(' '),
                       })
                     : t('needed.row.aria', {
                         call: a.call,
                         entity: a.entity,
                         band: a.band,
-                        mode: a.mode,
+                        mode,
                         tags: [...a.tags, ...awardChips(a).map((c) => c.label)].join(' '),
                       })
                 }
@@ -1056,7 +1073,7 @@ export function NeededPanel({
                   if (workable) onWork(a)
                   else if (canQsy) onQsy(a)
                 }}
-                {...callMenu.on(`${a.call}|${a.band}|${a.mode}`, a.call, { band: a.band, country: a.entity || null })}
+                {...callMenu.on(`${a.call}|${a.band}|${mode}`, a.call, { band: a.band, country: a.entity || null })}
               >
                 <span className="np-need">
                   {a.tags.map((tag) => (
@@ -1075,7 +1092,7 @@ export function NeededPanel({
                   ))}
                 </span>
                 <span className="np-call">
-                  {callMenu.at(`${a.call}|${a.band}|${a.mode}`)}
+                  {callMenu.at(`${a.call}|${a.band}|${mode}`)}
                   <button
                     type="button"
                     className="qrz-link-call"
@@ -1125,9 +1142,9 @@ export function NeededPanel({
                 </span>
                 <span
                   className={`np-mode-col np-mode-${a.mode.toLowerCase()}`}
-                  title={t('needed.row.mode.title', { mode: a.mode })}
+                  title={t('needed.row.mode.title', { mode })}
                 >
-                  {a.mode}
+                  {mode}
                 </span>
                 <span className="np-zone">{a.zone > 0 ? a.zone : '—'}</span>
                 <span className="np-why">

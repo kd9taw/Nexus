@@ -67,7 +67,7 @@ pub(crate) fn user_agent() -> String {
 /// The app's version as tauri.conf.json gives it: the one the app shows, which a beta's tag
 /// stamps with its suffix (`1.26.0-beta.6`). Not this crate's `CARGO_PKG_VERSION`, which the
 /// stamp never reaches, so a beta would name itself as the release it precedes.
-fn app_version() -> &'static str {
+pub(crate) fn app_version() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| crate::context().package_info().version.to_string())
 }

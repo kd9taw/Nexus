@@ -109,7 +109,7 @@ pub fn read_heard(bytes: &[u8]) -> Option<HeardCall> {
 /// A callsign's shape: 3 to 12 characters, letters, digits and `/`, at least one letter and one
 /// digit. A heard call is only shown, so this is a sanity check on untrusted text, not the
 /// logbook's rule.
-fn plausible_call(c: &str) -> bool {
+pub(crate) fn plausible_call(c: &str) -> bool {
     (3..=12).contains(&c.len())
         && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/')
         && c.bytes().any(|b| b.is_ascii_digit())

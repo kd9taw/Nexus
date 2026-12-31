@@ -191,7 +191,7 @@ const CAPABLE_SNAPSHOT = {
 const BARE_SETTINGS = structuredClone(defaults) as Record<string, unknown>
 // A LoTW username too: the log's LoTW confirmations came from somewhere, and while LoTW is not set up
 // the Logbook's Upload to LoTW is Set up LoTW instead (features/lotwSetUp).
-const CAPABLE_SETTINGS = { ...structuredClone(defaults), mygrid: APP_SNAPSHOT.mygrid, rotatorModel: 202, rotatorHost: '127.0.0.1:4533', lotwUsername: 'K0ABC' } as Record<string, unknown>
+const CAPABLE_SETTINGS = { ...structuredClone(defaults), mygrid: APP_SNAPSHOT.mygrid, rotatorModel: 202, rotatorHost: '127.0.0.1:4533', lotwUsername: 'K0ABC', freedvList: true } as Record<string, unknown>
 
 // ── the log, awards and statistics ───────────────────────────────────────────────────────────────
 

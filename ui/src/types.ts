@@ -4326,6 +4326,10 @@ export interface SpotRow {
    *  ▸ Share by TCI lists it), when a program did (`getTciSpots`). ⛔ A click on such a spot only
    *  tunes (`clickTciSpot`), never a Work. Absent on every cluster and skimmer spot. */
   tci?: number | null
+  /** What the FreeDV list says of this station, when the row came from it: it sends now, it sent, or
+   *  its spotter decoded it this well. `api.getAllSpots` words the spotter and the comment from it.
+   *  Absent on every other spot. */
+  freedv?: { sending: boolean; sentAgoSecs?: number; snr?: number }
 }
 
 /** One multiplier the call history predicts for a spotted station (`SpotRow.contestPredicted`). */
@@ -4742,6 +4746,16 @@ export interface ClusterNode {
   failure?: ClusterNodeFailure
   /** While automatic choice skips it: when the skip ends (Unix seconds). */
   skippedUntilUnix?: number
+}
+
+/** How the connection to the FreeDV list stands (`get_freedv_list_status`). */
+export interface FreedvListStatus {
+  state: 'off' | 'connecting' | 'connected' | 'waiting'
+  /** Stations connected to it, and how many of them are sending. */
+  stations: number
+  sending: number
+  /** While waiting: seconds to the next try. */
+  retrySecs: number
 }
 
 /** Every cluster node Settings can show: the built-in nodes in shipped order, then the operator's own. */
@@ -6705,6 +6719,8 @@ export interface Settings {
   pskreporter: boolean
   /** Connect to a DX cluster / RBN for need-aware spots (opt-in; needs restart). */
   clusterEnabled?: boolean
+  /** Show stations from the FreeDV project's list (qso.freedv.org) as spots. Off as it ships. */
+  freedvList?: boolean
   /**
    * Periodically call CQ to announce presence. OFF = passive (hunt & pounce):
    * Tempo only transmits when the operator acts. This is the ONLY auto-TX path.

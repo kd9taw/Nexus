@@ -197,6 +197,7 @@
   "flexSpots": false,
   "freedvHeard": false,
   "freedvHeardPort": 7177,
+  "freedvList": false,
   "freedvLog": true,
   "freedvLogPort": 2239,
   "fst4PeriodS": 120,

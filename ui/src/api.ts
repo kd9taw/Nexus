@@ -12,6 +12,7 @@ import { t } from './i18n'
 import { isStreamInput } from './remote-native/stream-input'
 import { clientWords } from './features/clientWords'
 import { restoreRefusal } from './features/restoreWords'
+import { wordFreedvSpots } from './features/freedvList'
 import { shownReceiver } from './shownReceiver'
 import { noteCallbookAnswer } from './features/callbookAnswers'
 import type { ActivationSpotReport } from './selfSpot'
@@ -3331,7 +3332,7 @@ export async function getNeedAlerts(): Promise<NeedAlert[]> {
 /** Raw spot firehose for the Spots panel — every recent spot (all modes/sources),
  * newest first, NOT needs-gated. The panel filters client-side. */
 export async function getAllSpots(): Promise<import('./types').SpotRow[]> {
-  return invoke<import('./types').SpotRow[]>('get_all_spots')
+  return wordFreedvSpots(await invoke<import('./types').SpotRow[]>('get_all_spots'))
 }
 
 /** The spots programs on Nexus's TCI server sent ("Share by TCI"), for the band map: each a spot
@@ -3386,6 +3387,12 @@ export async function getFeedHealth(): Promise<FeedHealth> {
  *  the Remote page reads it, and the Remote transport does not carry it. */
 export async function getClusterNodes(): Promise<import('./types').ClusterNodes> {
   return invoke('get_cluster_nodes')
+}
+
+/** How the connection to the FreeDV list stands, for Settings ▸ Spots and alerts. Desktop only, as
+ *  `getClusterNodes` is. */
+export async function getFreedvListStatus(): Promise<import('./types').FreedvListStatus> {
+  return invoke('get_freedv_list_status')
 }
 
 /** Export the general logbook as ADIF or CSV text. Optional `from`/`to` are UTC

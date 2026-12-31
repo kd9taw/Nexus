@@ -604,6 +604,11 @@ export function SettingsLogPrograms({
     }
   }
 
+  // Turned on, the timer copies the QRZ logbook in as Sync from QRZ now does: the same question first (#738).
+  const onQrzAutoSync = async () => {
+    if (form.qrzAutoSync || (await askQrzSync())) updateBool('qrzAutoSync', !form.qrzAutoSync)
+  }
+
   const onSyncQrz = async () => {
     const yes = await askQrzSync()
     if (!yes) return
@@ -1427,7 +1432,7 @@ export function SettingsLogPrograms({
                       role="switch"
                       aria-checked={form.qrzAutoSync}
                       className={`toggle${form.qrzAutoSync ? ' on' : ''}`}
-                      onClick={() => updateBool('qrzAutoSync', !form.qrzAutoSync)}
+                      onClick={onQrzAutoSync}
                     >
                       <span className="toggle-knob" />
                     </button>

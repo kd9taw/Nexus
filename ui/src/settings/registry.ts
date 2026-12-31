@@ -895,7 +895,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     label: 'Where spots come from, and who hears you',
     tab: 'spots',
     keywords: ['psk', 'pskreporter', 'cluster', 'rbn', 'reverse beacon', 'spot source',
-      'cluster node', 'dxspider', 'cc cluster', 'cluster login'],
+      'cluster node', 'dxspider', 'cc cluster', 'cluster login', 'freedv'],
   },
   {
     id: 'pounce',
