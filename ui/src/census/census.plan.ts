@@ -29,6 +29,7 @@ export const PLAN: Record<FixtureId, readonly string[]> = {
   satpass: ['sats'],
   transmitting: ['operate', 'phone', 'cw'],
   issPath: ['aprs'],
+  ownLog: ['awards'],
 }
 
 export interface Job {
@@ -67,7 +68,7 @@ const JOB_COST: Readonly<Record<string, number>> = {
   'sats|satpass': 33, 'jtty|bare': 29, 'spots|capable': 28, 'pota|activation': 28, 'program|capable': 27,
   'sstv|capable': 24, 'needed|capable': 24, 'sats|capable': 24, 'aprs|issPath': 22, 'sstv|bare': 21,
   'chat|capable': 21, 'aprs|capable': 21, 'aprs|bare': 20, 'chat|bare': 19, 'awards|capable': 17,
-  'dxped|capable': 17, 'stats|capable': 17, 'mail|capable': 16,
+  'dxped|capable': 17, 'stats|capable': 17, 'mail|capable': 16, 'awards|ownLog': 17,
 }
 const JOB_COST_UNKNOWN = 15
 

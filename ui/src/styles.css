@@ -35228,7 +35228,8 @@ tr.sel .aprs-sym {
   overflow-wrap: anywhere;
   font-weight: 600;
 }
-.key-confirm-row > button {
+.key-confirm-row > button,
+.own-log-warning > button {
   flex: none;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
@@ -35237,9 +35238,13 @@ tr.sel .aprs-sym {
   color: inherit;
   cursor: pointer;
 }
-/* Contacts from other programs are logged nowhere now (OwnLogbookWarning.tsx): the same strip, one sentence. */
+/* Contacts from other programs are logged nowhere now (OwnLogbookWarning.tsx): the same strip, one sentence and Hide. */
 .own-log-warning {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   padding: var(--space-1) var(--space-3);
   background: var(--bg-elev);
   border-bottom: 2px solid var(--state-warn);

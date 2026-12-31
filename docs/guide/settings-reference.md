@@ -2839,11 +2839,13 @@ brings that window forward.
 programs log**) belongs to the station's logbook. A window on its own logbook never takes it,
 whichever window you started first, so while no window of the station is open, those contacts are
 not logged in Nexus. The window then says so in a strip across the top, on every screen, until a
-window of the station is open or this window has a port of its own. The strip is there whether or
-not a program is sending, and the sending program is not told: these programs send a contact
-without waiting for an answer, so it can look logged there. To log a program's contacts in the
-profile's logbook, turn the switch on in that window with another port, and set the same port in
-the program. Following another program's decodes works by the same rule.
+window of the station is open or this window has a port of its own. **Hide until the next start**
+puts the strip away: it stays hidden until you start Nexus again, even if a window of the station
+opens and closes in the meantime. The strip is there whether or not a program is sending, and the
+sending program is not told: these programs send a contact without waiting for an answer, so it can
+look logged there. To log a program's contacts in the profile's logbook, turn the switch on in that
+window with another port, and set the same port in the program. Following another program's decodes
+works by the same rule.
 
 ⚠️ **Automatic uploads and sending start switched off after a change.** Your logins (QRZ,
 LoTW, Club Log, eQSL and the rest) are the computer's, so a contact made for the event would
