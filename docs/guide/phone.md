@@ -1,7 +1,8 @@
 # Phone (SSB)
 
 The Phone screen is a rig panel for voice operating: SSB on HF, and FM and AM where you
-use them. You talk on the rig's own microphone. Nexus adds what a shack computer is good
+use them. You talk on the rig's own microphone, or on this computer's
+([below](#get-on-the-air-and-make-a-call)). Nexus adds what a shack computer is good
 for: the dial and the meters read back from the radio, a fast scope, the band's spotted
 stations on the dial, a voice keyer for the calls you make over and over, QSO recording,
 and your logbook and license privileges wired in.
@@ -393,7 +394,10 @@ dock are the same as in Full, and every other panel is one ⊞ Panels tick away.
    - hold the **Space bar** (with Lock off; it works unless you are typing in a field). Space never works
      a row in a list on this screen; **Enter** does,
    - or let the rig's own method key it (CAT, serial RTS/DTR or VOX), set in [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat).
-4. Talk on the rig's microphone, in RADEV2 on the computer's. The button reads **ON AIR — release to stop**, the strip reads **TRANSMITTING** and the meters move.
+4. Talk on the rig's microphone, or on this computer's: always in RADEV2, and in the other modes if you
+   turned on **Use this computer's microphone** in
+   [Settings ▸ Radio ▸ Computer microphone (Phone)](settings-reference.md#computer-microphone-phone).
+   The button reads **ON AIR — release to stop**, the strip reads **TRANSMITTING** and the meters move.
 5. Let go to listen. For hands-free operating, tick **Lock** first.
 
 **Stop TX** in the transmit strip and **Esc** stop a transmission at any time. Leaving the
@@ -569,11 +573,11 @@ License-class enforcement hard-blocks PTT outside your privileges — see
 
 ## Honest limits
 
-- **No live mic-through-app audio bridge at the shack.** You use the rig's mic for
-  live voice; Nexus handles canned messages, recording, the scope, and CAT/PTT —
-  not a software voice path to the transmitter. This applies to SSB and FM alike.
-  The one exception is [Remote](#talk-from-remote), where your browser's
-  microphone is the voice, and the rig has to take its audio from USB for it.
+- **Your voice goes out through the rig's own microphone until you choose otherwise.**
+  Talking through this computer's microphone is off at first and is turned on for each
+  radio. For that, as for [Remote](#talk-from-remote), where your browser's microphone
+  is the voice, the rig has to take its transmit audio from the computer, not from its
+  front microphone.
 - **The scope without a radio scope is audio.** It shows what came through the
   receiver's filter on one sideband, so a voice fills the passband and does not slide
   across it as you tune. It is not a band-wide panadapter.

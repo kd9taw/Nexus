@@ -211,10 +211,12 @@ Prolific PL2303, it gives an OS-aware driver hint. If the radio names itself ove
 the Hamlib model. A radio you have already set up is listed under your own name for it. Two serial
 ports on one Silicon Labs chip are listed as "Looks like a Yaesu", with which port is CAT and which
 one is keying: the model is not known, so you pick it. Detect opens no serial port and sends nothing to a radio. The setup
-wizard's Detect also looks for an SDR program's TCI server on this computer. It also tries to pair the audio codec
-by matching USB product strings, falling back to any device whose name contains `USB Audio` or
-`USB Codec`. On a generic cable (e.g. a CH340 cable reporting only "USB Serial") you get the
-serial port and audio suggestion but must pick the rig model yourself.
+wizard's Detect also looks for an SDR program's TCI server on this computer. It finds the radio's
+sound card by where it is plugged in: the same USB device or the same USB hub as the radio's port.
+Where that does not tell, one radio and one sound card with a radio's name (`USB Audio CODEC`, as
+in a SignaLink) are put together, and the row asks you to check it. In any other case Nexus picks
+no sound card and says so. On a generic cable (e.g. a CH340 cable reporting only "USB Serial") you
+get the serial port, but must pick the rig model yourself.
 
 **Copy USB details**, under the list, copies what USB says about these devices: names and numbers
 only, and the model an Icom writes in its serial number. The serial number, your callsign and any

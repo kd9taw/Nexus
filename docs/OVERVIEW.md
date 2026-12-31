@@ -124,9 +124,8 @@ a timestamped WAV on disk with crash-safe headers and a 2-hour auto-stop. Licens
 enforcement hard-blocks PTT out of segment, the log strip pre-fills 59/SSB, and during Field Day
 it routes to the event log with class/section.
 
-*Not yet:* live mic-through-app audio bridge (use the rig's mic; Nexus handles canned
-messages, recording, scope, CAT/PTT). FM voice — simplex and repeaters with shift and CTCSS
-tones — has shipped since this section was first written.
+You talk on the rig's own microphone or, once you turn it on for a radio, on this computer's.
+FM voice works too, simplex and through repeaters with shift and CTCSS tones.
 
 ## The Needed board
 
@@ -259,7 +258,7 @@ band topics carry no SNR, so SNR-derived features degrade gracefully where absen
 **Detect my radio** reads USB descriptors: the vendor ID identifies the bridge chip (CP210x /
 FTDI / CH340 / Prolific) and its per-OS driver story (with a download link when Windows needs
 one); native-USB rigs (IC-705 class) fuzzy-match the product string against a curated
-~50-model Hamlib table; an Icom behind a bridge chip is named by its USB serial number; and the matching audio CODEC is paired automatically. One click fills
+~50-model Hamlib table; an Icom behind a bridge chip is named by its USB serial number; and the radio's own sound card is told by where it is plugged in. One click fills
 rig model, serial port, and audio in/out. Hamlib `rigctld` ships **inside the Windows
 installer** — spawned and supervised by Nexus (in a kill-on-exit Job Object, so a crash never
 strands the COM port), never run by hand.

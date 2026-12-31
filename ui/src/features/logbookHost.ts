@@ -125,3 +125,12 @@ export function radioLogMode(radio: AppSnapshot['radio'], tier: string, savedPho
   if (!heldLogMode && operatingMode === 'keyboard' && keyboardMode) return keyboardMode
   return handLogMode(operatingMode, phoneMode || savedPhoneMode, tier, heldLogMode)
 }
+
+/** The frequency a contact is on `offsetHz` from the dial, to the hertz: the screens' log lines and the form take it here. */
+export const offDialMhz = (dialMhz: number, offsetHz: number | undefined): number =>
+  offsetHz == null ? dialMhz : Math.round(dialMhz * 1e6 + offsetHz) / 1e6
+
+/** The frequency a contact typed by hand in the Logbook starts on, beside its `mode`: the dial, and on RTTY the mark, as
+ *  the RTTY screen's log line logs it. By the mode, not the section: a repeater can hold the radio in FM meanwhile. */
+export const handLogFreqMhz = (radio: AppSnapshot['radio'], mode: string): number =>
+  offDialMhz(radio.dialMhz, mode === 'RTTY' ? radio.rttyMarkOffsetHz : undefined)

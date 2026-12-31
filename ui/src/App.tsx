@@ -105,7 +105,7 @@ import { layoutLockReason } from './shell/LayoutSwitch'
 import { COCKPITS } from './shell/screenChrome'
 import { useLayoutOffer } from './useLayoutOffer'
 import { lotwSetUp } from './features/lotwSetUp'
-import { handLogMode, useLogbookColumns } from './features/logbookHost'
+import { handLogFreqMhz, handLogMode, useLogbookColumns } from './features/logbookHost'
 import { popOutScreen } from './features/popOutScreens'
 import { useBelowFloorHint } from './useBelowFloorHint'
 import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
@@ -3505,6 +3505,8 @@ function App() {
     setWizardAsks(false)
   }, [settings, wizardAsks])
 
+  // What the wizard set up is not saved yet: until it is, the plug-in message would ask about it.
+  const [wizardSaving, setWizardSaving] = useState(false)
   const handleWizardApply = useCallback(
     (
       ids: ProfileId[],
@@ -3521,6 +3523,7 @@ function App() {
       // second; failures surface instead of a false-success close. The class only when the wizard
       // changed it (null = the class the station holds), and App's copy follows it so the next
       // run opens on it, as the experience answer's does.
+      setWizardSaving(true)
       void applyWizardDraft(draft)
         .then(() => (license ? setLicenseClass(license) : null))
         .then((s) => {
@@ -3543,6 +3546,7 @@ function App() {
             0,
           ),
         )
+        .finally(() => setWizardSaving(false))
       // Goal profiles + the chosen operating modes (CW/Phone) force-enabled on top, on the
       // first run only. Re-run from Settings, the wizard edits station, rig and log and keeps the
       // screens the operator has on now: it never changes the feature set.
@@ -3805,7 +3809,7 @@ function App() {
   const pluggedIn = usePlugInMessage({
     ready: stationAnswered && launchQuiet && isTauri() && surfaceId() === 'main' && !drivesAnotherStation(),
     busy: txNow || contactNow,
-    inSettings: showWizard || effectiveView === 'settings',
+    inSettings: showWizard || wizardSaving || effectiveView === 'settings',
     contest: fdActive || snap?.mode === 'fieldDay',
     another: radioSetUp,
     onSetUp: (port) => {
@@ -4345,7 +4349,12 @@ function App() {
         </div>
       )
       break
-    case 'logbook':
+    case 'logbook': {
+      // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`): in Phone the one
+      // Nexus has the radio in, and before any section the mode a repeater, a bird or APRS holds it in.
+      // The saved one stands in only for a station that does not say it. A channel picked on the SSTV screen
+      // enters Phone at the station and no section here, so the station's Phone comes before this window's last.
+      const logMode = handLogMode(snap.radio.operatingMode === 'phone' ? 'phone' : lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier, snap.radio.heldLogMode)
       workspace = (
         <main className="layout single">
           <Logbook
@@ -4362,16 +4371,13 @@ function App() {
             {...logbookColumns}
             onPopOut={() => void openPanelWindow('logbook')}
             defaultBand={snap.radio.band}
-            defaultFreqMhz={snap.radio.dialMhz}
-            // Seed manual entries from the mode the operator was ACTUALLY running (`handLogMode`): in Phone the one
-            // Nexus has the radio in, and before any section the mode a repeater, a bird or APRS holds it in.
-            // The saved one stands in only for a station that does not say it. A channel picked on the SSTV screen
-            // enters Phone at the station and no section here, so the station's Phone comes before this window's last.
-            defaultMode={handLogMode(snap.radio.operatingMode === 'phone' ? 'phone' : lastOpModeRef.current, snap.radio.phoneMode || settings?.phoneMode, snap.link.tier, snap.radio.heldLogMode)}
+            defaultFreqMhz={handLogFreqMhz(snap.radio, logMode)}
+            defaultMode={logMode}
           />
         </main>
       )
       break
+    }
     case 'needed':
       // THE NEEDED SECTION'S BOARD (features/sections): its table first, the detail column and the map beside it as
       // the frame's width allows. The table is the Needed board as before, drawn by its host.

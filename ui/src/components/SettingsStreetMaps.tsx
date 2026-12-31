@@ -20,6 +20,7 @@ import { confirmDialog } from '../confirm'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
 import type { StreetPack } from '../features/streetPack'
+import { useUnits } from '../units'
 import {
   asStreetError,
   checkStreetUpdates,
@@ -39,6 +40,7 @@ const detailText = (d: StreetDetail): string =>
 
 export function SettingsStreetMaps({ myGrid }: { myGrid: string }) {
   const { offered, packs, unfinished, download, folder, bench } = useStreetMaps()
+  const units = useUnits()
   const [sheet, setSheet] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [updates, setUpdates] = useState<StreetUpdate[]>([])
@@ -132,7 +134,7 @@ export function SettingsStreetMaps({ myGrid }: { myGrid: string }) {
           unfinished.map((u) => (
             <p key={u.packId} className="street-maps-row">
               <span className="street-maps-facts">
-                {t('map.street.sheet.unfinished', { name: areaName(u.area), done: mb(u.doneBytes), total: mb(u.totalBytes) })}
+                {t('map.street.sheet.unfinished', { name: areaName(u.area, units), done: mb(u.doneBytes), total: mb(u.totalBytes) })}
               </span>
               <button type="button" className="settings-refresh" onClick={() => void startStreetDownload(u.area)}>
                 {t('map.street.sheet.resume')}
@@ -141,7 +143,7 @@ export function SettingsStreetMaps({ myGrid }: { myGrid: string }) {
           ))}
         {running && (
           <p className="settings-hint" role="status">
-            {t('settings.streetMaps.downloading', { name: areaName(download.area), pct: download.percent })}
+            {t('settings.streetMaps.downloading', { name: areaName(download.area, units), pct: download.percent })}
           </p>
         )}
         <div className="settings-input-row">

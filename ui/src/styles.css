@@ -25138,6 +25138,17 @@ button.cq-skiptx1.on {
   max-height: 16em;
   overflow-y: auto;
 }
+/* …but not the Contests box, whose source line (`.cc-source`) must be seen with the list: in a scroller inside the
+   pane body it stood at the inner one's bottom edge, under the pane body's. The pane body, which the board frame
+   bounds, is its one scroller. And the line's name stands clear of the box's lowest 8 px, which Phone's column at
+   1366×768 leaves under its fold. */
+.pane-body > .box-body--stacked[data-box='contests'] {
+  max-height: none;
+  overflow-y: visible;
+}
+.box-body--stacked .cc-source {
+  padding-bottom: calc(2px + var(--space-2));
+}
 .np-board {
   flex: 1 1 0;
   min-height: 0;
@@ -35743,7 +35754,8 @@ tr.sel .aprs-sym {
 .aprs-map-empty {
   position: absolute;
   left: 50%;
-  bottom: var(--space-3);
+  /* Over the scale bar's line (`.aprs-scale`), which holds the map's bottom right. */
+  bottom: calc(var(--space-3) + 1.9rem);
   transform: translateX(-50%);
   background: var(--panel);
   border: 1px solid var(--border-soft);
@@ -35755,6 +35767,197 @@ tr.sel .aprs-sym {
   max-width: 90%;
   text-align: center;
 }
+/* THE APRS MAP'S OWN PIECES (components/AprsMapParts.tsx). The canvas paints the counted circles and takes the pointer
+   for them; these buttons are for the keyboard and the screen reader, so the box and they let the pointer through. */
+.aprs-groups {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* The street map's moves shift this with the canvas (MapView `lockOverlay`). */
+  transform-origin: 0 0;
+}
+.aprs-groups:focus {
+  outline: none;
+}
+.aprs-groups > button {
+  position: absolute;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+}
+.aprs-groups > button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.aprs-group-list {
+  position: absolute;
+  top: var(--space-2);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  width: min(16rem, calc(100% - var(--space-4)));
+  max-height: calc(100% - var(--space-4));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-label);
+}
+.aprs-group-list:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.aprs-group-list-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+.aprs-group-list ul {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-2);
+  list-style: none;
+}
+.aprs-group-list li > button {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.aprs-group-list li > button:hover,
+.aprs-group-list li > button:focus-visible {
+  background: var(--sel-bg);
+  color: var(--sel-ink);
+}
+/* The offer of the street map stands beside the Layers panel, folded or open, as the space-weather chips do. */
+.aprs-street-offer {
+  position: absolute;
+  top: 8px;
+  left: calc(16px + min(200px, 100% - 16px));
+  right: 8px;
+  z-index: 3;
+  box-sizing: border-box;
+  width: fit-content;
+  margin-inline: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  box-shadow: var(--elev-2);
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+}
+.map-layers.collapsed ~ .aprs-street-offer {
+  left: calc(16px + 2rem);
+}
+.aprs-street-offer > p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+.aprs-street-offer strong,
+.map-chrome-btn.aprs-street-get {
+  color: var(--text);
+}
+.map-chrome-btn.aprs-street-get {
+  border-color: var(--accent);
+}
+/* As wide as its bar can be (MapView's `scaleBar`): a width that followed the zoom would move the panel the callsign tag
+   keeps off, and paint the map a second time. */
+.aprs-scale {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  justify-content: flex-end;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.aprs-scale > div {
+  padding: 1px var(--space-2) var(--space-1);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+}
+.aprs-scale > div > span {
+  display: flex;
+  justify-content: center;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px;
+}
+/* On the street map the corner is the data's credit (StreetMap.css). */
+.map-view[data-projection='street'] .aprs-scale {
+  bottom: 2.4rem;
+}
+/* The key's samples, as features/aprsMapDraw draws the marks. */
+.aprs-key {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.3em;
+  height: 1.3em;
+  border: 1.5px solid var(--text);
+  border-radius: 50%;
+  color: var(--text);
+}
+.aprs-key.inet {
+  border: 1px dashed var(--text-dim);
+}
+.aprs-key.count {
+  width: 1.7em;
+  height: 1.7em;
+}
+.aprs-key.both {
+  outline: 1px solid var(--text);
+  outline-offset: 1px;
+  margin: 2px;
+}
+.aprs-key.age {
+  border-color: var(--text) var(--text) color-mix(in srgb, var(--text) 26%, transparent)
+    color-mix(in srgb, var(--text) 26%, transparent);
+  rotate: 45deg;
+}
+.aprs-key.moving {
+  height: 0;
+  border: none;
+  border-top: 1.5px solid var(--text);
+  border-radius: 0;
+}
+.aprs-key.moving::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  top: -4.5px;
+  border: solid transparent;
+  border-width: 3.5px 0 3.5px 6px;
+  border-left-color: var(--text);
+}
+
 /* The heard table is dense; inside a 420 px rail it needs to scroll itself
    rather than force the whole rail wide. */
 .aprs-rail .aprs-table {
@@ -37693,6 +37896,32 @@ tr.sel .aprs-sym {
   margin: 0 0 var(--space-2);
   font-size: calc(12px * var(--text-scale));
   color: var(--text-dim);
+}
+/* The Contests box's source, held to the bottom edge of the pane body the list scrolls in, so it is seen
+   with the list wherever that is scrolled. Opaque: the rows pass under it. `bottom` cancels the body's
+   padding, so no row shows below it. Its height is won back from the group headings' browser margins, so
+   the box shows no contest fewer (`scripts/browser-probe --desktop contestbox`). A row's link the
+   keyboard lands on is kept clear of it. The section is a `.panel`, whose clip would make it the line's
+   scroller and leave the line at the list's end: it does not clip. */
+.contest-pane {
+  overflow: visible;
+}
+.cc-source {
+  position: sticky;
+  bottom: calc(-1 * var(--space-2));
+  margin: 0;
+  padding: 2px 0;
+  background: var(--bg);
+  font-size: var(--fs-micro);
+}
+.cc-source a {
+  color: var(--text-dim);
+}
+.cc-group-label {
+  margin: var(--space-1) 0;
+}
+.cc-name a {
+  scroll-margin-bottom: 4em;
 }
 /* The affirmative button of a DESTRUCTIVE confirm (`danger: true`). Without this the class was
    inert — there is no `.settings-save.danger` or bare `.danger` rule — so all eleven destructive

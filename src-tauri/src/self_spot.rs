@@ -13,6 +13,7 @@
 //! - **Own call, current park, dial and mode only.** [`Context::confirmed`] reads all four from the
 //!   station, and refuses when the park or dial is no longer the one the operator confirmed. A
 //!   caller cannot name a different call: there is no field for one.
+//! - **The dial is what is posted, except on RTTY:** there it is the mark ([`mark_offset_hz`]).
 //! - **Validated before anything leaves:** the dial inside an amateur band (or neither target is
 //!   tried); the callsign by each target's own rule (pota.app's website form, the cluster's
 //!   `is_real_call`); the park reference by the website form's rule; a mode pota.app lists.
@@ -70,6 +71,8 @@ pub struct Context {
     /// list.
     pub reference: String,
     pub dial_hz: u64,
+    /// From the dial to the frequency posted ([`mark_offset_hz`]).
+    pub mark_offset_hz: i64,
     /// The pota.app name for the mode the station is on, if pota.app lists one.
     pub mode: Option<&'static str>,
     /// The spot's comment, already through [`spot_comment`].
@@ -86,6 +89,16 @@ pub enum Refusal {
     RfOnly,
     /// The comment holds something other than printable ASCII, or is longer than [`COMMENT_MAX`].
     Comment,
+}
+
+/// From the dial to the frequency a spot of the station's own signal names, Hz: RTTY's mark, by
+/// convention, and the dial itself in every other mode.
+pub fn mark_offset_hz(engine: &Engine) -> i64 {
+    if engine.settings().operating_mode == OperatingMode::Rtty {
+        engine.rtty_mark_offset_hz().round() as i64
+    } else {
+        0
+    }
 }
 
 impl Context {
@@ -137,7 +150,7 @@ impl Context {
                 .spotted
                 .clone();
             let ends_the_spot = comment.as_deref() == Some(QRT)
-                && spotted.is_some_and(|(at, hz)| at == active && hz == dial_hz);
+                && spotted.is_some_and(|(at, hz, _)| at == active && hz == dial_hz);
             if !ends_the_spot {
                 return Err(Refusal::Moved);
             }
@@ -148,6 +161,7 @@ impl Context {
             program,
             reference: active,
             dial_hz,
+            mark_offset_hz: mark_offset_hz(engine),
             mode: pota_mode(engine),
             comment,
         })
@@ -269,9 +283,9 @@ struct GateState {
     /// Target, park (the cluster's: every park of the line), frequency and comment: a QRT is
     /// not a repeat of the spot it ends.
     recent: Vec<(Target, String, String, String, Instant)>,
-    /// The activation (as [`Context::reference`]) and dial a target last took a spot for, other
-    /// than a QRT: where a QRT is sent ([`Context::confirmed`]).
-    spotted: Option<(String, u64)>,
+    /// The activation (as [`Context::reference`]), dial and [`Context::mark_offset_hz`] a target last
+    /// took a spot for, other than a QRT: where a QRT is sent ([`send_with`]).
+    spotted: Option<(String, u64, i64)>,
 }
 
 impl Default for Gate {
@@ -316,7 +330,7 @@ impl GateState {
         self.recent
             .push((target, park.into(), freq.into(), ctx.comment.clone(), now));
         if ctx.comment != QRT {
-            self.spotted = Some((ctx.reference.clone(), ctx.dial_hz));
+            self.spotted = Some((ctx.reference.clone(), ctx.dial_hz, ctx.mark_offset_hz));
         }
     }
 }
@@ -346,8 +360,20 @@ pub fn send_with(
 ) -> Report {
     let mut gate = gate.0.lock().unwrap_or_else(PoisonError::into_inner);
     let call = ctx.call.trim().to_ascii_uppercase();
-    let freq = khz_text(ctx.dial_hz);
-    let freq_mhz = ctx.dial_hz as f64 / 1e6;
+    // A QRT goes where the spot it ends stands, whatever mode the station has gone to since. Looked
+    // up here, not in `confirmed`: a press holds this gate while it posts, and that one runs under
+    // the Engine lock.
+    let offset = match &gate.spotted {
+        Some((at, dial, offset))
+            if ctx.comment == QRT && *at == ctx.reference && *dial == ctx.dial_hz =>
+        {
+            *offset
+        }
+        _ => ctx.mark_offset_hz,
+    };
+    let hz = ctx.dial_hz.saturating_add_signed(offset);
+    let freq = khz_text(hz);
+    let freq_mhz = hz as f64 / 1e6;
     let parks = ctx.parks();
     let every_park = |pota: PotaResult| {
         parks
@@ -462,8 +488,8 @@ fn cluster_comment(program: &str, parks: &[&str], comment: &str) -> String {
 }
 
 /// kHz as text at 100 Hz, the way pota.app's feed carries it ("14222", "10120.5").
-fn khz_text(dial_hz: u64) -> String {
-    let tenths = (dial_hz + 50) / 100;
+fn khz_text(hz: u64) -> String {
+    let tenths = (hz + 50) / 100;
     match tenths % 10 {
         0 => format!("{}", tenths / 10),
         d => format!("{}.{d}", tenths / 10),
@@ -539,6 +565,7 @@ mod tests {
             program: "POTA".into(),
             reference: "US-0001".into(),
             dial_hz: 14_285_000,
+            mark_offset_hz: 0,
             mode: Some("SSB"),
             comment: DEFAULT_COMMENT.into(),
         }
@@ -1013,6 +1040,111 @@ mod tests {
         assert_eq!(khz_text(7_074_051), "7074.1");
     }
 
+    /// A station activating US-0001 on `section`, its dial on `dial_mhz`.
+    fn activating(
+        section: &str,
+        side: &str,
+        reverse: bool,
+        backend: &str,
+        dial_mhz: f64,
+    ) -> Engine {
+        let mut engine = Engine::new("W9XYZ", "EN52", 0);
+        let mut s = engine.settings().clone();
+        s.rtty_afsk_sideband = side.into();
+        s.rtty_reverse = reverse;
+        s.rtty_backend = backend.into();
+        engine.apply_settings(s);
+        engine.set_operating_mode(section, false);
+        engine.set_frequency(dial_mhz, "20m", "USB");
+        engine
+            .set_activation("POTA", "US-0001", Vec::new())
+            .unwrap();
+        engine
+    }
+
+    /// ⭐ AN RTTY SPOT NAMES THE MARK, as the skimmers' and other loggers' spots do, on both targets. By
+    /// hand: LSB 14085.125 - 2.125 and USB 14080.705 + 2.295 are both 14083.000; reversed on LSB,
+    /// 14085.125 - 2.295 = 14082.830. FSK's dial reads the mark. Every other mode is spotted on its dial.
+    #[test]
+    fn an_rtty_spot_goes_out_on_the_mark_and_every_other_on_the_dial() {
+        for (section, side, reverse, backend, dial, khz, mhz) in [
+            ("rtty", "lsb", false, "afsk", 14.085125, "14083", 14.083),
+            ("rtty", "usb", false, "afsk", 14.080705, "14083", 14.083),
+            ("rtty", "lsb", true, "afsk", 14.085125, "14082.8", 14.08283),
+            ("rtty", "lsb", false, "fsk", 14.083, "14083", 14.083),
+            ("keyboard", "usb", true, "afsk", 14.070, "14070", 14.070),
+            ("digital", "usb", true, "afsk", 14.074, "14074", 14.074),
+            ("cw", "usb", true, "afsk", 14.030, "14030", 14.030),
+            ("phone", "usb", true, "afsk", 14.250, "14250", 14.250),
+        ] {
+            let engine = activating(section, side, reverse, backend, dial);
+            let dial_hz = engine.settings().dial_hz();
+            let at = Context::confirmed_in(&Gate::new(), &engine, "US-0001", dial_hz, "").unwrap();
+            let posts = Posts::default();
+            press(
+                &Gate::new(),
+                Instant::now(),
+                &at,
+                &posts,
+                Ok(SpotAnswer::Posted),
+                Ok(()),
+            );
+            let how = format!("{section} {side} reverse={reverse} {backend}");
+            let (pota, cluster) = posts.into_inner();
+            assert_eq!(pota[0].frequency, khz, "{how}");
+            assert!((cluster[0].0 - mhz).abs() < 1e-9, "{how}: {}", cluster[0].0);
+        }
+    }
+
+    /// A QRT ends the spot where it stands: on the mark it was spotted on, though the station has since
+    /// gone to CW, with the dial moved or not.
+    #[test]
+    fn a_qrt_for_an_rtty_spot_goes_on_the_mark_that_was_spotted() {
+        let mut engine = activating("rtty", "lsb", false, "afsk", 14.085125);
+        let gate = Gate::new();
+        let spotted = |engine: &Engine, comment: &str| {
+            let at = Context::confirmed_in(&gate, engine, "US-0001", 14_085_125, comment).unwrap();
+            let posts = Posts::default();
+            press(
+                &gate,
+                Instant::now(),
+                &at,
+                &posts,
+                Ok(SpotAnswer::Posted),
+                Ok(()),
+            );
+            posts.into_inner().0[0].frequency.clone()
+        };
+        assert_eq!(spotted(&engine, "QRV"), "14083");
+        engine.set_operating_mode("cw", false);
+        engine.set_frequency(14.085125, "20m", "USB");
+        assert_eq!(spotted(&engine, "QRT"), "14083", "the dial where it was");
+        engine.set_frequency(14.030, "20m", "USB");
+        gate.0.lock().unwrap().recent.clear();
+        assert_eq!(spotted(&engine, "QRT"), "14083", "the dial moved");
+    }
+
+    /// A press is confirmed under the Engine lock, which Stop TX needs too, so on the dial it never
+    /// waits for the gate, which another press holds for as long as its post takes.
+    #[test]
+    fn a_press_on_the_dial_is_confirmed_while_another_is_still_posting() {
+        let gate = Gate::new();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let posting = gate.0.lock().unwrap();
+            s.spawn(|| {
+                let engine = activating("rtty", "lsb", false, "afsk", 14.085125);
+                for comment in ["QRV", "QRT"] {
+                    let at = Context::confirmed_in(&gate, &engine, "US-0001", 14_085_125, comment);
+                    tx.send(at.is_ok()).unwrap();
+                }
+            });
+            let answers = [(); 2].map(|()| rx.recv_timeout(Duration::from_secs(20)));
+            drop(posting);
+            assert_eq!(answers, [Ok(true), Ok(true)]);
+        });
+    }
+
     #[test]
     fn the_context_is_the_stations_own_and_refuses_a_moved_park_or_dial() {
         let mut engine = Engine::new("W9XYZ", "EN52", 0);
@@ -1052,6 +1184,7 @@ mod tests {
                 program: "POTA".into(),
                 reference: "US-0001".into(),
                 dial_hz: dial,
+                mark_offset_hz: 0,
                 mode: Some("FT8"),
                 comment: "QRV".into(),
             }

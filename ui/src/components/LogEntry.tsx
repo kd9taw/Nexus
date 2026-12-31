@@ -26,6 +26,7 @@ import { useLogAnswer } from '../features/logSource'
 import { UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDatePattern, utcDateTimeToUnix } from '../features/utcLog'
 import { useDateFormat } from '../features/dateFormat'
 import { logEchoUnix } from '../features/localEcho'
+import { offDialMhz } from '../features/logbookHost'
 import { LocalEcho } from './LocalEcho'
 import { UtcDateInput } from './UtcDateInput'
 import {
@@ -351,8 +352,8 @@ interface Props {
      *  call, into a box nobody has typed in, as `rst` fills the received one. */
     rstSent?: string | null
   } | null
-  /** Hz above the dial the contact was on, for hosts whose logged frequency is the dial plus the
-   *  audio offset (JS8Call logs `m_freqNominal + freq()`, mainwindow.cpp:3899). Absent = the
+  /** Hz above the dial (below, when negative) the contact was on, for hosts whose logged frequency is
+   *  the dial plus the audio offset (JS8Call logs `m_freqNominal + freq()`, mainwindow.cpp:3899). Absent = the
    *  dial, as before. An override's own frequency still wins. */
   logOffsetHz?: number
   /** When the contact started, as the host knows it, for the call it names: JS8Call's QSO start
@@ -620,8 +621,7 @@ export function LogEntry({
   const [remoteWorkOffer, setRemoteWorkOffer] = useState<({ call: string; ts: number } & { context: DraftContext }) | null>(null)
   // The frequency a contact logged now is on: the dial, plus the host's audio offset where it logs
   // one (`logOffsetHz`), to the hertz. A Remote draft captures the same frequency.
-  const liveFreqMhz =
-    logOffsetHz == null ? snap.radio.dialMhz : Math.round(snap.radio.dialMhz * 1e6 + logOffsetHz) / 1e6
+  const liveFreqMhz = offDialMhz(snap.radio.dialMhz, logOffsetHz)
   const currentDraftContext = (): DraftContext => ({ band: snap.radio.band, freqMhz: liveFreqMhz, mode })
   const rememberRemoteContext = () => {
     if (remoteMode) setRemoteDraftContext(current => current ?? currentDraftContext())

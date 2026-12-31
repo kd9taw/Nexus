@@ -429,7 +429,7 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   stations opening one keys the transmitter. The message has three buttons:
   - **Set it up** opens this page with a new radio and the device filled in, or the Setup wizard
     when you have no radio yet. It never changes a radio you already have. The new, empty radio is
-    in your list from the start; the rest is kept when you press **Apply and test**, or in the
+    in your list from the start; the rest is kept when you press **Apply**, or in the
     wizard when you press **Test CAT** or finish.
   - **Not now** (or ✕) asks again the next time you plug it in. A plain cable is asked about once.
   - **Never for this one** stops asking about that device. Such devices are listed under
@@ -464,6 +464,19 @@ Its split, its scope source and **Receive audio on this computer** reach no radi
   own, choose RTS or DTR again in **PTT Method** and check **PTT Serial Port**.
   Until you apply, the radio you had stays as it was, and **Discard** brings it
   back.
+- **The radio's own sound card** — each row says which sound card belongs to that
+  radio, and **Use this** picks it for receive and transmit. Nexus goes by where the
+  card is plugged in: the same USB device or the same USB hub as the radio's port. So
+  two radios of the same model each get their own. "The only sound card here that looks
+  like a radio's" means that the place does not tell, but there is one radio here and
+  one sound card with a radio's name, such as a SignaLink beside a CAT cable. **Use this**
+  picks it too, so check that it is the right one. When the row says "No sound card
+  found on its USB connection" or "The system does not say which sound card belongs to
+  it", Nexus picks none and your sound devices stay as they were: choose them under
+  **Audio**. A card that shows up a few seconds after the port is still filled in,
+  unless you have picked one yourself by then. No port is opened for this. If
+  you have two cards with the same name, check them again after you move a cable to
+  another USB socket.
 - **Copy USB details** — copies the USB names and numbers of the devices listed,
   and the model an Icom writes in its serial number. Not the serial number, your
   callsign or any port or file path. Nothing is sent anywhere.

@@ -15,10 +15,13 @@
 //!    bridge reports only the chip name → no rig match, which is the honest result: at most
 //!    its two ports say whose radio it looks like.
 
+use std::collections::HashMap;
+
 use crate::audiodev::AudioDevice;
 use crate::ports::UsbPort;
 use crate::radio_ids::{Ports, RadioId, Sure, UsbSign, RADIOS};
 use crate::rigmodels::rig_models;
+use crate::usbplace::{PlacedDevice, UsbPlace};
 
 /// A known USB-serial bridge-chip family (by USB vendor id).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -461,6 +464,20 @@ pub fn match_interface(
     None
 }
 
+/// Whether a radio's own sound card is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundCard {
+    /// It is the one in `suggested_audio` and `suggested_audio_out`.
+    Found,
+    /// The one suggested is the only card here with a radio's name, for the only radio here. Where
+    /// they are plugged in does not say so: the operator is asked to check it.
+    Likely,
+    /// None of the sound cards here belongs to it.
+    Missing,
+    /// There may be one, and the system does not say which.
+    Unclear,
+}
+
 /// A fully-resolved detection result for one connected USB radio — everything the
 /// setup wizard needs to one-click configure it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -477,12 +494,14 @@ pub struct DetectedRig {
     pub chip: UsbSerialChip,
     /// Driver guidance when the chip needs one on this OS (None = native/bundled).
     pub driver: Option<DriverHint>,
-    /// Best-guess paired CAPTURE device (the rig's USB-Audio CODEC input), by name.
+    /// The radio's own CAPTURE device, by name ([`pair_sound_cards`]).
     pub suggested_audio: Option<String>,
-    /// Best-guess paired PLAYBACK device, matched against the OUTPUT list — on Windows the rig's
-    /// CODEC input and output enumerate under DIFFERENT names, so reusing the input name for TX
-    /// sent modem audio to the PC speakers instead of the rig ("TX out the speakers" bug).
+    /// Its own PLAYBACK device, from the OUTPUT list — on Windows the rig's CODEC input and
+    /// output enumerate under DIFFERENT names, so reusing the input name for TX sent modem audio
+    /// to the PC speakers instead of the rig ("TX out the speakers" bug).
     pub suggested_audio_out: Option<String>,
+    /// What is known of its sound card. `None` until [`pair_sound_cards`] has looked.
+    pub sound_card: Option<SoundCard>,
     /// Set when this port is a recognised INTERFACE CABLE rather than a radio (see
     /// [`match_interface`]). Mutually exclusive with `suggested_model` in practice: an interface
     /// names itself and no rig token matches, while a native-USB radio names its model. When
@@ -852,14 +871,10 @@ fn names_only_a_chip(port: &UsbPort) -> bool {
         && (product.trim().is_empty() || CHIP_WORDS.iter().any(|w| product.contains(w)))
 }
 
-/// Join enumerated USB ports + audio device names into per-rig suggestions. Pure, so
-/// the matching/pairing is testable; the command layer supplies the live enumeration.
-pub fn detect_rigs(
-    ports: &[crate::ports::UsbPort],
-    audio_in: &[AudioDevice],
-    audio_out: &[AudioDevice],
-    os: HostOs,
-) -> Vec<DetectedRig> {
+/// What each enumerated USB port is, and which ports are one radio's. Pure, so the matching is
+/// testable; the command layer supplies the live enumeration, and then the sound cards
+/// ([`pair_sound_cards`]).
+pub fn detect_rigs(ports: &[UsbPort], os: HostOs) -> Vec<DetectedRig> {
     let mut rigs: Vec<DetectedRig> = ports
         .iter()
         .map(|p| {
@@ -876,11 +891,9 @@ pub fn detect_rigs(
                 suggested_model_name: usb.model.and_then(crate::rigmodels::rig_model_name),
                 chip,
                 driver: driver_hint(chip, os),
-                // Product-named pairing only — the generic fallback moved to the
-                // roster-wide assignment pass below, which is what stops two rigs
-                // sharing one codec.
-                suggested_audio: pair_audio_product(&p.product, audio_in),
-                suggested_audio_out: pair_audio_product(&p.product, audio_out),
+                suggested_audio: None,
+                suggested_audio_out: None,
+                sound_card: None,
                 interface,
                 civ_side: usb.cat,
                 pair_port: None,
@@ -911,158 +924,177 @@ pub fn detect_rigs(
             rigs[i].pair_port = Some(rigs[*other].port_name.clone());
         }
     }
-    assign_generic_codecs(&mut rigs, audio_in, true);
-    assign_generic_codecs(&mut rigs, audio_out, false);
     rigs
 }
 
-/// The roster-wide half of codec pairing — generic "USB Audio CODEC"-class devices handed
-/// out **1:1 across physical rigs**, never shared (setup re-envisioning, 2026-08-09).
+/// Give each radio its own sound card, by where the two are plugged in.
 ///
-/// The per-row fallback broke ties by list order, so a dual-Yaesu station — two identical
-/// codecs — paired BOTH rigs onto the first one, and radio 2 transmitted into radio 1's
-/// sound card with nothing on screen saying so. Handing the pool out 1:1 turns the worst
-/// case into a possible SWAP (visible; one binary question in the wizard fixes it) instead
-/// of a silent share. Three rules:
+/// A sound card's name says nothing about the radio it is in: two radios show the same one, and
+/// so does a headset with the same chip. Handing "USB Audio" cards out by their order in a list
+/// sent a radio's transmit audio into another one's card. So a card counts only when it is
 ///
-/// - A product-named pick (already made in `detect_rigs`) is OWNED: its device leaves the
-///   pool, and its rig consumes nothing further.
-/// - A dual-UART pair (`pair_port` — two rows describing ONE radio) consumes ONE device,
-///   assigned to both rows: the rows are alternatives, not two rigs.
-/// - When the pool runs dry the surplus rig pairs NOTHING — honest, and the operator picks
-///   by hand; sharing would recreate the bug this pass exists to kill.
-fn assign_generic_codecs(rigs: &mut [DetectedRig], audio: &[AudioDevice], input: bool) {
-    // The pool, best-tier first, original order within a tier (stable, like the old
-    // fallback) — minus every product-owned device.
-    let owned: Vec<String> = rigs
-        .iter()
-        .filter_map(|r| {
-            if input {
-                r.suggested_audio.clone()
-            } else {
-                r.suggested_audio_out.clone()
+/// * in the same USB device as the serial port, whatever it is called; or
+/// * behind the same hub, as in most radios with a chip for each: the one card there that has a
+///   radio's kind of name ([`is_radio_codec`]), when no other radio's or cable's port is on that
+///   hub too; or
+/// * where the system does not say where one of the two is, the one card that carries the name of
+///   the one radio with that name.
+///
+/// Else, with one radio here and one card with a radio's name ([`only_card`]), that card is suggested
+/// as [`SoundCard::Likely`]: an older radio on a CAT cable, with its sound in a box of its own.
+///
+/// Anything else is [`SoundCard::Missing`] or [`SoundCard::Unclear`], and nothing is suggested:
+/// the operator picks from the list. `ports` are the places by port name
+/// ([`crate::usbplace::port_places`]). The two directions are looked at one by one, because
+/// Windows names them differently.
+pub fn pair_sound_cards(
+    rigs: &mut [DetectedRig],
+    ports: &HashMap<String, UsbPlace>,
+    input: &[PlacedDevice],
+    output: &[PlacedDevice],
+) {
+    let found: Vec<_> = (0..rigs.len())
+        .map(|i| {
+            let of = |cards| own_card(i, rigs, ports, cards);
+            match (of(input), of(output)) {
+                (Ok(audio_in), Ok(audio_out)) => (SoundCard::Found, Some((audio_in, audio_out))),
+                (Err(no_in), Err(no_out)) => match only_card(i, rigs, ports, input, output) {
+                    Some(both) => (SoundCard::Likely, Some(both)),
+                    None if no_in == no_out => (no_in, None),
+                    None => (SoundCard::Unclear, None),
+                },
+                // Both or none: the operator who is told to choose finds both as they were.
+                _ => (SoundCard::Unclear, None),
             }
         })
         .collect();
-    let mut ranked: Vec<(u8, String)> = audio
-        .iter()
-        .filter_map(|a| generic_codec_tier(&a.label).map(|t| (t, a.name.clone())))
-        .filter(|(_, n)| !owned.contains(n))
-        .collect();
-    ranked.sort_by_key(|(t, _)| *t);
-    let mut pool = ranked.into_iter().map(|(_, n)| n);
-    // Hand out per PHYSICAL rig, in roster order. A radio's second port takes no device of its
-    // own: it gets its CAT port's, and nothing when its CAT port is not known.
-    let of = |rig: &DetectedRig| {
-        if input {
-            rig.suggested_audio.clone()
-        } else {
-            rig.suggested_audio_out.clone()
-        }
-    };
-    let set = |rig: &mut DetectedRig, device: Option<String>| {
-        if input {
-            rig.suggested_audio = device;
-        } else {
-            rig.suggested_audio_out = device;
-        }
-    };
-    for rig in rigs.iter_mut() {
-        if of(rig).is_none() && rig.civ_side != Some(false) {
-            set(rig, pool.next());
-        }
-    }
-    for i in 0..rigs.len() {
-        if of(&rigs[i]).is_none() && rigs[i].civ_side == Some(false) {
-            let cat = rigs[i].pair_port.clone();
-            let device = rigs
-                .iter()
-                .find(|r| cat.as_ref() == Some(&r.port_name))
-                .and_then(of);
-            set(&mut rigs[i], device);
+    for (rig, (word, both)) in rigs.iter_mut().zip(found) {
+        rig.sound_card = Some(word);
+        if let Some((audio_in, audio_out)) = both {
+            rig.suggested_audio = Some(audio_in);
+            rig.suggested_audio_out = Some(audio_out);
         }
     }
 }
 
-/// Pick the sound device most likely to be this rig's USB-Audio CODEC: prefer a
-/// device whose name references the rig's product/model, else the most specific generic
-/// "USB Audio CODEC" match (the near-universal FT8 rig-audio device name). `None` if
-/// neither. Returns the device's `name` — the STORABLE string, never the label.
-///
-/// The matching runs against the operator-facing `label`, which is why this works on Linux
-/// at all: cpal names an ALSA device `plughw:CARD=CODEC,DEV=0`, which no pattern here has
-/// ever matched, so zero-config rig-audio pairing silently did nothing on every Linux box
-/// until the picker started carrying descriptions alongside names.
-#[cfg(test)] // production pairing = pair_audio_product + assign_generic_codecs; this
-             // single-rig composition survives as the tests' reference oracle
-fn pair_audio(product: &str, audio: &[AudioDevice]) -> Option<String> {
-    pair_audio_product(product, audio).or_else(|| {
-        // Generic fallback: LABEL ONLY, and by TIER. This pass also fills audioOut, where a
-        // false positive is the "TX out the PC speakers" class, so it stays narrow. For a
-        // ROSTER, `assign_generic_codecs` supersedes this (1:1 across rigs); this single-rig
-        // form remains for callers pairing one product in isolation.
-        audio
-            .iter()
-            .filter_map(|a| generic_codec_tier(&a.label).map(|t| (t, a)))
-            .min_by_key(|(t, _)| *t)
-            .map(|(_, a)| a.name.clone())
-    })
-}
-
-/// The product-named half of [`pair_audio`]: a device whose label/name references the
-/// rig's product. This is the OWNED case in the roster-wide assignment.
-fn pair_audio_product(product: &str, audio: &[AudioDevice]) -> Option<String> {
-    let pn = normalize(product);
-    if pn.is_empty() {
+/// The names of the one card here with a radio's name, receive and transmit, when `rigs[i]` is the
+/// only radio here. A card in another device than this radio is that device's.
+fn only_card(
+    i: usize,
+    rigs: &[DetectedRig],
+    ports: &HashMap<String, UsbPlace>,
+    input: &[PlacedDevice],
+    output: &[PlacedDevice],
+) -> Option<(String, String)> {
+    let rig = &rigs[i];
+    let at = |r: &DetectedRig| ports.get(&r.port_name);
+    let others = || {
+        let of_this = |r: &DetectedRig| {
+            r.port_name == rig.port_name
+                || rig.pair_port.as_ref() == Some(&r.port_name)
+                || (at(r).is_some() && at(r) == at(rig))
+        };
+        rigs.iter().filter(move |r| !of_this(r))
+    };
+    if !rig.may_be_a_radio() || others().any(|r| r.may_be_a_radio()) {
         return None;
     }
-    // Product pass: label AND name. On Linux the ALSA card id is often derived from
-    // the USB product string ("plughw:CARD=FTDX10,DEV=0"), so the name is a second
-    // real signal rather than noise.
-    audio
-        .iter()
-        .find(|a| normalize(&format!("{} {}", a.label, a.name)).contains(&pn))
-        .map(|a| a.name.clone())
+    let only = |cards: &[PlacedDevice]| {
+        let mut named = cards.iter().filter(|c| has_a_radios_name(&c.device, rig));
+        named.next().filter(|_| named.next().is_none()).cloned()
+    };
+    let (audio_in, audio_out) = (only(input)?, only(output)?);
+    let one_card = audio_in.place == audio_out.place;
+    let of_another = others().any(|r| at(r).is_some() && at(r) == audio_in.place.as_ref());
+    (one_card && !of_another).then_some((audio_in.device.name, audio_out.device.name))
 }
 
-/// How specifically does this sound-device name look like a rig-audio USB codec? Lower is
-/// more specific; `None` = not a rig codec at all. Used only as the FALLBACK, after a
-/// product-name match fails.
-///
-/// "USB AUDIO CODEC" is the near-universal name for a radio's built-in codec and for most
-/// RigBlaster models. It is NOT what an outboard interface cable presents: a Digirig Mobile
-/// enumerates on Windows as **"USB PnP Sound Device"** and on Linux/macOS often as a bare
-/// "USB Audio Device", so neither existing pattern matched and Detect paired nothing — the
-/// operator had to find the device by hand with no hint which of several it was.
-///
-/// ⚠️ **Tiered, not a flat OR** — the flat version took the FIRST device matching ANY
-/// pattern, which is list order. On the reported 8-card Linux box the input list runs
-/// "…USB Audio Device… USB AUDIO CODEC", so once labels became real the broad
-/// `USB AUDIO DEVICE` pattern would have paired card 3 instead of the FTDX10: pairing
-/// nothing would have become pairing the WRONG thing, which is worse. Ranking fixes that
-/// on Windows too, though only where 2+ generic USB audio devices exist — and there
-/// today's answer is arbitrary list order anyway.
-///
-/// Deliberately conservative. Every pattern here still contains "USB", so a built-in laptop
-/// mic/speaker (Realtek, "Microphone Array", HDMI) can never win the fallback; and because this
-/// only runs after the product-name pass, a rig that DOES name itself is unaffected.
-fn generic_codec_tier(name: &str) -> Option<u8> {
-    let n = name.to_ascii_uppercase();
-    if n.contains("USB AUDIO CODEC") || n.contains("USB CODEC") {
-        Some(0)
-    } else if n.contains("USB PNP SOUND DEVICE") {
-        // Digirig Mobile / Digirig Lite / CM108-class dongles.
-        Some(1)
-    } else if n.contains("USB AUDIO DEVICE") {
-        // Generic enumeration used by several interface cables and by ALSA for the same devices.
-        Some(2)
-    } else if n.contains("USB AUDIO") {
-        // Kept last and broadest: the historical pattern, which also covers names like
-        // "USB Audio CODEC #2" that the duplicate-name disambiguator produces.
-        Some(3)
-    } else {
-        None
+/// The name of the card of `rigs[i]` in one direction's list, or why there is none.
+fn own_card(
+    i: usize,
+    rigs: &[DetectedRig],
+    ports: &HashMap<String, UsbPlace>,
+    cards: &[PlacedDevice],
+) -> Result<String, SoundCard> {
+    let rig = &rigs[i];
+    let only = |found: Vec<&PlacedDevice>| match found[..] {
+        [card] => Ok(card.device.name.clone()),
+        _ => Err(SoundCard::Unclear),
+    };
+    let same_radio = |other: &DetectedRig| rig.pair_port.as_ref() == Some(&other.port_name);
+    let named = |c: &PlacedDevice| names_the_radio(&rig.product, &c.device);
+    let at = ports.get(&rig.port_name);
+    if let Some(at) = at {
+        let placed = |here: &dyn Fn(&UsbPlace) -> bool| -> Vec<&PlacedDevice> {
+            let is_here = |c: &&PlacedDevice| c.place.as_ref().is_some_and(here);
+            cards.iter().filter(is_here).collect()
+        };
+        let own = placed(&|p| p == at);
+        if !own.is_empty() {
+            return only(own);
+        }
+        let mut beside = placed(&|p| p.same_hub(at));
+        if !beside.is_empty() {
+            let of_another = |other: &DetectedRig| {
+                let place = ports.get(&other.port_name);
+                !same_radio(other) && place.is_some_and(|p| p.same_hub(at) && p != at)
+            };
+            if rigs.iter().any(of_another) {
+                return Err(SoundCard::Unclear);
+            }
+            beside.retain(|c| is_radio_codec(&c.device.label) || named(c));
+            return only(beside);
+        }
     }
+    // Where one of the two is, is not known: only a name of the radio's own is left.
+    let unplaced = |c: &&PlacedDevice| at.is_none() || c.place.is_none();
+    let of_its_name: Vec<_> = cards.iter().filter(unplaced).filter(|c| named(c)).collect();
+    if !of_its_name.is_empty() {
+        let twin =
+            |(j, r): (usize, &DetectedRig)| j != i && r.product == rig.product && !same_radio(r);
+        return if rigs.iter().enumerate().any(twin) {
+            Err(SoundCard::Unclear)
+        } else {
+            only(of_its_name)
+        };
+    }
+    let may_be = |c: &PlacedDevice| is_radio_codec(&c.device.label);
+    if cards.iter().filter(unplaced).any(may_be) {
+        return Err(SoundCard::Unclear);
+    }
+    Err(SoundCard::Missing)
+}
+
+/// Does the sound card carry the radio's product name? Label AND name: on Linux the ALSA card id
+/// is often made from the USB product string ("plughw:CARD=FTDX10,DEV=0").
+fn names_the_radio(product: &str, card: &AudioDevice) -> bool {
+    let product = normalize(product);
+    !product.is_empty() && normalize(&format!("{} {}", card.label, card.name)).contains(&product)
+}
+
+/// A name that says radio by itself, wherever the card is plugged in: the one of most radios, of a
+/// SignaLink and of most RIGblasters, or a box's own. "USB PnP Sound Device" is a Digirig's and any
+/// cheap headset's, so it counts only for a cable that says it is a Digirig.
+fn has_a_radios_name(card: &AudioDevice, rig: &DetectedRig) -> bool {
+    let label = normalize(&card.label); // "USB AUDIO  CODEC" is written with two spaces too
+    let digirig = (rig.interface).is_some_and(|cable| cable.name.starts_with("Digirig"));
+    ["USBAUDIOCODEC", "USBCODEC", "SIGNALINK", "DIGIRIG"]
+        .iter()
+        .any(|name| label.contains(name))
+        || (digirig && label.contains("USBPNPSOUND"))
+}
+
+/// Is this the kind of name a radio's or a radio cable's sound card has? "USB AUDIO CODEC" is the
+/// near-universal one of a radio, "USB PnP Sound Device" and "USB Audio Device" are the cables'.
+/// Headsets and docks have such names too, so it counts only beside the radio's port. The sound of a
+/// board or a dock can itself be on USB ("Realtek USB Audio"), and is never a radio's. Each pattern
+/// is short enough to be left of a name that a system cut off.
+fn is_radio_codec(label: &str) -> bool {
+    let label = label.to_ascii_uppercase();
+    !label.contains("REALTEK")
+        && ["USB AUDIO", "USB CODEC", "USB PNP"]
+            .iter()
+            .any(|kind| label.contains(kind))
 }
 
 #[cfg(test)]
@@ -1439,25 +1471,10 @@ mod tests {
         );
     }
 
-    /// A Windows/macOS device, where cpal's name IS the friendly string (label == name).
-    fn wdev(name: &str) -> AudioDevice {
-        AudioDevice {
-            name: name.to_string(),
-            label: name.to_string(),
-        }
-    }
-    /// A Linux device: the ALSA PCM name addresses it, the card description names it.
-    fn ldev(name: &str, label: &str) -> AudioDevice {
-        AudioDevice {
-            name: name.to_string(),
-            label: label.to_string(),
-        }
-    }
-
     /// Digirig's codec matched NEITHER prior pattern, so Detect paired no audio at all and the
     /// operator had to guess which device was the radio.
     #[test]
-    fn interface_codecs_pair_as_rig_audio() {
+    fn a_radios_or_a_cables_sound_card_is_told_by_its_kind_of_name() {
         for name in [
             "USB PnP Sound Device", // Digirig on Windows
             "USB Audio Device",     // several cables, and ALSA for the same hardware
@@ -1465,96 +1482,27 @@ mod tests {
             "USB Audio CODEC #2",   // the duplicate-name disambiguator
         ] {
             assert!(
-                generic_codec_tier(name).is_some(),
+                is_radio_codec(name),
                 "{name} should be recognised as rig audio"
             );
         }
-        // Must NOT capture the PC's own hardware — this only runs as a fallback, but a false
-        // positive here sends modem audio to the laptop speakers (the "TX out the speakers" bug).
+        // Never the computer's own hardware: a radio would then transmit through the speakers.
         for name in [
             "Realtek High Definition Audio",
             "Microphone Array (Intel Smart Sound)",
             "Speakers (Realtek)",
+            "Speakers (Realtek USB Audio)", // a board's own sound, on USB inside the computer
             "HDMI Output",
         ] {
-            assert!(
-                generic_codec_tier(name).is_none(),
-                "{name} is not rig audio"
-            );
+            assert!(!is_radio_codec(name), "{name} is not rig audio");
         }
-    }
-
-    /// THE FIELD REPORT'S THIRD CASUALTY: zero-config rig-audio pairing on Linux, which has
-    /// never once worked — every pattern is written for a description ("USB AUDIO CODEC")
-    /// and cpal only ever offered the PCM name ("plughw:CARD=CODEC,DEV=0"), so Detect Rigs
-    /// paired the CAT port and left audio blank on every Linux box.
-    ///
-    /// The FTDX10 hides behind a generic CP2102 bridge, so its product string names no rig
-    /// and this must resolve through the generic fallback — and it must reach the CODEC and
-    /// not the plain "USB Audio Device" that sorts ahead of it on this operator's machine.
-    #[test]
-    fn linux_pairs_the_rig_codec_by_its_description_not_its_pcm_name() {
-        let ports = vec![port(
-            "/dev/ttyUSB0",
-            0x10C4,
-            "CP2102 USB to UART Bridge Controller",
-            "Silicon Labs",
-        )];
-        // His real pruned list order: card 3 first, the FTDX10 (card 7) last.
-        let audio = vec![
-            ldev("plughw:CARD=Generic,DEV=0", "HD-Audio Generic"),
-            ldev("plughw:CARD=Device,DEV=0", "USB Audio Device"),
-            ldev("plughw:CARD=CODEC,DEV=0", "USB AUDIO CODEC"),
-            ldev("pipewire", "PipeWire Sound Server"),
-        ];
-        let got = detect_rigs(&ports, &audio, &audio, HostOs::Linux);
-        // The STORABLE ALSA name comes back, never the label — a label cannot address a device.
-        assert_eq!(
-            got[0].suggested_audio.as_deref(),
-            Some("plughw:CARD=CODEC,DEV=0")
-        );
-        assert_eq!(
-            got[0].suggested_audio_out.as_deref(),
-            Some("plughw:CARD=CODEC,DEV=0")
-        );
-    }
-
-    /// The tiering, on its own: with two generic USB audio devices present, the more
-    /// specific "CODEC" wins wherever it sits in the list. A flat first-match OR would take
-    /// list order and pair the wrong radio.
-    #[test]
-    fn the_more_specific_generic_codec_wins_regardless_of_list_order() {
-        let ports = vec![port(
-            "COM9",
-            0x10C4,
-            "CP2102 USB to UART Bridge",
-            "Silicon Labs",
-        )];
-        let audio = vec![wdev("USB Audio Device"), wdev("USB Audio CODEC")];
-        assert_eq!(
-            detect_rigs(&ports, &audio, &audio, HostOs::Windows)[0]
-                .suggested_audio
-                .as_deref(),
-            Some("USB Audio CODEC")
-        );
-        // ...and the Digirig dongle still wins over a bare "USB Audio Device".
-        let audio = vec![wdev("USB Audio Device"), wdev("USB PnP Sound Device")];
-        assert_eq!(
-            detect_rigs(&ports, &audio, &audio, HostOs::Windows)[0]
-                .suggested_audio
-                .as_deref(),
-            Some("USB PnP Sound Device")
-        );
     }
 
     #[test]
     fn detect_native_usb_rig_full_resolution() {
-        // An IC-705 (native USB, Silicon Labs bridge) + its USB-Audio CODEC.
+        // An IC-705 (native USB, Silicon Labs bridge).
         let ports = vec![port("COM5", 0x10C4, "IC-705", "Icom Inc.")];
-        // Windows enumerates the rig's CODEC under DIFFERENT input vs output names.
-        let audio_in = vec![wdev("Microphone (USB Audio CODEC)"), wdev("Realtek HD")];
-        let audio_out = vec![wdev("Speakers (USB Audio CODEC)"), wdev("Realtek HD")];
-        let got = detect_rigs(&ports, &audio_in, &audio_out, HostOs::Windows);
+        let got = detect_rigs(&ports, HostOs::Windows);
         assert_eq!(got.len(), 1);
         let r = &got[0];
         assert_eq!(r.suggested_model, Some(3085));
@@ -1562,30 +1510,17 @@ mod tests {
         assert_eq!(r.chip, UsbSerialChip::Cp210x);
         // Windows → CP210x driver hint present.
         assert!(r.driver.as_ref().is_some_and(|d| !d.bundled));
-        assert_eq!(
-            r.suggested_audio.as_deref(),
-            Some("Microphone (USB Audio CODEC)")
-        );
-        // The fix: TX device is matched against the OUTPUT list (the speaker-side CODEC), not the
-        // mic — otherwise applying the input name to audioOut sent TX audio to the PC speakers.
-        assert_eq!(
-            r.suggested_audio_out.as_deref(),
-            Some("Speakers (USB Audio CODEC)")
-        );
     }
 
     #[test]
     fn detect_generic_bridge_gives_driver_only() {
         // A CH340-cabled rig that reports only the chip → no model, but a driver hint
-        // and (on Linux) bundled. No audio match → None.
+        // and (on Linux) bundled.
         let ports = vec![port("/dev/ttyUSB0", 0x1A86, "USB Serial", "wch.cn")];
-        let audio = vec![wdev("Built-in Audio")];
-        let got = detect_rigs(&ports, &audio, &audio, HostOs::Linux);
+        let got = detect_rigs(&ports, HostOs::Linux);
         assert_eq!(got[0].suggested_model, None);
         assert_eq!(got[0].chip, UsbSerialChip::Ch340);
         assert!(got[0].driver.as_ref().is_some_and(|d| d.bundled)); // Linux ships CH340
-        assert_eq!(got[0].suggested_audio, None);
-        assert_eq!(got[0].suggested_audio_out, None);
     }
 
     /// The IC-7610 pair: both rows resolve to the same model, so the A/B discriminator in
@@ -1648,26 +1583,18 @@ mod tests {
         }
     }
 
-    /// The CH342 pair is still ONE radio: both rows must stay `civ_side`-tagged so
-    /// [`assign_generic_codecs`] hands the pair a SINGLE audio grant (returning `None` for
-    /// the dead side would split the X6100's built-in codec across two phantom rigs), and
-    /// the SERIAL-B row is the one badged "use this one".
+    /// The CH342 pair is still ONE radio: both rows must stay `civ_side`-tagged, and the
+    /// SERIAL-B row is the one badged "use this one".
     #[test]
-    fn a_ch342_pair_is_one_radio_with_one_codec_and_one_recommended_port() {
+    fn a_ch342_pair_is_one_radio_with_one_recommended_port() {
         let ports = vec![
             port("COM6", 0x1A86, "USB-Enhanced-SERIAL-A CH342", "wch.cn"),
             port("COM7", 0x1A86, "USB-Enhanced-SERIAL-B CH342", "wch.cn"),
         ];
-        let audio = vec![wdev("USB AUDIO CODEC")];
-        let rigs = detect_rigs(&ports, &audio, &audio, HostOs::Windows);
+        let rigs = detect_rigs(&ports, HostOs::Windows);
         assert_eq!(rigs.len(), 2);
         assert_eq!(rigs[0].civ_side, Some(false), "SERIAL-A is the dead twin");
         assert_eq!(rigs[1].civ_side, Some(true), "CAT answers on SERIAL-B");
-        assert_eq!(
-            rigs[0].suggested_audio, rigs[1].suggested_audio,
-            "one radio, one codec grant"
-        );
-        assert!(rigs[0].suggested_audio.is_some());
     }
 
     #[test]
@@ -1676,102 +1603,13 @@ mod tests {
             port("COM4", 0x10C4, "IC-7610 Serial Port B", "Icom Inc."),
             port("COM3", 0x10C4, "IC-7610 Serial Port A (CI-V)", "Icom Inc."),
         ];
-        let got = detect_rigs(&ports, &[], &[], HostOs::Windows);
+        let got = detect_rigs(&ports, HostOs::Windows);
         assert_eq!(got.len(), 2);
         // Both identify as the same rig — WITHOUT civ_side these rows are identical.
         assert_eq!(got[0].suggested_model, Some(3078));
         assert_eq!(got[1].suggested_model, Some(3078));
         assert_eq!(got[0].civ_side, Some(false));
         assert_eq!(got[1].civ_side, Some(true));
-    }
-
-    #[test]
-    fn pair_audio_prefers_model_named_device_over_generic() {
-        let audio = vec![wdev("Generic USB Audio"), wdev("IC-705 Audio")];
-        assert_eq!(
-            pair_audio("IC-705", &audio).as_deref(),
-            Some("IC-705 Audio")
-        );
-        // No model-named device → falls back to the generic USB-audio device.
-        assert_eq!(
-            pair_audio("FT-991A", &[wdev("Generic USB Audio")]).as_deref(),
-            Some("Generic USB Audio"),
-        );
-    }
-
-    /// THE two-codec collision (setup re-envisioning, 2026-08-09): a dual-Yaesu station
-    /// enumerates two identical "USB Audio CODEC" devices, and per-row pairing broke the
-    /// tie by list order BOTH times — radio 2 transmitted into radio 1's sound card,
-    /// silently. Generic codecs are handed out 1:1 across the roster: worst case is now a
-    /// SWAP (a visible, binary question), never a share (an invisible collision).
-    #[test]
-    fn two_identical_rigs_get_two_different_generic_codecs() {
-        let ports = vec![
-            port("COM5", 0x0403, "FT-991A", "Yaesu"),
-            port("COM7", 0x0403, "FT-991A", "Yaesu"),
-        ];
-        let audio = vec![wdev("USB AUDIO CODEC"), wdev("USB AUDIO CODEC (2)")];
-        let rigs = detect_rigs(&ports, &audio, &audio, HostOs::Windows);
-        assert_eq!(rigs.len(), 2);
-        let (a, b) = (&rigs[0].suggested_audio, &rigs[1].suggested_audio);
-        assert!(a.is_some() && b.is_some(), "both rigs pair SOMETHING");
-        assert_ne!(a, b, "two rigs must never share one codec: {a:?} vs {b:?}");
-        // The output direction is assigned independently but under the same 1:1 rule.
-        assert_ne!(rigs[0].suggested_audio_out, rigs[1].suggested_audio_out);
-    }
-
-    /// A dual-UART Icom is TWO rows describing ONE radio (civ_side tags the pair) — the
-    /// pair consumes ONE codec, leaving the second codec for the second physical rig.
-    #[test]
-    fn a_dual_uart_pair_consumes_one_codec_not_two() {
-        let ports = vec![
-            port("COM3", 0x10c4, "IC-9700 Serial Port A", "Icom"),
-            port("COM4", 0x10c4, "IC-9700 Serial Port B", "Icom"),
-            port("COM5", 0x0403, "FT-991A", "Yaesu"),
-        ];
-        let audio = vec![wdev("USB AUDIO CODEC"), wdev("USB AUDIO CODEC (2)")];
-        let rigs = detect_rigs(&ports, &audio, &audio, HostOs::Windows);
-        assert_eq!(rigs.len(), 3);
-        assert!(
-            rigs[0].civ_side.is_some() && rigs[1].civ_side.is_some(),
-            "harness: the Icom rows are recognised as a dual-UART pair"
-        );
-        // Both Icom rows point at the SAME codec (they are one radio; the operator keeps
-        // one row), and the Yaesu gets the OTHER one.
-        assert_eq!(rigs[0].suggested_audio, rigs[1].suggested_audio);
-        assert!(rigs[2].suggested_audio.is_some());
-        assert_ne!(rigs[0].suggested_audio, rigs[2].suggested_audio);
-    }
-
-    /// More rigs than codecs: the surplus rig pairs NOTHING — pairing nothing is honest,
-    /// pairing a device another rig owns is the bug this pass exists to kill.
-    #[test]
-    fn a_rig_beyond_the_codec_supply_pairs_nothing() {
-        let ports = vec![
-            port("COM5", 0x0403, "FT-991A", "Yaesu"),
-            port("COM7", 0x0403, "FT-891", "Yaesu"),
-        ];
-        let audio = vec![wdev("USB AUDIO CODEC")];
-        let rigs = detect_rigs(&ports, &audio, &audio, HostOs::Windows);
-        assert_eq!(rigs[0].suggested_audio.as_deref(), Some("USB AUDIO CODEC"));
-        assert_eq!(
-            rigs[1].suggested_audio, None,
-            "no second codec exists — say so instead of sharing"
-        );
-    }
-
-    /// A product-named device is OWNED by its rig: the generic pool must not hand it out
-    /// again, and the product-matched rig consumes nothing from the pool.
-    #[test]
-    fn a_product_matched_codec_is_removed_from_the_generic_pool() {
-        let ports = vec![
-            port("COM3", 0x10c4, "IC-705", "Icom"),
-            port("COM5", 0x0403, "FT-991A", "Yaesu"),
-        ];
-        let audio = vec![wdev("IC-705 Audio"), wdev("USB AUDIO CODEC")];
-        let rigs = detect_rigs(&ports, &audio, &audio, HostOs::Windows);
-        assert_eq!(rigs[0].suggested_audio.as_deref(), Some("IC-705 Audio"));
-        assert_eq!(rigs[1].suggested_audio.as_deref(), Some("USB AUDIO CODEC"));
     }
 }
 
@@ -1930,39 +1768,6 @@ mod radio_table_tests {
         // The control: the same rule does name a radio that shows a name of its own.
         let one = shown(&at(0x10C4, 0xEA60, "Twin", "0001"), &table[..3]);
         assert_eq!(one.model, Some(3073));
-    }
-
-    /// Two equal two-port radios get a sound device each, whatever order their ports come in.
-    #[test]
-    fn two_equal_two_port_radios_never_share_a_sound_device() {
-        let mk = |name: &str, serial: &str, i: u8| UsbPort {
-            port_name: name.into(),
-            interface: Some(i),
-            ..at(0x10C4, 0xEA70, "CP2105 Dual USB to UART Bridge", serial)
-        };
-        let dev = |n: &str| AudioDevice {
-            name: n.into(),
-            label: n.into(),
-        };
-        let audio = [dev("USB AUDIO CODEC"), dev("USB AUDIO CODEC (2)")];
-        for (s1, s2) in [("00A5B1C2", "00B7D3E4"), ("", "")] {
-            let ports = [
-                mk("b", s1, 1),
-                mk("a", s1, 0),
-                mk("d", s2, 1),
-                mk("c", s2, 0),
-            ];
-            let got = detect_rigs(&ports, &audio, &audio, HostOs::Linux);
-            let of = |n: &str| {
-                got.iter()
-                    .find(|r| r.port_name == n)
-                    .and_then(|r| r.suggested_audio.clone())
-            };
-            assert_eq!(of("a").as_deref(), Some("USB AUDIO CODEC"), "{s1:?}");
-            assert_eq!(of("c").as_deref(), Some("USB AUDIO CODEC (2)"), "{s1:?}");
-            let second = (!s1.is_empty()).then(|| of("a")).flatten();
-            assert_eq!(of("b"), second, "the second port takes none of its own");
-        }
     }
 }
 

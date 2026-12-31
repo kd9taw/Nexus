@@ -41,23 +41,37 @@ import { callCq, callStation, haltTx, setPtt, setTxEnabled, startCq } from '../a
 vi.setConfig({ testTimeout: 15_000 })
 
 // The street renderer's stand-in: it keeps the props MapView gives it.
-const fake = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }))
+const fake = vi.hoisted(() => ({ props: null as null | Record<string, unknown>, moves: [] as unknown[][] }))
+const moves = fake.moves
 vi.mock('./StreetMap', async () => {
-  const { forwardRef } = await import('react')
+  const { forwardRef, useImperativeHandle } = await import('react')
   return {
-    default: forwardRef<unknown, Record<string, unknown>>(function FakeStreet(props, _ref) {
+    default: forwardRef<unknown, Record<string, unknown>>(function FakeStreet(props, ref) {
       fake.props = props
+      const said = (name: string) => (...a: unknown[]) => void fake.moves.push([name, ...a])
+      useImperativeHandle(ref, () => ({ zoomBy: said('zoomBy'), centreOn: said('centreOn'), moveTo: said('moveTo') }), [])
       return <div className="street-map" data-testid="fake-street" />
     }),
   }
 })
 const streetProps = () => fake.props as unknown as StreetMapProps
 
+/** Every observer there is, so a test can give the map another box. */
+const observers = new Set<() => void>()
 class RO {
-  observe() {}
+  hear: () => void
+  constructor(cb: (entries: unknown[]) => void) {
+    this.hear = () => cb([])
+  }
+  observe() {
+    observers.add(this.hear)
+  }
   unobserve() {}
-  disconnect() {}
+  disconnect() {
+    observers.delete(this.hear)
+  }
 }
+let height = 0
 
 /** A 2-D context that answers everything (see MapView.ota-doubleclick.test.tsx) and records the
  *  calls that say WHAT was drawn: rectangles, dots and text. */
@@ -66,6 +80,7 @@ function recordingCtx(): CanvasRenderingContext2D {
   const self: object = new Proxy(function ctx() {}, {
     get(_t, prop) {
       if (prop === 'measureText') return () => ({ width: 10 })
+      if (prop === 'globalAlpha') return 1
       if (prop === 'rect' || prop === 'arc' || prop === 'fillText')
         return (...args: unknown[]) => {
           drawn.push([prop, args])
@@ -134,12 +149,25 @@ beforeEach(() => {
   localStorage.clear()
   drawn = []
   fake.props = null
+  height = H
+  observers.clear()
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = RO
+  // The stations' symbols are Path2D glyphs, which jsdom does not have.
+  ;(globalThis as unknown as { Path2D: unknown }).Path2D = class {
+    moveTo() {}
+    lineTo() {}
+    closePath() {}
+    arc() {}
+    rect() {}
+    bezierCurveTo() {}
+    quadraticCurveTo() {}
+    addPath() {}
+  }
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(recordingCtx())
   wDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
   hDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
   Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => W })
-  Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => H })
+  Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => height })
 })
 afterEach(() => {
   cleanup()
@@ -151,7 +179,7 @@ afterEach(() => {
 async function mountStreet(over: Partial<Parameters<typeof MapView>[0]> = {}) {
   const onWorkSpot = vi.fn()
   const onSelectCall = vi.fn()
-  const view = render(
+  const el = (more: typeof over) => (
     <MapView
       myGrid={MY_GRID}
       myCall=""
@@ -166,11 +194,12 @@ async function mountStreet(over: Partial<Parameters<typeof MapView>[0]> = {}) {
       streetPack={PACK}
       ota={[PARK]}
       onWorkSpot={onWorkSpot}
-      {...over}
-    />,
+      {...more}
+    />
   )
+  const view = render(el(over))
   await screen.findByTestId('fake-street')
-  return { ...view, onWorkSpot, onSelectCall, canvas: view.container.querySelector('canvas') as HTMLCanvasElement }
+  return { ...view, again: async (more: typeof over) => { view.rerender(el(more)); await act(async () => {}) }, onWorkSpot, onSelectCall, canvas: view.container.querySelector('canvas') as HTMLCanvasElement }
 }
 
 /** The pixel MapLibre puts a position on, for a camera. */
@@ -190,6 +219,68 @@ describe('MapView on Street — the map under the overlays', () => {
     expect(canvas.style.pointerEvents).toBe('none')
     // The station's own square holds it, so the map opens there.
     expect(streetProps().center).toEqual([ME.lon, ME.lat])
+    expect(streetProps().dim).toBeFalsy()
+  })
+
+  it('on the APRS map, opens reaching the stations heard, and wide enough for a first one with none', async () => {
+    const heard = (call: string, north: number) => ({ call, lat: ME.lat + north / 111.2, lon: ME.lon, symbolTable: '/', symbolCode: '-', lastHeardUnix: Date.now() / 1000, firstHeardUnix: 0, sourceKind: 'rf', path: [], text: '' })
+    /** How far the opening view reaches from the middle to the nearer edge, in km. */
+    const reach = () => {
+      const { center, zoom } = streetProps()
+      expect(center).toEqual([ME.lon, ME.lat])
+      const cam = camera(ME.lon, ME.lat, zoom!)
+      return ((Math.min(W, H) / 2) * 10) / (cam.project([ME.lon, ME.lat])[1] - cam.project([ME.lon, ME.lat + 10 / 111.2])[1])
+    }
+    const aprs = [heard('N0AAA', 12), heard('N0BBB', -20), heard('N0CCC', 26)] as never
+    await mountStreet({ embedded: { aprs: true }, aprs })
+    // And dimmed, so the stations stand out on it.
+    expect(streetProps().dim).toBe(true)
+    expect(reach()).toBeGreaterThan(26)
+    expect(reach()).toBeLessThan(45)
+    cleanup()
+    await mountStreet({ embedded: { aprs: true }, aprs: [] })
+    expect(reach()).toBeGreaterThan(60)
+    expect(reach()).toBeLessThan(110)
+  })
+
+  it('on the APRS map pulled flat, opens at its reach once it has a height, and stays the same map after that', async () => {
+    const heard = (call: string, north: number) => ({ call, lat: ME.lat + north / 111.2, lon: ME.lon, symbolTable: '/', symbolCode: '-', lastHeardUnix: Date.now() / 1000, firstHeardUnix: 0, sourceKind: 'rf', path: [], text: '' })
+    const props = { embedded: { aprs: true }, aprs: [heard('N0AAA', 12), heard('N0BBB', -20), heard('N0CCC', 26)] as never }
+    const resize = (h: number) => act(async () => { height = h; observers.forEach((hear) => hear()) })
+    await mountStreet(props)
+    const want = streetProps().zoom!
+    expect(want).toBeGreaterThan(5)
+    cleanup()
+    fake.props = null
+    moves.length = 0
+    height = 0
+    const v = render(<MapView myGrid={MY_GRID} myCall="" theme="dark" stations={[]} prop={null} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} projection="street" streetPack={PACK} {...props} />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(v.queryByTestId('fake-street')).toBeNull()
+    await resize(H)
+    const map = await screen.findByTestId('fake-street')
+    expect(streetProps().zoom).toBe(want)
+    act(() => streetProps().onCamera?.(camera(ME.lon, ME.lat, want)))
+    await resize(0)
+    expect(screen.getByTestId('fake-street')).toBe(map)
+    act(() => screen.getByRole('button', { name: 'Local' }).click())
+    await resize(H)
+    expect(screen.getByTestId('fake-street')).toBe(map)
+    expect(moves).toEqual([['moveTo', ME.lon, ME.lat, want]])
+  })
+
+  it('on the APRS map with no grid, Local and Centre go to the middle of the stations there are now', async () => {
+    const heard = (call: string, north: number) => ({ call, lat: ME.lat + north / 111.2, lon: ME.lon, symbolTable: '/', symbolCode: '-', lastHeardUnix: Date.now() / 1000, firstHeardUnix: 0, sourceKind: 'rf', path: [], text: '' })
+    const props = { embedded: { aprs: true }, myGrid: '', aprs: [heard('N0AAA', 0)] as never }
+    const v = await mountStreet(props)
+    act(() => streetProps().onCamera?.(camera(ME.lon, ME.lat, 12)))
+    await v.again({ ...props, aprs: [heard('N0AAA', 0), heard('N0BBB', 10)] as never })
+    const middle = expect.closeTo(ME.lat + 5 / 111.2, 4)
+    act(() => screen.getByRole('button', { name: 'Local' }).click())
+    expect(moves[moves.length - 1]).toEqual(['moveTo', expect.closeTo(ME.lon, 4), middle, expect.any(Number)])
+    await v.again({ ...props, aprs: [heard('N0AAA', 0), heard('N0BBB', 20)] as never })
+    act(() => screen.getByRole('button', { name: 'Center' }).click())
+    expect(moves[moves.length - 1]).toEqual(['centreOn', expect.closeTo(ME.lon, 4), expect.closeTo(ME.lat + 10 / 111.2, 4)])
   })
 
   it('keeps the pointer on the overlay canvas everywhere else', () => {

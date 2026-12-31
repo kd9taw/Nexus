@@ -7,7 +7,7 @@ import { JS8_UNJOINABLE_GROUPS } from '../js8Vocab'
 import { js8CqTextRefused } from '../js8Compose'
 import { confirmDialog } from '../confirm'
 import { DraftNumberInput } from './DraftNumberInput'
-import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, fromAnotherRadio, isLikeness, keyedElsewhere, NEW_RADIO_BAUD, offersCat, useDetectedPick } from './detectedRigs'
+import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, detectedSound, fromAnotherRadio, isLikeness, keyedElsewhere, NEW_RADIO_BAUD, offersCat, soundOf, useDetectedPick, useLateSoundCard } from './detectedRigs'
 import { JtdxDecoderFields } from './JtdxDecoderFields'
 import { checkRigForm, blocks, netRigctlSerialPort, dataModePickerShown, APRS_DATA_FM_MODELS, ICOM_LAN_MODELS, NATIVE_CIV_MODELS, NO_CAT_PTT_TRANSCEIVERS, nativeCivBlockedReason, civAddrFieldShown, parseCivAddr, type RigCheck } from '../rigFormChecks'
 import {
@@ -2713,7 +2713,25 @@ export function SettingsPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plugIn, formLoaded])
 
-  // One-click apply a detected rig: fill model (if identified) + port + paired audio. Into the form
+  // A sound card that came after the list was opened is in the pickers too.
+  useEffect(() => {
+    if (detected.some((r) => r.suggestedAudio && !audio.input.includes(r.suggestedAudio))) refreshAudio()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detected])
+  const fillSound = (sound: ReturnType<typeof soundOf>) => {
+    if (!formRef.current) return
+    markDirty()
+    formRef.current = { ...formRef.current, ...sound }
+    setForm(formRef.current)
+  }
+  const awaitSoundCard = useLateSoundCard(lookAtUsb, () => formRef.current, fillSound)
+
+  // The button to press after a found radio is filled in, as it reads for the radio on the page: one not
+  // in use has nothing to test.
+  const applyButton = () =>
+    pickedRef.current === (activeRadioId ?? formRef.current?.activeRadio) ? t('settings.saving.applyTest') : t('settings.saving.apply')
+
+  // One-click apply a detected rig: fill model (if identified) + port + its own sound card. Into the form
   // only: the radio set up stays as it is until the operator applies.
   const applyDetectedRig = (r: DetectedRig) => {
     const form = formRef.current
@@ -2734,13 +2752,7 @@ export function SettingsPanel({
       ...(radio ? { rigConn: 'serial' } : {}),
       ...(another || (radio && (keyedElsewhere(r.portName, form) || (!form.rigModel && form.pttMethod === 'vox'))) ? { pttMethod: 'cat' } : {}),
       serialPort: r.portName,
-      // Pair RX from the capture list, TX from the OUTPUT list — the rig's CODEC enumerates under
-      // different names per direction on Windows, so reusing the input name for audioOut sent TX
-      // audio to the PC speakers. Fall back to the input name only if no output paired.
-      ...(r.suggestedAudio ? { audioIn: r.suggestedAudio } : {}),
-      ...(r.suggestedAudioOut || r.suggestedAudio
-        ? { audioOut: r.suggestedAudioOut ?? r.suggestedAudio ?? '' }
-        : {}),
+      ...soundOf(r),
       ...(baud ? { baud } : {}),
       // A recognised interface cable keys a serial line, so pre-fill that much. The PTT PORT is
       // only filled when we actually know the answer: `interfaceSharesCatPort === true` means
@@ -2753,12 +2765,14 @@ export function SettingsPanel({
     formRef.current = applied
     setForm(applied)
     detectedPick.picked(r.portName, asksForModel(r) && !applied.rigModel)
+    awaitSoundCard(r, applied)
     if (r.interfaceName) {
       // A cable, not a radio: tell the operator the one thing still missing.
       pushToast(
         t('settings.detect.applied.interface', {
           device: r.interfaceName,
           port: r.portName,
+          button: applyButton(),
         }),
         'success',
       )
@@ -2773,6 +2787,7 @@ export function SettingsPanel({
         t('settings.detect.applied.review', {
           device: r.suggestedModelName ?? (r.product || t('settings.detect.unknownRadio')),
           port: r.portName,
+          button: applyButton(),
         }),
         'success',
       )
@@ -2814,7 +2829,7 @@ export function SettingsPanel({
     const named = `${f.model}${f.nickname ? ` "${f.nickname}"` : ''}`
     pushToast(
       IS_WINDOWS
-        ? t('settings.detect.flex.applied', { radio: named, ip: f.ip })
+        ? t('settings.detect.flex.applied', { radio: named, ip: f.ip, button: applyButton() })
         : t('settings.detect.flex.found', { radio: named, ip: f.ip }),
       'success',
     )
@@ -5092,13 +5107,10 @@ export function SettingsPanel({
                             {/* A radio with two ports is one row that says which is which. */}
                             {detectedPair(r) ?? r.portName} · {r.chip}
                             {detectedPair(r) ? '' : detectedSide(r)}
-                            {/* The suggestion is a device NAME (that is what gets stored);
-                                show its human label so the Linux row reads
-                                "USB AUDIO CODEC", not "plughw:CARD=CODEC,DEV=0". */}
-                            {r.suggestedAudio
-                              ? ` · ${audioLabels.input[r.suggestedAudio] ?? r.suggestedAudio}`
-                              : ''}
                           </span>
+                          {detectedSound(r, audioLabels.input) && (
+                            <span className="rig-detect-interface">{detectedSound(r, audioLabels.input)}</span>
+                          )}
                           {/* A recognised interface is a CABLE, not a radio. Say so plainly and
                               tell the operator what is still theirs to choose — the rig — rather
                               than showing the generic "couldn't identify the model" warning,

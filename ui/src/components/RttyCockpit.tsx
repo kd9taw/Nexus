@@ -1197,6 +1197,8 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
             mode={RTTY}
             defaultRst="599"
             exchange="terrestrial"
+            // Logged on the mark, as the station logs the RTTY contacts it writes itself.
+            logOffsetHz={snap.radio.rttyMarkOffsetHz}
             titled={false}
             // The dock's Call box, settled, and the strip's call back into it — one field. See
             // `settledHisCall`. `confirmed: true` because the operator typed or grabbed it.

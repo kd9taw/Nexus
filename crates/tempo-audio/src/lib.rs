@@ -167,6 +167,8 @@ mod stand_in;
 #[cfg(feature = "device")]
 pub mod tci;
 pub mod txextras;
+/// Where a serial port and a sound card are plugged in, on every system.
+pub mod usbplace;
 pub mod usbrig;
 /// Which rig a sound card or serial port belongs to, from USB topology (macOS).
 pub mod usbtopo;

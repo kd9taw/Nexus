@@ -74,7 +74,8 @@ ${['getLogStats', 'getBestTimes', 'getPathRegions', 'getArrivalOutlook', 'getAur
 `
 const SEEN = Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen',
   'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen', 'nexus.shell.osnHeardSeen'].map((k) => [k, '1']))
-// Each paint of a map canvas, or of the 3-D globe's tag canvas: its circles and pill (device px), how long it took, and,
+// Each paint of a map canvas, or of the 3-D globe's tag canvas: its circles and the tag's pill (device px; the APRS map
+// letters its names and its rings on plates, which are pills drawn before the tag), how long it took, and,
 // with window.__proof set, its pixels just before the tag is drawn.
 const RECORD = `(() => {
   const C = CanvasRenderingContext2D.prototype
@@ -87,7 +88,7 @@ const RECORD = `(() => {
     this.canvas.__paint = paint
     queueMicrotask(() => window.__costs.push([paint.since ? performance.now() - paint.since : 0, performance.now() - t0]))
   })
-  wrap('arc', function ([x, y, r]) { const p = this.canvas.__paint; if (p && !p.pills.length) p.arcs.push([...at(this, x, y), r * this.getTransform().a]) })
+  wrap('arc', function ([x, y, r]) { const p = this.canvas.__paint; if (p && !(p.marks != null && p.pills.length)) p.arcs.push([...at(this, x, y), r * this.getTransform().a]) })
   wrap('roundRect', function ([x, y, w, h]) { const p = this.canvas.__paint; if (p) { const a = at(this, x, y), b = at(this, x + w, y + h); p.pills.push([a[0], a[1], b[0], b[1]]) } })
   wrap('fillText', function ([s]) { const p = this.canvas.__paint; if (p?.pills.length) p.texts.push(s) })
   wrap('measureText', function ([s]) {
@@ -95,6 +96,8 @@ const RECORD = `(() => {
     // The tag is the last thing drawn, and nothing else on these maps letters the station's call.
     if (!p || s !== (window.__call ?? '${CALL}')) return
     p.marks = p.arcs.length
+    p.pills = []
+    p.texts = []
     p.since = performance.now()
     if (window.__proof) p.before = this.getImageData(0, 0, this.canvas.width, this.canvas.height).data
   })

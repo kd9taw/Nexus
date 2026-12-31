@@ -8,8 +8,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, waitFor, fireEvent, screen, within } from '@testing-library/react'
+import { act, render, renderHook, cleanup, waitFor, fireEvent, screen, within } from '@testing-library/react'
 import type { DetectedRig } from '../types'
+import { useLateSoundCard } from './detectedRigs'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import type { FeaturesApi } from '../useFeatures'
 import { SetupWizard } from './SetupWizard'
@@ -645,5 +646,143 @@ describe('what keys the radio that a click brings in', () => {
     for (const [n] of api.get('setSettings').mock.calls)
       expect((n as { radios?: unknown[] }).radios?.[0] ?? one).toMatchObject({ serialPort: 'COM9', pttMethod: 'rts', pttSerialPort: 'COM12' })
     expect(api.get('testCat'), 'the radio in use is not asked').not.toHaveBeenCalled()
+  })
+})
+
+// ITS SOUND CARD. Which one it is, is told in Rust by where the card is plugged in (tempo-audio's
+// sound_lists.rs); here, what the operator reads of it and what a click fills in.
+describe('the sound card of a radio Nexus found', () => {
+  const CARDS = {
+    input: [{ name: 'plughw:CARD=CODEC,DEV=0', label: 'USB AUDIO CODEC' }, { name: 'Headset in', label: 'Headset in' }, { name: 'Box in', label: 'Box in' }],
+    output: [{ name: 'Speakers (USB AUDIO CODEC)', label: 'Speakers (USB AUDIO CODEC)' }, { name: 'Headset out', label: 'Headset out' }, { name: 'Box out', label: 'Box out' }],
+  }
+  const ITS = { soundCard: 'found', suggestedAudio: CARDS.input[0].name, suggestedAudioOut: CARDS.output[0].name } as const
+  const LIKELY = { soundCard: 'likely', suggestedAudio: 'Box in', suggestedAudioOut: 'Box out' } as const
+  const radio = (over: Partial<DetectedRig>) => {
+    list('IC-7300')
+    found = [{ ...found[0], ...over }]
+  }
+  beforeEach(() => {
+    api.get('getAudioDevices').mockImplementation(async () => CARDS)
+    api.get('getRigModels').mockImplementation(async () => MODELS)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const SCREENS = {
+    'the Setup wizard': {
+      open: openWizard,
+      click: (row: HTMLElement) => fireEvent.click(row),
+      pickers: ['Audio in', 'Audio out'],
+    },
+    Settings: {
+      open: openSettings,
+      click: (row: HTMLElement) => fireEvent.click(within(row).getByRole('button', { name: 'Use this' })),
+      pickers: ['Input Device (RX)', 'Output Device (TX)'],
+    },
+  }
+  for (const [where, s] of Object.entries(SCREENS)) {
+    const picker = (i: number) =>
+      screen.getAllByText(s.pickers[i]).map((e) => e.closest('label')?.querySelector('select')).find(Boolean) as HTMLSelectElement
+    const picked = () => [picker(0).value, picker(1).value]
+
+    it(`${where}: says which card is its own, that there is none, or that the system does not say`, async () => {
+      const rows = await s.open()
+      for (const [over, says] of [
+        [ITS, 'Its sound card: USB AUDIO CODEC'],
+        [LIKELY, "The only sound card here that looks like a radio's: Box in. Check that it is the right one."],
+        [{ soundCard: 'missing' }, 'No sound card found on its USB connection. Choose your sound devices yourself.'],
+        [{ soundCard: 'unclear' }, 'The system does not say which sound card belongs to it. Choose your sound devices yourself.'],
+      ] as const) {
+        radio(over)
+        const [row] = await rows()
+        await waitFor(() => expect(flat(row)).toContain(says))
+      }
+      // Its sound devices are picked already.
+      radio({ soundCard: 'unclear', knownRadio: 'Shack rig' })
+      expect(flat((await rows())[0])).not.toContain('sound')
+    })
+
+    it(`${where}: a click fills in its card, each side from its own list`, async () => {
+      radio(ITS)
+      const [row] = await (await s.open())()
+      s.click(row)
+      expect(picked()).toEqual([ITS.suggestedAudio, ITS.suggestedAudioOut])
+    })
+
+    it(`${where}: a click fills in the only card that looks like a radio's`, async () => {
+      radio(LIKELY)
+      const [row] = await (await s.open({ audioIn: 'Headset in', audioOut: 'Headset out' }))()
+      s.click(row)
+      expect(picked()).toEqual(['Box in', 'Box out'])
+    })
+
+    it(`${where}: a card without a way to transmit never puts its receive name there`, async () => {
+      radio({ ...ITS, suggestedAudioOut: null })
+      const [row] = await (await s.open({ audioOut: 'Headset out' }))()
+      s.click(row)
+      expect(picked()).toEqual([ITS.suggestedAudio, 'Headset out'])
+    })
+
+    it(`${where}: a card not known leaves the sound devices as they were`, async () => {
+      for (const soundCard of ['missing', 'unclear'] as const) {
+        radio({ soundCard })
+        const [row] = await (await s.open({ audioIn: 'Headset in', audioOut: 'Headset out' }))()
+        s.click(row)
+        expect(picked(), soundCard).toEqual(['Headset in', 'Headset out'])
+        cleanup()
+      }
+    })
+
+    describe('a card that shows up later than the port', () => {
+      const later = async (
+        between: () => void = () => {},
+        first: Partial<DetectedRig> = { soundCard: 'missing' },
+        then: Partial<DetectedRig> = ITS,
+      ) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+        radio(first)
+        const [row] = await (await s.open({ audioIn: 'Headset in', audioOut: 'Headset out' }))()
+        s.click(row)
+        between()
+        radio(then)
+        await act(async () => vi.advanceTimersByTime(3_100))
+        await act(async () => {})
+      }
+      it(`${where}: is filled in when it comes, and the row says so`, async () => {
+        await later()
+        await waitFor(() => expect(picked()).toEqual([ITS.suggestedAudio, ITS.suggestedAudioOut]))
+        expect(screen.getByText('Its sound card: USB AUDIO CODEC')).toBeTruthy()
+        for (const name of ['probeCatPorts', 'testCat', 'setSettings', 'updateRadioProfile']) expect(api.get(name), name).not.toHaveBeenCalled()
+      })
+      it(`${where}: takes the place of the only card that looked like a radio's`, async () => {
+        await later(() => expect(picked()).toEqual(['Box in', 'Box out']), LIKELY)
+        await waitFor(() => expect(picked()).toEqual([ITS.suggestedAudio, ITS.suggestedAudioOut]))
+      })
+      it(`${where}: a box that comes first is filled in, and its own card after it`, async () => {
+        await later(undefined, undefined, LIKELY)
+        await waitFor(() => expect(picked()).toEqual(['Box in', 'Box out']))
+        radio(ITS)
+        await act(async () => vi.advanceTimersByTime(5_000))
+        await waitFor(() => expect(picked()).toEqual([ITS.suggestedAudio, ITS.suggestedAudioOut]))
+      })
+      it(`${where}: never over a sound device the operator picked meanwhile`, async () => {
+        await later(() => fireEvent.change(picker(0), { target: { value: '' } }))
+        expect(screen.getByText('Its sound card: USB AUDIO CODEC')).toBeTruthy()
+        expect(picked()).toEqual(['', 'Headset out'])
+      })
+    })
+  }
+
+  // After Apply the page must not say that there is a change again.
+  it('the same card found again is not filled in again', async () => {
+    vi.useFakeTimers()
+    const page = { serialPort: 'COM9', audioIn: 'Box in', audioOut: 'Box out' }
+    const [look, fill] = [vi.fn(async () => [{ ...found[0], ...LIKELY }]), vi.fn()]
+    const { result } = renderHook(() => useLateSoundCard(look, () => page, fill))
+    radio(LIKELY)
+    result.current(found[0], page)
+    await act(async () => vi.advanceTimersByTimeAsync(8_100))
+    expect(look).toHaveBeenCalledTimes(2)
+    expect(fill).not.toHaveBeenCalled()
   })
 })

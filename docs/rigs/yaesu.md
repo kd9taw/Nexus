@@ -15,7 +15,7 @@ bridge and a USB Audio Codec over a single cable.
 
 1. Plug the rig into USB and power it on.
 2. **Settings ▸ Radio ▸ Rig & CAT ▸ Detect my radio.** Nexus fills the serial port, the
-   paired USB Audio Codec, and — on Windows, if the Silicon Labs CP210x driver
+   radio's own USB sound card, and — on Windows, if the Silicon Labs CP210x driver
    is missing — a one-click driver link.
 3. Yaesu's bridge reports only its chip name, not "FTDX10", so the row reads
    *"Looks like a Yaesu, model not known"* and says which port is CAT and which

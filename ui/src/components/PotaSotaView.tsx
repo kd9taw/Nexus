@@ -635,12 +635,13 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     const a = await withErrorToast(() => setActivationState(code), t('ota.activation.state.failed'))
     if (a) setAct(a)
   }
-  // The spot's comment (QRV when blank), and the frequency this activation was last spotted on from
-  // here (null: not spotted): what the checklist's QRT offer goes on.
+  // The spot's comment (QRV when blank), and where this activation was last spotted from here (null:
+  // not spotted), which the checklist's QRT offer goes on: the dial, and the posted frequency's
+  // distance from it, RTTY's mark (0 in every other mode).
   const [spotText, setSpotText] = useState(DEFAULT_SPOT_COMMENT)
-  const [spottedHz, setSpottedHz] = useState<number | null>(null)
+  const [spotted, setSpotted] = useState<{ dialHz: number; markHz: number } | null>(null)
   useEffect(() => {
-    setSpottedHz(null)
+    setSpotted(null)
     setSpotText(DEFAULT_SPOT_COMMENT)
   }, [act?.reference])
   // Stop opens the "Activation over?" checklist (ActivationOverDialog); it ends the activation.
@@ -657,7 +658,7 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     // Ticked, the QRT goes first — the station posts only for an activation still running — and
     // through Spot me's own confirm, on the frequency the spot it ends stands on. Declined or
     // refused, the activation still ends.
-    if (qrt) await handleSelfSpot(QRT_COMMENT, spottedHz)
+    if (qrt) await handleSelfSpot(QRT_COMMENT, spotted)
     const a = await withErrorToast(() => clearActivation(), t('ota.activation.stopFailed'))
     if (a) {
       setAct(a)
@@ -672,22 +673,30 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
   // "Spot me" — pota.app and the DX cluster, only on this press. Sends the park, dial and comment
   // the confirm showed; the backend refuses if the park or dial has moved. Read through refs, so
   // the re-spot prompt's button, pressed later, sends what is current then.
-  const dialMhzRef = useRef(snap.radio.dialMhz)
-  dialMhzRef.current = snap.radio.dialMhz
-  // `atHz`: the QRT's frequency, the last spot's; every other spot goes on the dial.
-  const handleSelfSpot = async (comment: string = spotText, atHz: number | null = null) => {
+  const radioRef = useRef(snap.radio)
+  radioRef.current = snap.radio
+  const spotNow = () => ({
+    dialHz: Math.round(radioRef.current.dialMhz * 1e6),
+    markHz: Math.round(radioRef.current.rttyMarkOffsetHz ?? 0),
+  })
+  // `at`: where the QRT goes, the last spot's; every other spot goes where the station is now. The
+  // station is sent the dial, which it checks, and adds the mark's distance itself.
+  const handleSelfSpot = async (comment: string = spotText, at: typeof spotted = null) => {
     if (observed) {
       remote?.selfSpot?.()
       return
     }
     const reference = act?.reference
     if (!reference) return
-    const dialHz = atHz ?? Math.round(dialMhzRef.current * 1e6)
-    if (!(await confirmSelfSpot(reference, dialHz, comment))) return
+    const qrt = spotComment(comment) === QRT_COMMENT
+    let where = at ?? spotNow()
+    // A typed QRT on the spotted dial ends that spot too, where the station posts it.
+    if (qrt && spotted?.dialHz === where.dialHz) where = spotted
+    if (!(await confirmSelfSpot(reference, where.dialHz + where.markHz, comment))) return
     try {
-      const report = await selfSpot(reference, dialHz, comment)
+      const report = await selfSpot(reference, where.dialHz, comment)
       announceSelfSpot(report)
-      if (spotStands(report)) setSpottedHz(spotComment(comment) === QRT_COMMENT ? null : dialHz)
+      if (spotStands(report)) setSpotted(qrt ? null : where)
     } catch (e) {
       pushToast(
         e === 'contextChanged'
@@ -709,21 +718,22 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
   const modeRef = useRef(snap.radio.operatingMode)
   modeRef.current = snap.radio.operatingMode
   useEffect(() => {
-    if (observed || spottedHz === null) return
-    let watch: RespotWatch = respotWatch(spottedHz)
+    if (observed || spotted === null) return
+    let watch: RespotWatch = respotWatch(spotted.dialHz + spotted.markHz)
     const id = window.setInterval(() => {
-      const dialHz = Math.round(dialMhzRef.current * 1e6)
-      const step = respotStep(watch, dialHz, Date.now(), respotThresholdHz(modeRef.current))
+      const now = spotNow()
+      const freqHz = now.dialHz + now.markHz
+      const step = respotStep(watch, freqHz, Date.now(), respotThresholdHz(modeRef.current))
       watch = step.watch
       if (step.prompt) {
-        pushToast(t('ota.respot.prompt', { freq: (dialHz / 1e6).toFixed(3) }), 'info', 30_000, {
+        pushToast(t('ota.respot.prompt', { freq: (freqHz / 1e6).toFixed(3) }), 'info', 30_000, {
           action: () => void respotRef.current(),
           actionLabel: t('ota.respot.button'),
         })
       }
     }, 1000)
     return () => window.clearInterval(id)
-  }, [observed, spottedHz])
+  }, [observed, spotted])
 
   // Local park directory — download once / import a CSV, then search it offline in the log form.
   const [nativeParkN, setParkN] = useState(0)
@@ -1549,7 +1559,7 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
       {!observed && (
         <ActivationOverDialog
           act={overOpen && activating ? act : null}
-          canQrt={!paused && spottedHz !== null}
+          canQrt={!paused && spotted !== null}
           onKeep={() => setOverOpen(false)}
           onEnd={endActivation}
         />

@@ -4493,6 +4493,11 @@ export const EN = {
   'map.hover.aprs.ageSecs': '{{secs}}s ago',
   'map.hover.aprs.ageMins': '{{mins}}m ago',
   'map.hover.aprs.via': ' · via {{path}}',
+  'map.hover.aprs.unplaced': '{{call}} (position unknown)',
+  'map.hover.aprs.relayed': 'relayed by {{call}}',
+  'map.hover.aprs.relayedNet': 'relayed from the internet by {{call}}',
+  'map.hover.aprs.placed': 'placed by {{call}}',
+  'map.hover.aprs.posInet': 'position from APRS-IS {{when}}',
   'map.hover.aprs.direct': ' · direct',
 
   // The map's right-edge insight rail (components/prop/MapInsightRail.tsx). `MUF` is the
@@ -9173,12 +9178,12 @@ export const EN = {
     'No radios found — USB: plug in + power on; Flex: must be on this network.',
   'settings.detect.unknownRadio': 'radio',
   'settings.detect.applied.interface':
-    'Filled in {{device}} on {{port}}. Now pick your Rig Model, then press Apply and test',
-  'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press Apply and test',
+    'Filled in {{device}} on {{port}}. Now pick your Rig Model, then press {{button}}',
+  'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press {{button}}',
   // ⚠️ The port numbers (5002, 60001) are what the operator types into SmartSDR CAT and into
   // Network Address. They are dial settings, not prose, and stay exactly as written.
   'settings.detect.flex.applied':
-    'Filled in {{radio}} at {{ip}} — SmartSDR CAT (slice A, port 5002); native panadapter/DAX ready to enable below. Review, then press Apply and test. Second slice? Use port 60001.',
+    'Filled in {{radio}} at {{ip}} — SmartSDR CAT (slice A, port 5002); native panadapter/DAX ready to enable below. Review, then press {{button}}. Second slice? Use port 60001.',
   'settings.detect.flex.found':
     'Found {{radio}} at {{ip}} — model and radio IP applied. SmartSDR CAT is Windows-only, so set Network Address yourself: the address of a Windows PC on this network running SmartSDR CAT (slice A is its port 5002). Native panadapter/DAX below talk to the radio directly and need no such PC.',
 
@@ -9467,6 +9472,10 @@ export const EN = {
   'settings.rigControl.detect.known': 'Your {{radio}}',
   'settings.rigControl.detect.looksLike': 'Looks like a {{radio}}, model not known',
   'settings.rigControl.detect.looksLike.hint': 'Other makers use the same USB chip. Pick your model below.',
+  'settings.rigControl.detect.sound.found': 'Its sound card: {{card}}',
+  'settings.rigControl.detect.sound.likely': "The only sound card here that looks like a radio's: {{card}}. Check that it is the right one.",
+  'settings.rigControl.detect.sound.missing': 'No sound card found on its USB connection. Choose your sound devices yourself.',
+  'settings.rigControl.detect.sound.unclear': 'The system does not say which sound card belongs to it. Choose your sound devices yourself.',
   'settings.rigControl.detect.anySerial': 'USB serial port: a radio, a cable or something else',
   'settings.rigControl.detect.pair.keying': '{{cat}} is CAT, {{other}} is keying',
   'settings.rigControl.detect.pair.second': '{{cat}} is CAT, {{other}} is its second port',
@@ -10370,10 +10379,6 @@ export const EN = {
   'setup.rig.second.model.placeholder': 'Pick the model…',
   'setup.rig.second.model.seeded':
     'The port answered but the exact model is a guess — pick the radio so its real command set is used.',
-  // `<a>` is the "swap them" BUTTON, supplied by the call site — the catalog names the span,
-  // never the element. The non-breaking space keeps the link off a line of its own.
-  'setup.rig.second.swap':
-    'Both radios use identical USB sound cards, shared out one each. If you later see the <em>wrong</em> rig’s meters move when audio plays,\u00a0<a>swap them</a>.',
   'setup.rig.second.twoWindows':
     'To run both radios at the same time, open Nexus twice — each window drives one radio (the launcher asks which).',
 
@@ -13466,6 +13471,27 @@ export const EN = {
   'aprs.map.labels.title': 'Name every station on the map; a name with no room beside its symbol is left out. Off: only the selected and moving stations.',
   'aprs.map.follow.label': 'Following {{call}}',
   'aprs.map.follow.title': 'Stop following this station',
+  'aprs.map.layer.grid': 'Grid squares',
+  'aprs.map.reach.aria': 'How far the map reaches',
+  'aprs.map.reach.local': 'Local',
+  'aprs.map.reach.local.title': 'Fit the map to the stations heard',
+  'aprs.map.reach.region': 'Region',
+  'aprs.map.reach.region.title': 'Show about {{dist}} each way',
+  'aprs.map.key.rf': 'On my radio',
+  'aprs.map.key.inet': 'Internet only',
+  'aprs.map.key.both': 'Radio and internet',
+  'aprs.map.key.moving': 'Moving',
+  'aprs.map.key.age': 'The ring empties with age',
+  'aprs.map.key.group': 'Grouped: press to open',
+  'aprs.map.group.aria': 'Grouped stations',
+  'aprs.map.group.hover': 'Internet-only stations here: {{count}}. Press to zoom in.',
+  'aprs.map.group.hoverList': 'Internet-only stations here: {{count}}. Press to list them.',
+  'aprs.map.group.list': 'Stations at this position: {{count}}',
+  'aprs.map.group.close': 'Close',
+  'aprs.map.street.title': 'Want streets here?',
+  'aprs.map.street.body': 'An optional download, usually 80 to 280 MB for a square {{dist}} across. The exact size is shown first.',
+  'aprs.map.street.get': 'Get street map',
+  'aprs.map.street.dismiss': 'Do not offer this again',
   'aprs.card.track.label': 'Track',
   'aprs.card.track.value': '{{dist}} in {{age}}',
   'aprs.card.follow': 'Follow',
@@ -13480,6 +13506,7 @@ export const EN = {
   'aprs.card.close': 'Close',
   'aprs.card.source.rf.label': 'Heard on RF',
   'aprs.card.source.rf.detail': 'your receiver decoded this station {{age}} ago',
+  'aprs.card.source.relay.label': 'Relayed on RF',
   'aprs.card.source.inet.label': 'Via APRS-IS',
   'aprs.card.source.inet.detail': 'the internet feed reported it {{age}} ago',
   'aprs.card.source.unknown.label': 'Source unknown',
@@ -13495,6 +13522,7 @@ export const EN = {
   'aprs.card.path.direct': 'direct — no digipeaters in the path',
   'aprs.card.path.requested': 'direct — requested {{path}}, none used',
   'aprs.card.path.digipeated': 'digipeated via {{path}}',
+  'aprs.card.path.internet': 'relayed from the internet',
   'aprs.card.packets.label': 'Packets',
   'aprs.card.packets.value': '{{count}} since {{age}} ago',
   'aprs.card.wx.title': 'Weather',

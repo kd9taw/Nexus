@@ -81,6 +81,10 @@ export const STREET_PAINT = {
 const WATER_INK = '--alert-info'
 const WATER_SHARE = 0.2
 
+/** DIMMED, under the APRS stations: how much is left of each colour that is not a word's, the rest being the ground.
+ *  The words keep their contrast; the towns' step down to the main roads' ink. */
+const DIM_SHARE = 0.72
+
 export type StreetToken = keyof typeof STREET_PAINT | typeof WATER_INK
 export const STREET_TOKENS: readonly StreetToken[] = [...(Object.keys(STREET_PAINT) as StreetToken[]), WATER_INK]
 
@@ -110,7 +114,7 @@ function mix(ink: string, ground: string, share: number): string | null {
 
 /** The light or dark flavor with Nexus's tokens painted over it, and no landcover. A token that is
  *  not a #rrggbb colour leaves the flavor's own colour rather than an invalid one. */
-export function streetFlavor({ base, tokens }: StreetLook): Flavor {
+export function streetFlavor({ base, tokens }: StreetLook, dim = false): Flavor {
   const flavor: Flavor = { ...namedFlavor(base) }
   delete flavor.landcover
   for (const [token, keys] of Object.entries(STREET_PAINT)) {
@@ -119,6 +123,11 @@ export function streetFlavor({ base, tokens }: StreetLook): Flavor {
     for (const key of keys) flavor[key] = value
   }
   flavor.water = mix(tokens[WATER_INK], tokens['--bg'], WATER_SHARE) ?? flavor.water
+  if (dim) {
+    for (const key of Object.keys(flavor) as FlavorColour[])
+      if (!key.includes('label')) flavor[key] = mix(flavor[key], tokens['--bg'], DIM_SHARE) ?? flavor[key]
+    if (HEX.test(tokens['--text-dim'])) flavor.city_label = flavor.country_label = tokens['--text-dim']
+  }
   return flavor
 }
 
@@ -133,13 +142,16 @@ export function labelLanguage(locale: string): string {
 }
 
 /** The complete offline style for one pack. */
-export function streetStyle(pack: StreetPack, look: StreetLook, lang: string): StyleSpecification {
+export function streetStyle(pack: StreetPack, look: StreetLook, lang: string, dim = false): StyleSpecification {
+  const drawn = layers(STREET_SOURCE, streetFlavor(look, dim), { lang })
   return {
     version: 8,
     glyphs: assetUrl('fonts/{fontstack}/{range}.pbf'),
     sprite: assetUrl(`sprites/${look.base}`),
     sources: { [STREET_SOURCE]: { type: 'vector', url: packUrl(pack) } },
-    layers: layers(STREET_SOURCE, streetFlavor(look), { lang }),
+    layers: dim
+      ? drawn.map((l) => (l.id === 'pois' && l.type === 'symbol' ? { ...l, paint: { ...l.paint, 'icon-opacity': DIM_SHARE } } : l))
+      : drawn,
   }
 }
 

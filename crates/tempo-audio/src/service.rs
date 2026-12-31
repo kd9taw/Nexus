@@ -26216,7 +26216,7 @@ impl RadioLoop {
                                         d.freq,
                                         tier,
                                         (start * 1000 % 86_400_000) as u32,
-                                        d.qual < 0.17,
+                                        d.low_confidence(),
                                     )
                                 });
                             }
@@ -28573,7 +28573,7 @@ fn emit_rx_decodes(
                 d.freq,
                 tier,
                 ms_mid,
-                d.qual < 0.17, // the stock low-confidence line
+                d.low_confidence(),
             ));
         }
         // A JS8 line is not FT8 grammar (`CALL: …`, frames of a longer message): its spots come
@@ -28649,7 +28649,8 @@ fn build_spot(
     time_secs: u32,
     me: (&str, &str),
 ) -> Option<Spot> {
-    if d.nap != 0 && d.qual < 0.17 {
+    // `> 0`: a line another program sent already marked (`Decode::NAP_UNTOLD`) is spotted.
+    if d.nap > 0 && d.low_confidence() {
         return None;
     }
     let (mycall, mygrid) = me;

@@ -124,10 +124,15 @@ function useToastRoom(viewport: RefObject<HTMLOListElement | null>, corner: Popu
       const focused = document.activeElement
       if (focused && focused !== document.body && !vp.contains(focused) && focused.matches(FOCUSED) && focused.matches(':focus-visible'))
         boxOf(focused, inUse)
+      // One that grows in a column already as tall as its room does not change the column's size.
+      for (const toast of vp.querySelectorAll('.ui-toast')) ro?.observe(toast)
+      const heightOf = (which: string) => Math.max(0, ...Array.from(vp.querySelectorAll(which), (t) => t.getBoundingClientRect().height))
+      // A toast with a row of buttons at its foot needs room for all of it, or the buttons are what is cut.
+      const least = Math.max(TOAST_MIN_ROOM * zoom, heightOf('.ui-toast.button-row'))
       const placeAvoiding = (hard: Box[]) =>
-        toastPlace(corner, { w: window.innerWidth, h: window.innerHeight }, r.width, hard, inUse, GAP_PX * zoom, vp.scrollHeight * zoom, TOAST_MIN_ROOM * zoom)
+        toastPlace(corner, { w: window.innerWidth, h: window.innerHeight }, r.width, hard, inUse, GAP_PX * zoom, vp.scrollHeight * zoom, least)
       // The tallest toast, in window px: a room that holds it shows every toast whole.
-      const tallest = Math.max(0, ...Array.from(vp.querySelectorAll('.ui-toast'), (t) => t.getBoundingClientRect().height))
+      const tallest = heightOf('.ui-toast')
       // …and the room must hold the whole stack too, or the newest toast (appended last) is the one cut.
       const need = Math.max(tallest, vp.scrollHeight * zoom)
       const whole = (p: ReturnType<typeof toastPlace>) => p.room != null && p.room.maxHeight >= need

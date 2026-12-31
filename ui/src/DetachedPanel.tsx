@@ -104,7 +104,7 @@ import { sameCall } from './callsign'
 import { MemoriesView } from './components/MemoriesView'
 import { Logbook } from './components/Logbook'
 import { Announcer } from './components/Announcer'
-import { radioLogMode, useLogbookColumns } from './features/logbookHost'
+import { handLogFreqMhz, radioLogMode, useLogbookColumns } from './features/logbookHost'
 import { logSaveLane, logWaitsLane } from './features/logSave'
 import { setStatus } from './status'
 import { NeededPanel } from './components/NeededPanel'
@@ -896,6 +896,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
         </DetachedShell>
       )
     }
+    // Of the same snapshot as the band and the frequency: the mode Nexus has the radio in, not the saved one.
+    // The settings stand in only for a station that does not say it.
+    const logMode = radioLogMode(snap.radio, snap.link.tier, settings?.phoneMode)
     return (
       <DetachedShell>
         <main className="layout single">
@@ -905,10 +908,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
             activation={snap.activation ?? null}
             {...logbookColumns}
             defaultBand={snap.radio.band}
-            defaultFreqMhz={snap.radio.dialMhz}
-            // Of the same snapshot as the band and the frequency: the mode Nexus has the radio in, not the saved one.
-            // The settings stand in only for a station that does not say it.
-            defaultMode={radioLogMode(snap.radio, snap.link.tier, settings?.phoneMode)}
+            defaultFreqMhz={handLogFreqMhz(snap.radio, logMode)}
+            defaultMode={logMode}
           />
         </main>
         {/* This document's screen-reader voice, for a column moved from the keyboard. */}

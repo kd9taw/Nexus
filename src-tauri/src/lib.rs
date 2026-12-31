@@ -90,6 +90,7 @@ mod command_classes;
 mod command_dispatch;
 /// Settings ▸ Connections ▸ Test for LoTW, eQSL and ClubLog: sign in and read, never upload.
 mod connector_checks;
+mod contest_calendar;
 /// The contest strip's Super Check Partial download and call-history file: the HTTP and the
 /// commands, off the Engine lock. The rules are `tempo_app::scp` and `tempo_app::call_history`.
 mod contest_lists;
@@ -5543,6 +5544,7 @@ fn data_dir_entries(from: &Path) -> Vec<PathBuf> {
         .filter_map(|p| p.strip_prefix(from).ok().map(Path::to_path_buf))
         .collect();
     for name in [
+        contest_calendar::FILE_NAME,
         "cty.dat",
         "cty.meta.json",
         "fcc-states.bin",
@@ -17415,16 +17417,24 @@ async fn self_spot_activation(
     .map_err(|e| format!("self-spot task failed: {e}"))?
 }
 
-/// Upcoming amateur-radio contests from the WA7BNM calendar RSS feed. Off the
-/// async runtime (blocking HTTP + parse). Rejects if the feed is unreachable.
+/// Upcoming amateur-radio contests from the WA7BNM calendar RSS feed, asked at most once in
+/// 24 hours and kept ([`contest_calendar`]). Off the async runtime (blocking HTTP + parse).
+/// Rejects if the feed is unreachable and no list is kept.
 const CONTEST_RSS_URL: &str = "https://www.contestcalendar.com/calendar.rss";
 
 #[tauri::command]
 async fn get_contests() -> Result<Vec<propagation::live::contests::ContestEvent>, String> {
     tauri::async_runtime::spawn_blocking(
         || -> Result<Vec<propagation::live::contests::ContestEvent>, String> {
-            let xml = propagation::live::contests::fetch(CONTEST_RSS_URL)?;
-            Ok(propagation::live::contests::parse_contest_rss(&xml))
+            contest_calendar::contests(
+                &shared_data_dir(),
+                &contest_calendar::UNSAVED,
+                now_unix(),
+                || {
+                    let xml = propagation::live::contests::fetch(CONTEST_RSS_URL)?;
+                    Ok(propagation::live::contests::parse_contest_rss(&xml))
+                },
+            )
         },
     )
     .await
@@ -29229,11 +29239,15 @@ struct DetectedRigDto {
     driver_note: Option<String>,
     driver_url: Option<String>,
     driver_bundled: bool,
-    /// Best-guess paired capture device (the rig's USB-Audio CODEC input).
+    /// The radio's own capture device, told by where it is plugged in.
     suggested_audio: Option<String>,
-    /// Best-guess paired playback device, matched against the OUTPUT list (Windows names the
-    /// rig's input and output CODEC differently; reusing the input name sent TX to the speakers).
+    /// Its own playback device, from the OUTPUT list (Windows names the rig's input and output
+    /// CODEC differently; reusing the input name sent TX to the speakers).
     suggested_audio_out: Option<String>,
+    /// "found", "likely" (the only card here with a radio's name, to be checked), "missing" (no card
+    /// here is its own) or "unclear" (the system does not say which).
+    /// Null for what is no radio and no cable for one, and in the plug-in message.
+    sound_card: Option<&'static str>,
     /// Set when this port is a recognised sound-card INTERFACE CABLE (Digirig, RIGblaster)
     /// rather than a radio. Never implies a rig model — the operator still picks the radio.
     interface_name: Option<String>,
@@ -29273,12 +29287,21 @@ fn detected_rig_dto(
     settings: &Settings,
     present: &[tempo_app::serial_port::PresentPort],
 ) -> DetectedRigDto {
-    use tempo_audio::usbrig::UsbSerialChip;
+    use tempo_audio::usbrig::{SoundCard, UsbSerialChip};
     let known = settings.radio_on(&port.port_name, r.suggested_model, present);
     // What the operator set up fills in a model USB does not name.
     let known_model = known
         .filter(|k| k.rig_model > 0 && r.suggested_model.is_none())
         .map(|k| (k.rig_model, k.rig_model_name.clone()));
+    let sound_card = r
+        .sound_card
+        .filter(|_| r.may_be_a_radio())
+        .map(|s| match s {
+            SoundCard::Found => "found",
+            SoundCard::Likely => "likely",
+            SoundCard::Missing => "missing",
+            SoundCard::Unclear => "unclear",
+        });
     let chip = match (&r.driver, r.chip) {
         (Some(d), _) => d.chip.to_string(),
         (None, UsbSerialChip::Other) => "USB (native)".to_string(),
@@ -29303,6 +29326,7 @@ fn detected_rig_dto(
             .filter(|d| !d.url.is_empty())
             .map(|d| d.url.to_string()),
         driver_bundled: r.driver.as_ref().is_some_and(|d| d.bundled),
+        sound_card,
         suggested_audio: r.suggested_audio,
         suggested_audio_out: r.suggested_audio_out,
         interface_name: r.interface.map(|i| i.name.to_string()),
@@ -29322,9 +29346,9 @@ fn detected_rig_dto(
 
 /// Zero-config station setup: enumerate connected USB radios and resolve each to a
 /// suggested Hamlib model (from what USB says, or the radio already set up on that device),
-/// bridge-chip + OS-aware driver guidance, and a paired sound device. Empty without the `radio`
-/// feature. Opens no port. The operator one-click-applies a result (fills rig model + port +
-/// audio).
+/// bridge-chip + OS-aware driver guidance, and its own sound card where the system says which one
+/// that is. Empty without the `radio` feature. Opens no port. The operator one-click-applies a
+/// result (fills rig model + port + audio).
 #[tauri::command(async)]
 fn detect_rigs(state: State<'_, SharedEngine>) -> Vec<DetectedRigDto> {
     #[cfg(feature = "radio")]
@@ -29332,11 +29356,12 @@ fn detect_rigs(state: State<'_, SharedEngine>) -> Vec<DetectedRigDto> {
         // Read before the lock is taken: the enumeration reads the system's USB devices.
         let present = tempo_audio::ports::present_ports();
         let ports = tempo_audio::ports::available_usb_ports();
-        let (audio_in, audio_out) = tempo_audio::device::available_devices();
-        let os = tempo_audio::usbrig::current_os();
+        let mut rigs = tempo_audio::usbrig::detect_rigs(&ports, tempo_audio::usbrig::current_os());
+        let places = tempo_audio::usbplace::port_places(&ports);
+        let (audio_in, audio_out) = tempo_audio::device::placed_devices();
+        tempo_audio::usbrig::pair_sound_cards(&mut rigs, &places, &audio_in, &audio_out);
         let settings = engine_lock(&state).settings().clone();
-        tempo_audio::usbrig::detect_rigs(&ports, &audio_in, &audio_out, os)
-            .into_iter()
+        rigs.into_iter()
             .zip(&ports)
             .map(|(r, port)| detected_rig_dto(r, port, &settings, &present))
             .collect()

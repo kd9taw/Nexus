@@ -83,6 +83,10 @@ export function contestsLine(list: ContestEvent[] | null, now: number): string {
     : t('contests.line.next.days', { name: next.name, count: Math.round(until / DAY), date })
 }
 
+/** The calendar's own name, as its keeper asks a display to be labeled: a name, the same in every language. */
+const SOURCE_NAME = 'WA7BNM Contest Calendar'
+const SOURCE_URL = 'https://www.contestcalendar.com/'
+
 const GROUPS: { bucket: ContestBucket; labelKey: MessageKey }[] = [
   { bucket: 'now', labelKey: 'contests.group.now' },
   { bucket: 'soon', labelKey: 'contests.group.soon' },
@@ -104,7 +108,8 @@ export function ContestCalendarPane({
         .then((c) => live && setContests(c))
         .catch(() => {})
     run()
-    // The calendar changes slowly (daily) — a lazy 15-min refresh is plenty.
+    // Asks Nexus, not the calendar: the station keeps the list and asks the calendar at most once a
+    // day (contest_calendar.rs), so this only picks up a list that is new since the last look.
     const id = window.setInterval(run, 15 * 60_000)
     return () => {
       live = false
@@ -162,6 +167,11 @@ export function ContestCalendarPane({
           </div>
         )
       })}
+      <p className="cc-source">
+        <a href={SOURCE_URL} target="_blank" rel="noreferrer">
+          {SOURCE_NAME}
+        </a>
+      </p>
     </section>
   )
 }

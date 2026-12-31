@@ -10,9 +10,9 @@ use std::time::Duration;
 /// 1.0 s it replaced, 0.3 s starts to miss characters, and no guard at all prints garbage.
 pub const TAIL_GUARD_SECS: f64 = 0.5;
 
-/// A letter read again this close to the last confirmed one is that same letter: the model's
-/// times move by up to about 25 ms from pass to pass, and two real letters, even E and E at
-/// 60 WPM, are 80 ms apart.
+/// A letter read again this close to the last confirmed one can be that same letter: the model's
+/// times move by up to about 25 ms from pass to pass. Two real ones can stand as close (E and E
+/// near 50 WPM), so of one pass's letters only the nearest is taken for it.
 const SAME_LETTER_SECS: f64 = 0.06;
 
 /// The least rest between two passes, however fast the PC.
@@ -100,7 +100,14 @@ impl Stitcher {
         // letter that has left the window was a word's end too: the silence since is longer
         // than the window.
         let mut space = self.last.as_ref().map(|l| l.0).filter(|t| *t < start_abs);
-        for (t_rel, ch) in chars {
+        // Which of this pass's letters is the last confirmed one read again, if any is.
+        let again = self.last.as_ref().and_then(|(last, was)| {
+            let off = |i: &usize| (start_abs + chars[*i].0 as f64 - last).abs();
+            (0..chars.len())
+                .filter(|i| chars[*i].1 == *was && off(i) < SAME_LETTER_SECS)
+                .min_by(|a, b| off(a).total_cmp(&off(b)))
+        });
+        for (i, (t_rel, ch)) in chars.iter().enumerate() {
             let t_abs = start_abs + *t_rel as f64;
             if ch == " " {
                 space = Some(t_abs);
@@ -110,11 +117,7 @@ impl Stitcher {
             // it belongs to a reading of that letter this pass has changed its mind about.
             let given = self.last.as_ref().map_or(f64::MIN, |l| l.0) - SAME_LETTER_SECS;
             let space = space.take().filter(|t| *t > given);
-            let again = self
-                .last
-                .as_ref()
-                .is_some_and(|(t, c)| c == ch && t_abs - t < SAME_LETTER_SECS);
-            if t_abs <= self.emitted_until || again {
+            if t_abs <= self.emitted_until || again == Some(i) {
                 continue;
             }
             let (text, timed) = if t_abs <= cutoff {
@@ -372,6 +375,34 @@ mod tests {
         assert_eq!(o.confirmed, "N");
         let c = s.pass(1, 21.6, WIN, &chars(&[(13.9, "E"), (13.98, "E")]));
         assert_eq!(c.confirmed, "EE");
+    }
+
+    /// Near 50 WPM the model puts the two E's of K1EE 55 to 90 ms apart, so the second one can lie
+    /// this close to the first one confirmed. Read in the same pass, both are there.
+    #[test]
+    fn a_fast_double_letter_is_two_letters() {
+        // The first E confirmed, the second still in the tail; next pass over the cursor (19.5).
+        let mut s = Stitcher::default();
+        let a = s.pass(
+            1,
+            20.0,
+            WIN,
+            &chars(&[(14.3, "1"), (14.45, "E"), (14.505, "E")]),
+        );
+        assert_eq!((a.confirmed.as_str(), a.pending.as_str()), ("1E", "E"));
+        let again = [(13.7, "1"), (13.85, "E"), (13.905, "E")];
+        let b = s.pass(1, 20.6, WIN, &chars(&again));
+        assert_eq!(b.confirmed, "E");
+        // Both confirmed in one pass.
+        let mut s = Stitcher::default();
+        let c = s.pass(1, 20.6, WIN, &chars(&again));
+        assert_eq!(c.confirmed, "1EE");
+        // Read again, with the second one moved over the cursor (19.5): no third.
+        let mut s = Stitcher::default();
+        let ee = [(14.44, "E"), (14.495, "E")];
+        assert_eq!(s.pass(1, 20.0, WIN, &chars(&ee)).confirmed, "EE");
+        let moved = [(13.85, "E"), (13.905, "E")];
+        assert_eq!(s.pass(1, 20.6, WIN, &chars(&moved)).confirmed, "");
     }
 
     /// A new stream's clock starts again: a letter there is never taken for the old stream's

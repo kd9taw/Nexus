@@ -61,7 +61,7 @@ export function usePlugInMessage({
   ready: boolean
   /** The radio is keyed, or a contact is under way. */
   busy: boolean
-  /** Settings or the wizard is open. */
+  /** Settings or the wizard is open, or what the wizard set up is still being saved. */
   inSettings: boolean
   contest: boolean
   /** A radio is set up here already. */
@@ -70,6 +70,11 @@ export function usePlugInMessage({
   onSetUp: (port: string | null) => void
 }): string | null {
   const [devices, setDevices] = useState(NONE)
+  /** False from the time Settings or the wizard opens until the list has been read after it: what was
+   *  new before may be the radio just set up. */
+  const [fresh, setFresh] = useState(true)
+  const isIn = useRef(inSettings)
+  isIn.current = inSettings
   /** The devices the message on show is about. */
   const [said, setSaid] = useState(NONE)
   const latest = useRef(onSetUp)
@@ -84,6 +89,7 @@ export function usePlugInMessage({
         (answer: unknown) => {
           const now = Array.isArray(answer) ? (answer as DetectedRig[]) : []
           setDevices((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now))
+          if (!isIn.current) setFresh(true)
         },
         () => {},
       )
@@ -98,14 +104,15 @@ export function usePlugInMessage({
   // Settings and the wizard may have set it up, or taken a "Never" back: look again as they close.
   const wasIn = useRef(inSettings)
   useEffect(() => {
+    if (inSettings) setFresh(false)
     if (ready && wasIn.current && !inSettings) look()
     wasIn.current = inSettings
   }, [ready, inSettings, look])
 
   useEffect(() => {
-    if (!ready || inSettings || devices.length === 0) setSaid(NONE)
+    if (!ready || inSettings || !fresh || devices.length === 0) setSaid(NONE)
     else if (!busy && !contest) setSaid(devices)
-  }, [ready, inSettings, busy, contest, devices])
+  }, [ready, inSettings, fresh, busy, contest, devices])
 
   useEffect(() => {
     if (said.length === 0) return

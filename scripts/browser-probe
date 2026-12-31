@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|freedvscreen|moonpanel|cardheight|started|updatebanner|cardplace1|cardplace2|cardclose|wxcards|stripalarm|screenpopout|about
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|logmove|bandmenu|decodetext|freedvscreen|moonpanel|cardheight|started|aprsgroups|updatebanner|cardplace1|cardplace2|cardclose|wxcards|stripalarm|screenpopout|about|contestbox
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -503,6 +503,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         re-dock chip puts everything back where it stood, boards unchanged. The card's cell taken
                         out of the layout, and a head held at its height, must be caught (controls)
                         (ui/probe/cardcell-probe.mjs; it builds nothing)
+  --desktop contestbox  the Contests box in the real app, on Conditions in a side slot and in the bottom row at 1366×768 and in
+                        Larger text, and on Phone and CW at 1366×768 and 1920×1080: the calendar's name stands whole under the list and takes the press wherever the
+                        list is scrolled, the box shows no contest fewer than without it, the last contest is
+                        clear of it at the end; two planted faults it must catch
+                        (ui/probe/contestbox-probe.mjs; it builds nothing; CONTESTBOX_SHOTS=<dir> keeps screenshots)
   --desktop cardplace1  FT's callsign card keeps its place in the real app (1: Classic and Roster at 1366×768, 1440×900,
   --desktop cardplace2  1920×1080 and 3440×1440; 2: Guided and five own boards, two with the card
                         set short and tall, at 1366×768 and 1920×1080): a caller
@@ -644,6 +649,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         before and after it), with spots, APRS stations and 3-D spots still answering the pointer, the
                         3-D globe's key on screen and the map head whole in all nine languages. A tag drawn on a spot
                         must be caught (control) (ui/probe/owntag-probe.mjs; it builds nothing)
+  --desktop aprsgroups  the APRS map's local picture in the real app: with 1, 330 and 1,000 stations on Globe, Flat and
+                        Beam no counted circle touches another or a station's mark; a circle answers the mouse, the
+                        keyboard and a finger; stations heard later move nothing; the street map's offer is reachable
+                        and nothing is downloaded or asked of another computer; the key fits in all nine languages;
+                        Stop TX never moves; and what a paint costs. A mark planted on a circle and glass over the
+                        offer must be caught (controls) (ui/probe/aprsgroups-probe.mjs; it builds nothing)
   --desktop globefills  the filled areas of Conditions' 3-D globe in the real app: three opening wedges over each other
                         with aurora, MUF, flare, polar cap, zones and lines on, at five zooms, from the side, at every step
                         of a slow turn and at one and two device pixels, as pixels of the globe's own frame: every wedge
@@ -869,7 +880,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen moonpanel cardheight about cardclose)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges aprsgroups reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen moonpanel cardheight about cardclose contestbox)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (18), and ci.yml's matrix is 0..17; scripts/gates.test.mjs
@@ -1023,18 +1034,20 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # cardheight (2026-12-30) joined list 2 at one local run's time under load (571 s), and logbook moved from there to
 # list 9: about 2010 s and 2100 s, at most 72 % of the cap with setup.
 # cardclose (2026-12-30) joined list 12, the lightest (1775 s), at one local run's time (about two minutes).
+# contestbox (2026-12-31) joined list 3, at one local run's time (under a minute).
 # cqdxmenu (list 12) opens the Countries menu in nine languages as well since 2026-12-30: about 25 s in one local run, from 15 s.
 # freedvscreen (2026-12-30) joined list 12, among the lightest (1775 s), at one local run's time (about five minutes).
+# aprsgroups joined list 8, among the lightest (1781 s), at one local run's time (about six minutes).
 DESKTOP_SHARDS=(
   "settings journeys profiles freeboard tempotall"
   "radioframestage sstvlayout contestpick globefills contestlog"
   "openwedges boardeditlangs cardcell aprsmap cardheight"
-  "stopvisible2 topbarnow wheeltune neededrows screenpopout contactcard"
+  "stopvisible2 topbarnow wheeltune neededrows screenpopout contactcard contestbox"
   "menustop1 scopehead logmove analog ftdial atu"
   "stopvisible1 txmeterspane owntag decodetext besttimes clublog"
   "toastcorner waterfalls updatebanner hiddenfeeds headheight spaceptt"
   "menustop2 reportcard wfpopout about activation satblur"
-  "boardedit firstrun opchip rosterdbl reportdialog voicenote"
+  "boardedit firstrun opchip rosterdbl reportdialog voicenote aprsgroups"
   "shell1 satstop logbook rttyfit seamdrag mail"
   "boardeditwide topbar guided logwaiting radiosetup rotor"
   "shell2 ftdock radioframematrix overflow recallcard journeygrid"
@@ -1219,9 +1232,11 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = awardsstate ] && exec node "$ROOT/ui/probe/awardsstate-probe.mjs"
   [ "$DESKTOP" = hiddenfeeds ] && exec node "$ROOT/ui/probe/hiddenfeeds-probe.mjs"
   [ "$DESKTOP" = neededrows ] && exec node "$ROOT/ui/probe/neededrows-probe.mjs"
+  [ "$DESKTOP" = aprsgroups ] && exec node "$ROOT/ui/probe/aprsgroups-probe.mjs"
   [ "$DESKTOP" = owntag ] && exec node "$ROOT/ui/probe/owntag-probe.mjs"
   [ "$DESKTOP" = decodetext ] && exec node "$ROOT/ui/probe/decodetext-probe.mjs"
   [ "$DESKTOP" = cardheight ] && exec node "$ROOT/ui/probe/cardheight-probe.mjs"
+  [ "$DESKTOP" = contestbox ] && exec node "$ROOT/ui/probe/contestbox-probe.mjs"
   [ "$DESKTOP" = cardclose ] && exec node "$ROOT/ui/probe/cardclose-probe.mjs"
   [ "$DESKTOP" = openwedges ] && exec node "$ROOT/ui/probe/openwedges-probe.mjs"
   [ "$DESKTOP" = logmove ] && exec node "$ROOT/ui/probe/logmove-probe.mjs"

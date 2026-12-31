@@ -31,6 +31,8 @@ import {
   resolveSymbol,
   symbolCategory,
 } from '../aprsSymbols'
+import { packetWay, relayOf } from '../features/aprsMapView'
+import { agoWords, lateWords, relayWords, wayWords } from '../features/aprsMapDraw'
 import { trackSummary } from '../features/aprsMap'
 
 /** The two services' own names — a name is a token, not prose. */
@@ -85,7 +87,16 @@ export function sourceLines(
   nowSec: number,
 ): { label: string; detail: string }[] {
   const out: { label: string; detail: string }[] = []
-  if (st.lastRfUnix != null) {
+  const relay = relayOf(st.rfLast)
+  if (st.lastRfUnix != null && relay) {
+    // Your receiver decoded the station that relayed it, not this one.
+    out.push({ label: t('aprs.card.source.relay.label'), detail: `${relayWords(relay)} · ${agoWords(st.lastRfUnix, nowSec)}` })
+  } else if (st.lastRfUnix != null && st.objectBy) {
+    out.push({
+      label: t('aprs.card.source.rf.label'),
+      detail: `${t('map.hover.aprs.placed', { call: st.objectBy })} · ${agoWords(st.lastRfUnix, nowSec)}`,
+    })
+  } else if (st.lastRfUnix != null) {
     out.push({
       label: t('aprs.card.source.rf.label'),
       detail: t('aprs.card.source.rf.detail', { age: ageText(st.lastRfUnix, nowSec) }),
@@ -106,13 +117,21 @@ export function sourceLines(
   return out
 }
 
-/** Was the packet digipeated, or did it arrive direct? The `*` marks a token that repeated it. */
-export function pathSummary(path: string[]): string {
-  const repeated = path.filter((p) => p.trim().endsWith('*'))
-  if (path.length === 0) return t('aprs.card.path.direct')
-  if (repeated.length === 0) return t('aprs.card.path.requested', { path: path.join(', ') })
-  return t('aprs.card.path.digipeated', { path: repeated.join(', ') })
+/** Was the packet digipeated, or did it arrive direct? Read as the map draws it (`packetWay`). */
+export function pathSummary(st: AprsStation, nowSec: number): string {
+  const way = packetWay(st)
+  if (!way) return st.path.join(', ') || '—'
+  if (way.how === 'inet' && !way.rf) {
+    // The path is the packet's way to the internet, not to you.
+    return [t('map.hover.aprs.how.inet'), st.path.join(', ')].filter(Boolean).join(' · ')
+  }
+  if (way.how !== 'heard') return wayWords(st, nowSec).replace(/^ · /, '')
+  const late = lateWords(way.at, st, nowSec)
+  if (way.digis.length) return t('aprs.card.path.digipeated', { path: way.digis.join(', ') }) + late
+  return (way.hops.length ? t('aprs.card.path.requested', { path: way.hops.join(', ') }) : t('aprs.card.path.direct')) + late
 }
+/** The name an object goes by at the sites: its own, without its sender. */
+const siteName = (st: AprsStation) => (st.objectBy ? st.call.slice(0, -` (${st.objectBy})`.length) : st.call)
 
 /** Weather readings as label/value rows, omitting anything the station has no sensor for.
  *  APRS transmits °F/mph/inches natively (the wire values are untouched); `units` only
@@ -307,7 +326,7 @@ export function AprsStationCard({
 
         <div className="aprs-card-row">
           <dt>{t('aprs.card.path.label')}</dt>
-          <dd>{pathSummary(st.path)}</dd>
+          <dd>{pathSummary(st, nowSec)}</dd>
         </div>
 
         <div className="aprs-card-row">
@@ -365,8 +384,8 @@ export function AprsStationCard({
           type="button"
           onClick={() =>
             void withErrorToast(
-              () => openQrzPage(st.call),
-              t('aprs.card.qrz.error', { call: st.call }),
+              () => openQrzPage(st.objectBy ?? st.call),
+              t('aprs.card.qrz.error', { call: st.objectBy ?? st.call }),
             )
           }
         >
@@ -375,7 +394,7 @@ export function AprsStationCard({
         {/* aprs.fi is a third-party site (Heikki Hannikainen, OH7LZB); this only opens its page for
             the callsign in the operator's browser — nothing is sent to it from here. */}
         <a
-          href={`https://aprs.fi/#!call=${encodeURIComponent(st.call)}`}
+          href={`https://aprs.fi/#!call=${encodeURIComponent(siteName(st))}`}
           target="_blank"
           rel="noreferrer noopener"
           title={t('aprs.card.aprsfi.title')}
