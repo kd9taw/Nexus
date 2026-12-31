@@ -2725,6 +2725,11 @@ pub(crate) async fn client_audio_test(app: tauri::AppHandle) -> Result<Value, St
 }
 
 impl Client {
+    /// This computer's own "Receive beta updates", for the update check that runs here.
+    pub(crate) fn receives_betas(&self) -> bool {
+        lock(&self.this).beta_updates
+    }
+
     /// This computer ▸ Audio as it stands.
     fn audio_view(&self) -> Value {
         let (output, input, volume_db) = {
