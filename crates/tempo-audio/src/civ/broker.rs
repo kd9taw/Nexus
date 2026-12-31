@@ -5357,6 +5357,14 @@ mod tests {
                 );
             }
         }
+        // Satellite mode: refused with no mode written, never taken as the plain one.
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        assert_eq!(b.set_split(true, "Sub"), Some(true), "premise");
+        let n = regs.lock().unwrap().log.len();
+        for mode in ["PKTLSB", "PKTFM"] {
+            assert_eq!(b.set_split_mode(mode, -1), Some(false), "{mode}");
+        }
+        assert_eq!(mode_writes_since(&regs, n), [""; 0]);
     }
 
     /// ⛔ ISSUE #417 (IC-7300): "When you set the radio frequency using Nexus, it unilaterally
