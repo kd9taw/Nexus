@@ -11701,7 +11701,7 @@ export const EN = {
     'Surface "new ones" from the Reverse Beacon Network on the Needed board + Conditions. Takes effect on restart.',
   'settings.integrations.freedvList.label': 'Show stations from the FreeDV list',
   'settings.integrations.freedvList.hint':
-    'Nexus connects to qso.freedv.org, the FreeDV project’s server, and only reads its list of stations. The server sees your internet address, as any server does, and that the program is Nexus. Your callsign and location are not sent.',
+    'Nexus connects to qso.freedv.org, the FreeDV project’s server, and only reads its list of stations. The server sees your internet address, as any server does, and your version of Nexus. Your callsign and location are not sent.',
   'settings.integrations.freedvList.connecting': 'FreeDV list: connecting',
   'settings.integrations.freedvList.connected': {
     one: 'FreeDV list: {{count}} station, {{sending}} sending',

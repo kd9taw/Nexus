@@ -186,6 +186,26 @@ fn no_mode_and_no_dial_are_no_spot() {
     );
 }
 
+/// The station types the word and the server checks it nowhere. FT8, CW or RTTY would open that screen
+/// on a click, so a word FreeDV's document does not name stands as plain FREEDV, which opens none.
+#[test]
+fn only_freedvs_own_modes_keep_their_name() {
+    let shown = |mode: &str| {
+        let mut l = List::new();
+        l.station("a", "K1AAA", D20, mode)
+            .tx("a", "K1AAA", mode, true, None);
+        l.spots()[0].mode.clone()
+    };
+    for own in [
+        "RADEV1", "RADEV2", "700D", "700E", "1600", "700C", "800XA", "2020",
+    ] {
+        assert_eq!(shown(own), own);
+    }
+    for other in ["FT8", "FT4", "CW", "RTTY", "PSK31", "RADEV3"] {
+        assert_eq!(shown(other), "FREEDV", "{other}");
+    }
+}
+
 #[test]
 fn a_station_that_leaves_goes_at_once() {
     let mut l = List::new();

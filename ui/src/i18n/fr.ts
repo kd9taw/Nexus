@@ -9027,7 +9027,7 @@ export const FR: PartialCatalog = {
   "settings.integrations.clusterSsid.label": "SSID de connexion au cluster",
   "settings.integrations.clusterSsid.hint": "Ajouté à votre indicatif à la connexion (2 = W9XYZ-2). Un nœud n'autorise qu'une session par indicatif et coupe la plus ancienne : un second Nexus — ou un autre logiciel de cluster sous le même indicatif — déconnecte donc celui-ci, sauf si chacun utilise une SSID différente. 1-99, ou laissez vide pour vous connecter avec l'indicatif seul. Vos spots parviennent toujours au réseau sous votre indicatif normal. Sur un nœud exigeant une inscription, inscrivez-y aussi l'indicatif suffixé, sinon vous ne pourrez pas envoyer de spots.",
   "settings.integrations.freedvList.label": "Afficher les stations de la liste FreeDV",
-  "settings.integrations.freedvList.hint": "Nexus se connecte à qso.freedv.org, le serveur du projet FreeDV, et ne fait que lire sa liste de stations. Le serveur voit votre adresse internet, comme tout serveur, et que le programme est Nexus. Votre indicatif et votre position ne sont pas envoyés.",
+  "settings.integrations.freedvList.hint": "Nexus se connecte à qso.freedv.org, le serveur du projet FreeDV, et ne fait que lire sa liste de stations. Le serveur voit votre adresse internet, comme tout serveur, et votre version de Nexus. Votre indicatif et votre position ne sont pas envoyés.",
   "settings.integrations.freedvList.connecting": "Liste FreeDV : connexion en cours",
   "settings.integrations.freedvList.connected": { "one": "Liste FreeDV : {{count}} station, {{sending}} en émission", "other": "Liste FreeDV : {{count}} stations, {{sending}} en émission" },
   "settings.integrations.freedvList.waiting.secs": "Liste FreeDV : injoignable, prochain essai dans {{secs}} s",

@@ -4090,7 +4090,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.integrations.clusterSpots.label": "DX 叢集 / RBN 報點",
   "settings.integrations.clusterSpots.hint": "在需求板 + Conditions 上凸顯來自 Reverse Beacon Network 的「新目標」。重啟後生效。",
   "settings.integrations.freedvList.label": "顯示 FreeDV 清單中的電台",
-  "settings.integrations.freedvList.hint": "Nexus 連線到 FreeDV 專案的伺服器 qso.freedv.org，只讀取其電台清單。與任何伺服器一樣，該伺服器能看到你的網際網路位址，以及所用程式是 Nexus。不會傳送你的呼號和位置。",
+  "settings.integrations.freedvList.hint": "Nexus 連線到 FreeDV 專案的伺服器 qso.freedv.org，只讀取其電台清單。與任何伺服器一樣，該伺服器能看到你的網際網路位址，以及你的 Nexus 版本。不會傳送你的呼號和位置。",
   "settings.integrations.freedvList.connecting": "FreeDV 清單：正在連線",
   "settings.integrations.freedvList.connected": "FreeDV 清單：{{count}} 個電台，{{sending}} 個正在發射",
   "settings.integrations.freedvList.waiting.secs": "FreeDV 清單：無法連線，{{secs}} 秒後重試",

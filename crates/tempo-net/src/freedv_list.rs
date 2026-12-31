@@ -516,11 +516,22 @@ fn grid(args: &Value, key: &str) -> Option<String> {
         .then_some(grid)
 }
 
-/// FreeDV's mode name, when it looks like one. Empty and null mean "not known yet".
+/// The mode names FreeDV's reporting document lists.
+const MODES: [&str; 8] = [
+    "RADEV1", "RADEV2", "700D", "700E", "1600", "700C", "800XA", "2020",
+];
+
+/// FreeDV's mode name, or plain FREEDV for a word that is none of [`MODES`]: a station types it, and
+/// FT8 or CW would open that screen on a click. Empty and null mean "not known yet".
 fn mode_name(args: &Value) -> Option<String> {
     let mode = text(args, "mode")?.trim().to_ascii_uppercase();
-    ((2..=10).contains(&mode.len()) && mode.bytes().all(|b| b.is_ascii_alphanumeric()))
-        .then_some(mode)
+    ((2..=10).contains(&mode.len()) && mode.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| {
+        if MODES.contains(&mode.as_str()) {
+            mode
+        } else {
+            "FREEDV".into()
+        }
+    })
 }
 
 /// A `2026-12-31T09:45:17.123456+00:00` stamp as Unix milliseconds. The server writes UTC only;

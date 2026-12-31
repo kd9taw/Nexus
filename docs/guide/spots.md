@@ -180,8 +180,9 @@ near you can hear it, only a row with a spotter near you tells. **Heard on my co
 spotters, and does not hide a row that has none.
 
 **A click** does what a click on any Phone spot does: the band, Phone and the frequency. It does not
-choose the sideband FreeDV needs or start FreeDV. FreeDV uses USB on every band, so on 160, 80 and
-40 m pick **USB** in the Phone cockpit yourself. [FreeDV beside Nexus](freedv.md) has the rest.
+choose the sideband FreeDV needs or start FreeDV. On 160, 80 and 40 m it gives LSB, which is right
+for **RADEV1** and **700D** (FreeDV 2.4), but **RADEV2** (FreeDV 3.0) uses USB on every band, so for
+it pick **USB** in the Phone cockpit yourself. [FreeDV beside Nexus](freedv.md) has the rest.
 
 A station on a band Nexus has no plan for (11 m, the QO-100 satellite) is not shown, and neither is
 your own.

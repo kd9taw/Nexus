@@ -4088,7 +4088,7 @@ export const ZH: PartialCatalog = {
   "settings.integrations.clusterSpots.label": "DX 集群 / RBN 报点",
   "settings.integrations.clusterSpots.hint": "在需求板 + Conditions 上凸显来自 Reverse Beacon Network 的“新目标”。重启后生效。",
   "settings.integrations.freedvList.label": "显示 FreeDV 列表中的电台",
-  "settings.integrations.freedvList.hint": "Nexus 连接到 FreeDV 项目的服务器 qso.freedv.org，只读取其电台列表。与任何服务器一样，该服务器能看到你的互联网地址，以及所用程序是 Nexus。不会发送你的呼号和位置。",
+  "settings.integrations.freedvList.hint": "Nexus 连接到 FreeDV 项目的服务器 qso.freedv.org，只读取其电台列表。与任何服务器一样，该服务器能看到你的互联网地址，以及你的 Nexus 版本。不会发送你的呼号和位置。",
   "settings.integrations.freedvList.connecting": "FreeDV 列表：正在连接",
   "settings.integrations.freedvList.connected": "FreeDV 列表：{{count}} 个电台，{{sending}} 个正在发射",
   "settings.integrations.freedvList.waiting.secs": "FreeDV 列表：无法连接，{{secs}} 秒后重试",

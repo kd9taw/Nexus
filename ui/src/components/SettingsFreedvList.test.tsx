@@ -33,7 +33,7 @@ describe('the FreeDV list switch', () => {
     const onChange = vi.fn()
     render(<SettingsFreedvList on={false} onChange={onChange} />)
     screen.getByText(
-      'Nexus connects to qso.freedv.org, the FreeDV project’s server, and only reads its list of stations. The server sees your internet address, as any server does, and that the program is Nexus. Your callsign and location are not sent.',
+      'Nexus connects to qso.freedv.org, the FreeDV project’s server, and only reads its list of stations. The server sees your internet address, as any server does, and your version of Nexus. Your callsign and location are not sent.',
     )
     const box = screen.getByRole('switch', { name: 'Show stations from the FreeDV list' })
     expect(box.getAttribute('aria-checked')).toBe('false')

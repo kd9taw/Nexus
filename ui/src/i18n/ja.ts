@@ -7476,7 +7476,7 @@ export const JA: PartialCatalog = {
   "settings.integrations.clusterSsid.label": "クラスターログインSSID",
   "settings.integrations.clusterSsid.hint": "ログイン時にコールサインへ付加します（2 なら W9XYZ-2）。ノードはコールサインごとに1セッションしか許さず古い方を切断するため、同じコールサインの2台目のNexus — または別のクラスターソフト — がこの接続を切ってしまいます。それぞれ別のSSIDを使えば回避できます。1-99、空欄ならコールサインのままログインします。スポットは通常のコールサインでネットワークに届きます。登録が必要なノードでは、サフィックス付きのコールサインもそこで登録しないとスポットを送信できません。",
   "settings.integrations.freedvList.label": "FreeDVリストの局を表示",
-  "settings.integrations.freedvList.hint": "NexusはFreeDVプロジェクトのサーバーqso.freedv.orgに接続し、局のリストを読み取るだけです。サーバーには、どのサーバーでも同じようにあなたのインターネットアドレスと、プログラムがNexusであることが見えます。コールサインと位置は送信されません。",
+  "settings.integrations.freedvList.hint": "NexusはFreeDVプロジェクトのサーバーqso.freedv.orgに接続し、局のリストを読み取るだけです。サーバーには、どのサーバーでも同じようにあなたのインターネットアドレスと、お使いのNexusのバージョンが見えます。コールサインと位置は送信されません。",
   "settings.integrations.freedvList.connecting": "FreeDVリスト: 接続中",
   "settings.integrations.freedvList.connected": "FreeDVリスト: {{count}} 局、送信中 {{sending}} 局",
   "settings.integrations.freedvList.waiting.secs": "FreeDVリスト: 接続できません。{{secs}} 秒後に再試行します",

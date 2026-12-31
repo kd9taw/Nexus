@@ -95,5 +95,10 @@ describe('a FreeDV station on the Spots board', () => {
     // The band map in its own window and the big map ask by the word: it names no screen there either.
     expect(spotMode('RADEV2', '')).toEqual({ mode: '' })
     expect(spotMode('RADEV2', 'Phone')).toEqual(spotMode(null, 'Phone'))
+    // So for every word the station's list can hand on: FreeDV's own eight, and FREEDV for any other.
+    for (const submode of ['RADEV1', '700D', '700E', '1600', '700C', '800XA', '2020', 'FREEDV']) {
+      const [other] = wordFreedvSpots([row({ submode, freedv: { sending: true } })])
+      expect(spotNeed(other), submode).toEqual(spotNeed(cluster))
+    }
   })
 })

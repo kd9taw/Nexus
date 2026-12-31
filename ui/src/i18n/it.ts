@@ -4134,7 +4134,7 @@ export const IT: PartialCatalog = {
   "settings.integrations.clusterSpots.label": "Spot DX Cluster / RBN",
   "settings.integrations.clusterSpots.hint": "Mostra i «nuovi» dalla Reverse Beacon Network sulla bacheca Mancanti + Condizioni. Ha effetto al riavvio.",
   "settings.integrations.freedvList.label": "Mostra le stazioni della lista FreeDV",
-  "settings.integrations.freedvList.hint": "Nexus si collega a qso.freedv.org, il server del progetto FreeDV, e ne legge soltanto la lista delle stazioni. Il server vede il tuo indirizzo internet, come ogni server, e che il programma è Nexus. Il tuo nominativo e la tua posizione non vengono inviati.",
+  "settings.integrations.freedvList.hint": "Nexus si collega a qso.freedv.org, il server del progetto FreeDV, e ne legge soltanto la lista delle stazioni. Il server vede il tuo indirizzo internet, come ogni server, e la tua versione di Nexus. Il tuo nominativo e la tua posizione non vengono inviati.",
   "settings.integrations.freedvList.connecting": "Lista FreeDV: connessione in corso",
   "settings.integrations.freedvList.connected": { "one": "Lista FreeDV: {{count}} stazione, {{sending}} in trasmissione", "other": "Lista FreeDV: {{count}} stazioni, {{sending}} in trasmissione" },
   "settings.integrations.freedvList.waiting.secs": "Lista FreeDV: non raggiungibile, prossimo tentativo tra {{secs}} s",

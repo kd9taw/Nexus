@@ -4400,7 +4400,7 @@ export const RU: PartialCatalog = {
   "settings.integrations.clusterSpots.label": "Споты DX-кластера / RBN",
   "settings.integrations.clusterSpots.hint": "Показывать «новые» из Reverse Beacon Network на табло «Нужные» и в «Прохождении». Вступает в силу после перезапуска.",
   "settings.integrations.freedvList.label": "Показывать станции из списка FreeDV",
-  "settings.integrations.freedvList.hint": "Nexus подключается к qso.freedv.org, серверу проекта FreeDV, и только читает его список станций. Сервер видит ваш интернет-адрес, как любой сервер, и то, что программа — Nexus. Ваш позывной и местоположение не отправляются.",
+  "settings.integrations.freedvList.hint": "Nexus подключается к qso.freedv.org, серверу проекта FreeDV, и только читает его список станций. Сервер видит ваш интернет-адрес, как любой сервер, и вашу версию Nexus. Ваш позывной и местоположение не отправляются.",
   "settings.integrations.freedvList.connecting": "Список FreeDV: подключение",
   "settings.integrations.freedvList.connected": { "one": "Список FreeDV: {{count}} станция, передают: {{sending}}", "few": "Список FreeDV: {{count}} станции, передают: {{sending}}", "many": "Список FreeDV: {{count}} станций, передают: {{sending}}", "other": "Список FreeDV: {{count}} станции, передают: {{sending}}" },
   "settings.integrations.freedvList.waiting.secs": "Список FreeDV: недоступен, следующая попытка через {{secs}} с",
