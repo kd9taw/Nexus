@@ -590,6 +590,21 @@ describe('Globe3D spots keep their DOM nodes across a snapshot', () => {
     ).toContain('2m ago')
   })
 
+  it('a spark fades with its spot’s age in the flat maps’ steps, on the very same node', async () => {
+    const r = await mount(feed(60, 50))
+    const before = dots(r)
+    const fades = () => dots(r).map((el) => el.style.getPropertyValue('--age'))
+    expect(fades()).toEqual(['1', '1', '1'])
+    for (const [secs, fade] of [[599, '1'], [600, '0.75'], [1800, '0.5']] as const) {
+      await poll(r, feed(secs, 50))
+      expect(fades(), `${secs} s`).toEqual([fade, fade, fade])
+      dots(r).forEach((el, i) => expect(el, `spot ${i} at ${secs} s`).toBe(before[i]))
+    }
+    // One built while it is already old.
+    await poll(r, feed(1800, 52))
+    expect(fades()).toEqual(['0.5', '0.5', '0.5'])
+  })
+
   it('a spot, now a spark in its pool of light, is still one element to point at and to press', async () => {
     const picked = vi.fn()
     let r!: ReturnType<typeof render>

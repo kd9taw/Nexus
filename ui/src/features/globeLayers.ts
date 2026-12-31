@@ -28,6 +28,7 @@ export type GlobeLayers = {
   sats: boolean
   pass: boolean
   rings: boolean
+  beam: boolean
   cqzones: boolean
   coverage: boolean
   decodes: boolean
@@ -58,6 +59,8 @@ export const defaultGlobeLayers = (showStates: boolean): GlobeLayers => ({
   sats: false,
   pass: true, // the tracked-pass scene; nothing is drawn unless a pass is live
   rings: true,
+  // The rotator's heading: off until it is asked for, as on the 2-D map.
+  beam: false,
   cqzones: false,
   coverage: false,
   decodes: true,
@@ -110,6 +113,7 @@ export const SHARED_MAP_LAYERS = [
   'heat',
   'openings',
   'rings',
+  'beam',
   'cqzones',
   'coverage',
   'dxped',
