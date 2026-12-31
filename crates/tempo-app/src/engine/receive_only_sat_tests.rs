@@ -412,6 +412,78 @@ fn a_lock_under_a_key_ends_it_as_the_licence_does() {
     }
 }
 
+/// ⛔ Each release does its own work under the lock: pressed alone, it leaves no key behind that would
+/// come up once the satellite is let go.
+#[test]
+fn each_release_is_taken_under_the_lock() {
+    type Act = fn(&mut Engine);
+    let keyed = |e: &Engine| e.manual_ptt() || e.tuning() || e.broker_ptt_active();
+    let releases: [(&str, Act, Act); 6] = [
+        ("PTT", |e| e.set_ptt(true), |e| e.set_ptt(false)),
+        ("PTT, Stop TX", |e| e.set_ptt(true), |e| e.halt_tx()),
+        (
+            "PTT, TX Off",
+            |e| e.set_ptt(true),
+            |e| e.set_tx_enabled(false),
+        ),
+        ("Tune", |e| e.set_tune(true), |e| e.set_tune(false)),
+        ("Tune, Stop TX", |e| e.set_tune(true), |e| e.halt_tx()),
+        (
+            "a program's key",
+            |e| {
+                e.settings.cat_broker_ptt = true;
+                e.broker_ptt(true);
+            },
+            |e| {
+                e.broker_ptt(false);
+            },
+        ),
+    ];
+    for (what, key, release) in releases {
+        let mut e = memory_channel_tests::station("phone", 14.250, "20m", "USB");
+        key(&mut e);
+        assert!(keyed(&e), "scene: {what}");
+        hold(&mut e);
+        release(&mut e);
+        e.set_sat_transponder(None);
+        e.set_tx_enabled(true);
+        assert!(!keyed(&e), "{what}: came up again");
+    }
+}
+
+/// ⛔ A press made while the pick still waits, too late to key: the pick is made ahead of it and shuts
+/// it out, and letting the satellite go later keys nothing by itself.
+#[test]
+fn letting_it_go_never_brings_up_an_older_press() {
+    type Act = fn(&mut Engine);
+    let presses: [(&str, Act); 3] = [
+        ("PTT", |e| e.set_ptt(true)),
+        ("Tune", |e| e.set_tune(true)),
+        ("a program's key", |e| {
+            e.settings.cat_broker_ptt = true;
+            e.broker_ptt(true);
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for (what, press) in presses {
+        let mut e = station("open");
+        e.set_tx_enabled(true);
+        e.hold_sat_picks(true, 1_000);
+        pick(&mut e, "METEOR M2-4|LRPT", METEOR).expect("taken");
+        press(&mut e);
+        assert!(e.manual_ptt() || e.tuning(), "scene: {what}");
+        e.hold_sat_picks(false, 2_000);
+        shut_for_it(&e, what);
+        e.drop_masked_broker_key();
+        assert!(!e.manual_ptt() && !e.tuning(), "{what}: under the lock");
+        e.set_sat_transponder(None);
+        if e.manual_ptt() || e.tuning() || e.broker_ptt_active() {
+            wrong.push(what);
+        }
+    }
+    assert!(wrong.is_empty(), "keyed by letting it go: {wrong:?}");
+}
+
 /// What is not such a satellite is as before: one to work, a beacon in an amateur band, and an
 /// amateur satellite's telemetry outside them, which has no uplink either.
 #[test]
