@@ -353,6 +353,26 @@ fn key_again_is_refused(e: &mut Engine, what: &str) {
     assert!(!e.manual_ptt() && !e.tuning(), "{what}: the next key");
 }
 
+/// ⛔ A slot over is planned, built with the engine free, and then keyed. A pick made in between, on a
+/// radio whose dial it does not move, stops that over too.
+#[test]
+fn an_over_being_built_is_not_keyed_once_it_is_picked() {
+    for tier in [Tier::Ft8, Tier::Ft4] {
+        for picked in [false, true] {
+            let mut e = memory_channel_tests::station("digital", 14.074, "20m", "USB");
+            e.set_tier(tier);
+            e.broadcast("CQ TEST W9XYZ EN37");
+            let plan = e.plan_tx(0).expect("the CQ");
+            let wave = plan.waveform.build();
+            if picked {
+                hold(&mut e);
+            }
+            let keyed = !e.commit_tx(&plan, wave, 0).is_empty();
+            assert_eq!(keyed, !picked, "{tier:?}, picked: {picked}");
+        }
+    }
+}
+
 /// ⛔ …and should the lock ever fall under a key, it ends that key as the licence does in the same
 /// place: at the loop's next step, with no carrier left up. Every stop works under it.
 #[test]
