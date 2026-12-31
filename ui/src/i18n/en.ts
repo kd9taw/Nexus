@@ -9861,7 +9861,7 @@ export const EN = {
   'settings.audio.rxGain.label': 'RX Gain',
   'settings.audio.rxGain.aria': 'RX capture gain',
   'settings.audio.rxGain.hint':
-    'Boost a quiet interface until RX Level reads around 30 dB — the meter responds as you release the slider. Leave at ×1.0 unless the meter reads low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much.',
+    'Boost a quiet interface until RX Level reads around 30 dB — the meter responds as you release the slider. Leave at ×1.0 unless the meter reads low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much. The same level is right for RADEV2.',
   // The computer microphone for Phone, per radio (crates/tempo-app/src/engine/pc_mic.rs).
   'settings.computerSound.legend': 'This computer: microphone and headphones',
   'settings.audio.pcMic.title': 'Computer microphone (Phone)',

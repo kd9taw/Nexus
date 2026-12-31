@@ -8161,7 +8161,7 @@ export const FR: PartialCatalog = {
   "settings.audio.refresh.title": "Rechercher à nouveau les périphériques audio",
   "settings.audio.rxGain.aria": "Gain de capture RX",
   "settings.audio.rxGain.failed": "Impossible d'appliquer le gain RX",
-  "settings.audio.rxGain.hint": "Remontez une interface trop faible jusqu'à ce que le Niveau RX affiche environ 30 dB — le vumètre réagit quand vous relâchez le curseur. Laissez à ×1.0 sauf si le vumètre reste bas (sous ~15 dB) — le FT8 décode sur un signal faible, il en faut donc rarement beaucoup.",
+  "settings.audio.rxGain.hint": "Remontez une interface trop faible jusqu'à ce que le Niveau RX affiche environ 30 dB — le vumètre réagit quand vous relâchez le curseur. Laissez à ×1.0 sauf si le vumètre reste bas (sous ~15 dB) — le FT8 décode sur un signal faible, il en faut donc rarement beaucoup. Le même niveau convient à RADEV2.",
   'settings.computerSound.legend': 'Cet ordinateur : micro et casque',
   "settings.audio.pcMic.title": "Micro de cet ordinateur (Phone)",
   "settings.audio.pcMic.label": "Utiliser le micro de cet ordinateur",

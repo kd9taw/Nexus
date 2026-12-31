@@ -19,7 +19,7 @@
 // it always was.
 pub use tempo_codec::ring::SpscRing;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 /// Resolve an empty device name ("system default output") to the ACTUAL default
@@ -282,6 +282,14 @@ pub struct MonitorFeed {
     enabled: Arc<AtomicBool>,
     tx_mute: Arc<AtomicBool>,
     active: Arc<AtomicBool>,
+    lapses: Arc<Lapses>,
+}
+
+/// What the output callback counts of a [`MonitorFeed`], since it was made.
+#[derive(Default)]
+struct Lapses {
+    dry: AtomicU32,
+    skipped: AtomicU32,
 }
 
 impl MonitorFeed {
@@ -294,7 +302,16 @@ impl MonitorFeed {
             enabled,
             tx_mute,
             active: Arc::new(AtomicBool::new(false)),
+            lapses: Arc::default(),
         }
+    }
+
+    /// How often the output ran out of this feed's audio while it played it, and how many samples it
+    /// skipped because too many waited. The first counts the end of every sound as well: only the
+    /// source knows whether more was to come.
+    pub fn lapses(&self) -> (u32, u32) {
+        let Lapses { dry, skipped } = &*self.lapses;
+        (dry.load(Ordering::Relaxed), skipped.load(Ordering::Relaxed))
     }
 
     /// The rate the monitor plays this feed at: what a source resamples to before [`Self::push`].
@@ -327,7 +344,14 @@ impl MonitorFeed {
     /// Producer: queue `samples` (at [`Self::rate`]) for the monitor. Never blocks; a full ring
     /// drops, as the card's does. The caller checks [`Self::open`] first.
     pub fn push(&self, samples: &[f32]) {
-        self.ring.push_slice(samples);
+        let kept = self.ring.push_slice(samples);
+        self.skip(samples.len() - kept);
+    }
+
+    fn skip(&self, samples: usize) {
+        self.lapses
+            .skipped
+            .fetch_add(samples as u32, Ordering::Relaxed);
     }
 
     /// Queued samples, for tests and diagnostics.
@@ -426,6 +450,7 @@ impl Playout {
             for _ in 0..queued - self.preroll {
                 ring.pop();
             }
+            feed.skip(queued - self.preroll);
         }
         if !self.primed && ring.len() >= self.preroll {
             self.primed = true;
@@ -438,7 +463,10 @@ impl Playout {
                 }
                 let s = ring.pop();
                 // Dry: silence until the pre-roll is queued again.
-                *primed = s.is_some();
+                if s.is_none() {
+                    *primed = false;
+                    feed.lapses.dry.fetch_add(1, Ordering::Relaxed);
+                }
                 s
             }));
         }
@@ -1162,6 +1190,29 @@ mod tests {
     /// ⛔ THE HEADPHONES NEVER FALL FURTHER AND FURTHER BEHIND. A source whose clock runs 2% fast
     /// for ten minutes, and a 600 ms burst after a stall, never leave more than the jitter buffer's
     /// ceiling queued after a callback: the oldest goes, down to the pre-roll.
+    #[test]
+    fn a_feed_that_ran_dry_or_was_cut_back_is_counted() {
+        let (feed, mut p) = feed_and_playout();
+        let card = SpscRing::new(16);
+        let ms = |n: usize| feed.rate() as usize * n / 1_000;
+        feed.set_active(true);
+        callback(&mut p, &card, &feed, ms(50));
+        assert_eq!(feed.lapses(), (0, 0), "nothing has come yet");
+        feed.push(&vec![0.5; ms(120)]);
+        callback(&mut p, &card, &feed, ms(120));
+        assert_eq!(feed.lapses(), (0, 0));
+        callback(&mut p, &card, &feed, ms(50));
+        callback(&mut p, &card, &feed, ms(50));
+        assert_eq!(feed.lapses(), (1, 0), "once, however long it stays empty");
+        feed.push(&vec![0.5; ms(320)]);
+        callback(&mut p, &card, &feed, ms(10));
+        assert_eq!(feed.lapses(), (1, ms(220) as u32));
+        // What does not even fit.
+        let free = feed.ring.capacity() - feed.queued();
+        feed.push(&vec![0.5; free + 7]);
+        assert_eq!(feed.lapses(), (1, ms(220) as u32 + 7));
+    }
+
     #[test]
     fn the_jitter_buffer_is_bounded() {
         let card = SpscRing::new(16);

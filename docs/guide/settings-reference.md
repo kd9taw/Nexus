@@ -561,7 +561,8 @@ while another radio is picked.
   from ~15–60 dB decodes fine; red means too hot." An audio error shows here.
 - **RX Gain** — "Boost a quiet interface until RX Level reads around 30 dB — the
   meter responds as you release the slider. Leave at ×1.0 unless the meter reads
-  low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much."
+  low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much.
+  The same level is right for RADEV2."
 - **Transmit audio source (CAT PTT)** — appears on CAT PTT for a radio whose
   Hamlib driver can key either of its audio inputs (the Kenwood TS-480, TS-590S,
   TS-590SG, TS-890S and TS-990S, the Yaesu FTDX-5000, the ELAD FDM-DUO and a few

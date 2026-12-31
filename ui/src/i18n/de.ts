@@ -1297,7 +1297,7 @@ export const DE: PartialCatalog = {
   "settings.audio.rxLevel.hint": "Eine dB-Skala wie bei WSJT-X — Ziel etwa 30 dB. Alles von ~15–60 dB dekodiert sauber; Rot heißt zu heiß (RX-Verstärkung oder das Audio am Gerät zurücknehmen).",
   "settings.audio.rxGain.label": "RX-Verstärkung",
   "settings.audio.rxGain.aria": "RX-Aufnahmeverstärkung",
-  "settings.audio.rxGain.hint": "Ein leises Interface anheben, bis der RX-Pegel etwa 30 dB zeigt — die Anzeige reagiert beim Loslassen des Reglers. Auf ×1.0 lassen, solange die Anzeige nicht zu niedrig steht (unter ~15 dB) — FT8 dekodiert auch aus kleinen Signalen, viel wird selten gebraucht.",
+  "settings.audio.rxGain.hint": "Ein leises Interface anheben, bis der RX-Pegel etwa 30 dB zeigt — die Anzeige reagiert beim Loslassen des Reglers. Auf ×1.0 lassen, solange die Anzeige nicht zu niedrig steht (unter ~15 dB) — FT8 dekodiert auch aus kleinen Signalen, viel wird selten gebraucht. Für RADEV2 ist derselbe Pegel richtig.",
   'settings.computerSound.legend': 'Dieser Computer: Mikrofon und Kopfhörer',
   "settings.audio.pcMic.title": "Mikrofon dieses Computers (Phone)",
   "settings.audio.pcMic.label": "Mikrofon dieses Computers verwenden",

@@ -6331,7 +6331,7 @@ export const JA: PartialCatalog = {
   "settings.audio.rxLevel.hint": "WSJT-Xと同様のdBスケールです。30 dB前後を目安にしてください。およそ15–60 dBの範囲なら問題なくデコードできます。赤は過大入力です（RXゲインまたは無線機側のオーディオを下げてください）。",
   "settings.audio.rxGain.label": "RXゲイン",
   "settings.audio.rxGain.aria": "RXキャプチャゲイン",
-  "settings.audio.rxGain.hint": "入力の小さいインターフェースを、RXレベルが30 dB前後になるまで増幅します。メーターはスライダーを離すと反応します。メーターが低い（約15 dB未満）場合を除き×1.0のままにしてください。FT8は小さい信号でもデコードできるため、大きく上げる必要はほとんどありません。",
+  "settings.audio.rxGain.hint": "入力の小さいインターフェースを、RXレベルが30 dB前後になるまで増幅します。メーターはスライダーを離すと反応します。メーターが低い（約15 dB未満）場合を除き×1.0のままにしてください。FT8は小さい信号でもデコードできるため、大きく上げる必要はほとんどありません。RADEV2にも同じレベルが適しています。",
   'settings.computerSound.legend': 'このコンピューター：マイクとヘッドホン',
   "settings.audio.pcMic.title": "このコンピューターのマイク（Phone）",
   "settings.audio.pcMic.label": "このコンピューターのマイクを使う",
