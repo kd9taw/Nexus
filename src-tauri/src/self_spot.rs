@@ -71,6 +71,9 @@ pub struct Context {
     /// list.
     pub reference: String,
     pub dial_hz: u64,
+    /// The station's dial is not on `dial_hz`: only the QRT of a spot that stands there may go, which
+    /// [`send`] looks up.
+    pub off_dial: bool,
     /// From the dial to the frequency posted ([`mark_offset_hz`]).
     pub mark_offset_hz: i64,
     /// The pota.app name for the mode the station is on, if pota.app lists one.
@@ -116,18 +119,12 @@ impl Context {
     ///
     /// One frequency other than the dial is taken: a QRT on the frequency this activation was
     /// last spotted on, which is where the spot it ends stands — after a QSY, a QRT on the new
-    /// dial would read on the cluster as a fresh spot there.
+    /// dial would read on the cluster as a fresh spot there. Whether one stands there [`send`] looks
+    /// up ([`Self::off_dial`]).
+    ///
+    /// ⛔ NEVER THE GATE IN HERE: this runs under the Engine lock, which Stop TX and the radio loop's
+    /// unkey need, and a press holds the gate for as long as its posts take.
     pub fn confirmed(
-        engine: &Engine,
-        reference: &str,
-        dial_hz: u64,
-        comment: &str,
-    ) -> Result<Self, Refusal> {
-        Self::confirmed_in(&GATE, engine, reference, dial_hz, comment)
-    }
-
-    fn confirmed_in(
-        gate: &Gate,
         engine: &Engine,
         reference: &str,
         dial_hz: u64,
@@ -142,18 +139,9 @@ impl Context {
             return Err(Refusal::Moved);
         }
         let comment = spot_comment(comment);
-        if engine.settings().dial_hz() != dial_hz {
-            let spotted = gate
-                .0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .spotted
-                .clone();
-            let ends_the_spot = comment.as_deref() == Some(QRT)
-                && spotted.is_some_and(|(at, hz, _)| at == active && hz == dial_hz);
-            if !ends_the_spot {
-                return Err(Refusal::Moved);
-            }
+        let off_dial = engine.settings().dial_hz() != dial_hz;
+        if off_dial && comment.as_deref() != Some(QRT) {
+            return Err(Refusal::Moved);
         }
         let comment = comment.ok_or(Refusal::Comment)?;
         Ok(Self {
@@ -161,6 +149,7 @@ impl Context {
             program,
             reference: active,
             dial_hz,
+            off_dial,
             mark_offset_hz: mark_offset_hz(engine),
             mode: pota_mode(engine),
             comment,
@@ -303,6 +292,19 @@ impl Gate {
         }))
     }
 
+    /// May this press go: on the dial, or the QRT of the spot that stands where it goes
+    /// ([`Context::confirmed`])?
+    fn allows(&self, ctx: &Context) -> bool {
+        !ctx.off_dial
+            || self
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .spotted
+                .as_ref()
+                .is_some_and(|(at, hz, _)| *at == ctx.reference && *hz == ctx.dial_hz)
+    }
+
     fn forget_spotted(&self) {
         self.0
             .lock()
@@ -340,13 +342,24 @@ static GATE: Gate = Gate::new();
 
 /// Stop: the activation's spot is over, so no QRT may later go on the frequency it was spotted
 /// on — the same park started again in this session is a new activation, spotted afresh.
+/// ⛔ Never with the Engine locked: it waits for a press that is still posting ([`Context::confirmed`]).
 pub fn activation_ended() {
     GATE.forget_spotted();
 }
 
-/// Post one press through the real doors (the refusing ones in a test build).
-pub fn send(ctx: &Context) -> Report {
-    send_with(&GATE, Instant::now(), ctx, post_pota, post_cluster)
+/// Post one press through the real doors (the refusing ones in a test build). ⛔ With the Engine lock
+/// let go: it waits for the gate, and for the network.
+pub fn send(ctx: &Context) -> Result<Report, Refusal> {
+    if !GATE.allows(ctx) {
+        return Err(Refusal::Moved);
+    }
+    Ok(send_with(
+        &GATE,
+        Instant::now(),
+        ctx,
+        post_pota,
+        post_cluster,
+    ))
 }
 
 /// One press. The cluster goes first (it only queues), then pota.app, park by park; no result
@@ -555,9 +568,24 @@ fn post_cluster(_: f64, _: &str, _: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
+mod stop_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    /// [`Context::confirmed`] and [`send`]'s look-up, on a gate of the test's own.
+    fn confirmed_in(
+        gate: &Gate,
+        engine: &Engine,
+        reference: &str,
+        dial_hz: u64,
+        comment: &str,
+    ) -> Result<Context, Refusal> {
+        let ctx = Context::confirmed(engine, reference, dial_hz, comment)?;
+        gate.allows(&ctx).then_some(ctx).ok_or(Refusal::Moved)
+    }
 
     fn ctx() -> Context {
         Context {
@@ -565,6 +593,7 @@ mod tests {
             program: "POTA".into(),
             reference: "US-0001".into(),
             dial_hz: 14_285_000,
+            off_dial: false,
             mark_offset_hz: 0,
             mode: Some("SSB"),
             comment: DEFAULT_COMMENT.into(),
@@ -1027,7 +1056,8 @@ mod tests {
         let report = send(&Context {
             dial_hz: 21_285_000,
             ..ctx()
-        });
+        })
+        .expect("on the dial");
         assert_eq!(report, one(PotaResult::Failed, ClusterResult::Failed));
         assert!(!report.any_posted());
     }
@@ -1079,7 +1109,7 @@ mod tests {
         ] {
             let engine = activating(section, side, reverse, backend, dial);
             let dial_hz = engine.settings().dial_hz();
-            let at = Context::confirmed_in(&Gate::new(), &engine, "US-0001", dial_hz, "").unwrap();
+            let at = confirmed_in(&Gate::new(), &engine, "US-0001", dial_hz, "").unwrap();
             let posts = Posts::default();
             press(
                 &Gate::new(),
@@ -1103,7 +1133,7 @@ mod tests {
         let mut engine = activating("rtty", "lsb", false, "afsk", 14.085125);
         let gate = Gate::new();
         let spotted = |engine: &Engine, comment: &str| {
-            let at = Context::confirmed_in(&gate, engine, "US-0001", 14_085_125, comment).unwrap();
+            let at = confirmed_in(&gate, engine, "US-0001", 14_085_125, comment).unwrap();
             let posts = Posts::default();
             press(
                 &gate,
@@ -1135,7 +1165,7 @@ mod tests {
             s.spawn(|| {
                 let engine = activating("rtty", "lsb", false, "afsk", 14.085125);
                 for comment in ["QRV", "QRT"] {
-                    let at = Context::confirmed_in(&gate, &engine, "US-0001", 14_085_125, comment);
+                    let at = confirmed_in(&gate, &engine, "US-0001", 14_085_125, comment);
                     tx.send(at.is_ok()).unwrap();
                 }
             });
@@ -1184,6 +1214,7 @@ mod tests {
                 program: "POTA".into(),
                 reference: "US-0001".into(),
                 dial_hz: dial,
+                off_dial: false,
                 mark_offset_hz: 0,
                 mode: Some("FT8"),
                 comment: "QRV".into(),
@@ -1245,7 +1276,7 @@ mod tests {
         let spotted = dial + 10_000;
         let gate = Gate::new();
         let confirm = |hz: u64, comment: &str| {
-            Context::confirmed_in(&gate, &engine, "US-0001", hz, comment).map(|c| c.dial_hz)
+            confirmed_in(&gate, &engine, "US-0001", hz, comment).map(|c| c.dial_hz)
         };
         assert_eq!(
             confirm(spotted, "QRT"),
@@ -1289,7 +1320,7 @@ mod tests {
             .set_activation("POTA", "US-0002", Vec::new())
             .unwrap();
         assert_eq!(
-            Context::confirmed_in(&gate, &engine, "US-0002", spotted, "QRT"),
+            confirmed_in(&gate, &engine, "US-0002", spotted, "QRT"),
             Err(Refusal::Moved),
             "another activation's spot"
         );
