@@ -23656,7 +23656,12 @@ impl RadioLoop {
                             // The hold runs from the moment the key went out (as the Remote
                             // microphone's). An amplifier TX delay is a longer lead-in, counted
                             // from the radio's answer (`keyed_at`): PTT is held across it.
-                            let amp = engine_lock(engine).pc_mic_keyed_at(Instant::now());
+                            #[cfg(not(test))]
+                            let answered = Instant::now();
+                            // A test's radio answers on the test's own clock.
+                            #[cfg(test)]
+                            let answered = self.mono_now(now);
+                            let amp = engine_lock(engine).pc_mic_keyed_at(answered);
                             let until = match amp {
                                 None => sent + (PC_MIC.lead_in_ms + PC_MIC.ahead_ms) as f64,
                                 Some(lead) => {
