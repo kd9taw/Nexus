@@ -110,6 +110,39 @@ fn fails_well_below_threshold() {
     );
 }
 
+/// Every Decode depth hears a station well above threshold. Fast and Norm have the error correction
+/// alone, without the slow search Deep adds, so a fault in it that the search covers up on Deep shows
+/// here: until 2026-12-30 both missed 9 of 10 at -8 dB.
+#[test]
+fn every_depth_hears_a_station_at_minus_8_db() {
+    for ndepth in 1..=3 {
+        let heard = (1..=10u64)
+            .filter(|&seed| {
+                let iwave = window_with(&[("K1ABC KD9TAW R-07", 1512.0)], -8.0, seed);
+                decode_frame(&iwave, 200, 2900, ndepth, "W9XYZ", "", 1500)
+                    .iter()
+                    .any(|d| d.message == "K1ABC KD9TAW R-07")
+            })
+            .count();
+        assert_eq!(heard, 10, "heard {heard} of 10 at -8 dB, depth {ndepth}");
+    }
+}
+
+/// Fast and Norm hold their threshold, which needs the soft bits at the size the error correction
+/// expects: at half or a third of it they lose about 2 dB.
+#[test]
+fn norm_holds_minus_12_db() {
+    let heard = (1..=20u64)
+        .filter(|&seed| {
+            let iwave = window_with(&[("K1ABC KD9TAW R-07", 1512.0)], -12.0, seed);
+            decode_frame(&iwave, 200, 2900, 2, "W9XYZ", "", 1500)
+                .iter()
+                .any(|d| d.message == "K1ABC KD9TAW R-07")
+        })
+        .count();
+    assert!(heard >= 16, "heard {heard} of 20 at -12 dB on Norm");
+}
+
 /// Two overlapping signals at different frequencies both decode — the
 /// candidate scan is a real scan, not a single-signal tracker.
 #[test]
