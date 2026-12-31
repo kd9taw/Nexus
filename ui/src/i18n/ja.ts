@@ -8739,7 +8739,7 @@ export const JA: PartialCatalog = {
   "operate.waterfall.redock.label": "⧉ ウォーターフォールは別ウィンドウ表示中 — クリックで戻す",
   "operate.waterfall.redock.title": "ウォーターフォールは別ウィンドウにあります — クリックでここへ戻します",
   "operate.waterfall.redock.short": "⧉ ウォーターフォールを戻す",
-  "operate.waterfall.redock.waitTitle": "ウォーターフォールは戻されました。TXがオフになるとここに表示されます",
+  "operate.waterfall.redock.waitTitle": "ウォーターフォールは戻されました。TXがオフになるか、送信していないときにここをクリックすると、ここに表示されます",
   "operate.waterfall.redock.held.tx": "⧉ ウォーターフォールは別ウィンドウ表示中 — TXオンの間はこの場所を保持し、TXがオフになると空きます · クリックで戻す",
   "operate.waterfall.redock.held.rig": "⧉ ウォーターフォールは別ウィンドウ表示中 — 無線機が送信中と報告している間はこの場所を保持し、終わると空きます · クリックで戻す",
   "operate.waterfall.redock.held.tune": "⧉ ウォーターフォールは別ウィンドウ表示中 — チューニング中はこの場所を保持し、終わると空きます · クリックで戻す",

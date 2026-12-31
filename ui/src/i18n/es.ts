@@ -5874,7 +5874,7 @@ export const ES: PartialCatalog = {
   "operate.waterfall.redock.label": "⧉ Cascada en ventana aparte — pulsa para acoplarla",
   "operate.waterfall.redock.title": "La cascada está en su propia ventana — pulsa para traerla de vuelta aquí",
   "operate.waterfall.redock.short": "⧉ Acoplar la cascada",
-  "operate.waterfall.redock.waitTitle": "La cascada ya está acoplada y vuelve aquí cuando TX esté desactivado",
+  "operate.waterfall.redock.waitTitle": "La cascada ya está acoplada y vuelve aquí cuando TX esté desactivado, o si pulsas aquí cuando no se esté transmitiendo",
   "operate.waterfall.redock.held.tx": "⧉ Cascada en ventana aparte — el espacio se mantiene mientras TX está activado y se libera al desactivarlo · pulsa para acoplarla",
   "operate.waterfall.redock.held.rig": "⧉ Cascada en ventana aparte — el espacio se mantiene mientras la radio indica que transmite y se libera cuando deja de hacerlo · pulsa para acoplarla",
   "operate.waterfall.redock.held.tune": "⧉ Cascada en ventana aparte — el espacio se mantiene durante la sintonía y se libera al terminar · pulsa para acoplarla",

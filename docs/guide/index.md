@@ -368,7 +368,7 @@ with no window of its own says so and nothing opens.
 | Panel | Control | Notes |
 |---|---|---|
 | Operate cockpit | ⧉ in the cockpit header | The full cockpit, keyboard shortcuts included. |
-| Waterfall | ⧉ on the waterfall pane head, in Operate | One of two pop-outs that vacate their place in the main window (the Contest screen is the other); closing it re-docks the pane. There is also a manual re-dock control if it does not. Its room on the screen is free at once, also with TX on. If you pop it out during a transmission, its room is kept until TX is off, so **Stop TX** does not move. |
+| Waterfall | ⧉ on the waterfall pane head, in Operate | One of two pop-outs that vacate their place in the main window (the Contest screen is the other); closing it re-docks the pane. There is also a manual re-dock control if it does not. Its room on the screen is free at once when you pop it out, and taken again at once when you re-dock it, also with TX on. During a transmission neither moves anything, so **Stop TX** stays where it is: the change waits until TX is off. If you re-docked it during a transmission, you can also click **Re-dock waterfall** again once nothing is being transmitted. |
 | Map | **Map** in the Operate header | Opens with the Parks layer on, independent of the Conditions map's layer picks. |
 | Conditions | ⧉ Pop out, Conditions header | The globe with its own pane grid. |
 | Needed board | ⧉ Pop out, Needed header | A header checkbox, **open at launch**, force-opens it every start. |

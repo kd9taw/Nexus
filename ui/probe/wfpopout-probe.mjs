@@ -4,7 +4,8 @@
 // THE RULING (#604): out in its own window, the waterfall leaves FT's board, so the decode windows and the roster take
 // its room; never during a transmission. Popped out while one is on the air, its room is held, through the over's end and
 // between overs, until transmit is off, and closes on the next snapshot with nothing else done. With TX On and nothing on
-// the air the ⧉ itself closes it, at once: Stop TX moves up once, at the operator's own click, and no over moves it after.
+// the air the ⧉ itself closes it, at once: Stop TX moves up once, at the operator's own click, and no over moves it after. Re-dock
+// is its twin: with nothing on the air the waterfall is back at once; during an over nothing moves, nor when the over ends.
 // THE REPORT it was written for (4K screen): on the factory board a pop-out frees the room. But close the waterfall,
 // tick it back on in ⊞ Panels, and it comes back in the CANVAS, in a place of its own beside Band Activity (the board
 // of the operator's own that the first tick made puts a re-added panel in the canvas); popped out from there, its cell
@@ -133,7 +134,8 @@ async function stillAfterOver(p, tag, held) {
   if (!same(s, held) || s.stopTop !== held.stopTop || !s.card) red(`${tag}, the over ended, TX On: the board moved without a click (Stop TX ${held.stopTop} -> ${s.stopTop})\n       now  ${show(s)}\n       held ${show(held)}`)
 }
 /** Docked, TX On, nothing on the air: the ⧉ (`pop`) frees the room at once (`want`: the board as popped with TX Off), and
- *  an over that starts and ends after it moves nothing. Leaves TX off, the waterfall out. */
+ *  an over that starts and ends after it moves nothing. Then Re-dock with TX On: back at once (`docked`), and during an
+ *  over nothing moves until Re-dock is pressed with nothing on the air. Leaves TX off, the waterfall out. */
 async function freedAtClick(p, tag, pop, want) {
   await p.evaluate(TX_ON)
   await sleep(1000)
@@ -148,7 +150,25 @@ async function freedAtClick(p, tag, pop, want) {
     const s = await p.evaluate(STATE)
     if (!same(s, freed) || s.stopTop !== freed.stopTop) red(`${tag}, freed with TX On, then ${what}: the board moved (Stop TX ${freed.stopTop} -> ${s.stopTop})`)
   }
-  console.log(`  ${tag}, TX On, nothing on the air: freed at the click (Stop TX ${docked.stopTop} -> ${freed.stopTop})`)
+  const step = async (what, act, at) => {
+    await act()
+    const s = await p.evaluate(STATE)
+    if (!same(s, at) || s.stopTop !== at.stopTop || s.card) red(`${tag}, TX On, ${what}: the board is not as it must be (Stop TX ${s.stopTop}, not ${at.stopTop})\n       now    ${show(s)}\n       wanted ${show(at)}`)
+  }
+  const radio = (r) => async () => { await p.evaluate(r); await sleep(1000) }
+  const chip = async () => { if (!(await click(p, CHIP))) red(`${tag}, TX On: no re-dock chip in the shell's row`) }
+  await step('waterfall out', radio(TX_ON), freed)
+  await step('Re-dock, nothing on the air', chip, docked)
+  await step('re-docked, an over started', radio(OVER), docked)
+  await step('re-docked, the over ended', radio(TX_ON), docked)
+  await step('popped out again', pop, freed)
+  await step('out, an over started', radio(OVER), freed)
+  await step('Re-dock during the over', chip, freed)
+  await step('Re-dock during an over that has ended', radio(TX_ON), freed)
+  await step('Re-dock pressed again, nothing on the air', chip, docked)
+  await step('popped out a third time', pop, freed)
+  await step('TX Off', radio(TX_OFF), freed)
+  console.log(`  ${tag}, TX On, nothing on the air: freed at the click (Stop TX ${docked.stopTop} -> ${freed.stopTop}), back at Re-dock`)
 }
 async function shot(p, name) {
   if (!SHOTS) return

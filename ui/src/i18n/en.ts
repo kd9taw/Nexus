@@ -13636,7 +13636,7 @@ export const EN = {
     'The waterfall is in its own window — click to bring it back here',
   'operate.waterfall.redock.short': '⧉ Re-dock waterfall',
   'operate.waterfall.redock.waitTitle':
-    'The waterfall is docked again and comes back here when TX is off',
+    'The waterfall is docked again and comes back here when TX is off, or when you click here while nothing is being transmitted',
   'operate.waterfall.redock.held.tx':
     '⧉ Waterfall popped out — space kept while TX is on, freed at TX Off · click to re-dock',
   'operate.waterfall.redock.held.rig':
