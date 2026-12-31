@@ -729,7 +729,12 @@ fn what_was_lost_is_written_down_once_a_minute_with_the_receive_level() {
         for _ in 0..5 {
             s.heard();
         }
+        // The band as it is for a moment: the speaker comes back with what it has counted before.
+        let away = (tenth == 2_000).then(|| rx.speaker.lock().unwrap().take());
         rx.count(&report);
+        if let Some(feed) = away {
+            *rx.speaker.lock().unwrap() = feed;
+        }
         lines.extend(rx.tally.line(now).map(|l| (tenth, l)));
     }
     let what = |lost: u32, thrown: u32, dry: u32| {

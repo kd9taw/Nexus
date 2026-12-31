@@ -210,13 +210,10 @@ impl RxTap {
             epoch: source.epoch,
             rate: source.rate,
         };
-        // In pieces, for the same reason as in [`Self::publish_dax`]: a tick that comes 100 ms late.
         let at = std::time::Instant::now();
-        for piece in samples.chunks((source.rate as usize / 50).max(1)) {
-            self.audio.publish(source, at, piece);
-            self.tci_audio.publish(source, at, piece);
-            self.freedv_audio.publish(source, at, piece);
-        }
+        self.audio.publish_batch(source, at, samples);
+        self.tci_audio.publish_batch(source, at, samples);
+        self.freedv_audio.publish_batch(source, at, samples);
     }
 }
 
@@ -425,7 +422,7 @@ mod tests {
             let card = tap.current().unwrap();
             let feeds = [tap.receive_audio(), tap.tci_audio(), tap.freedv_audio()];
             let readers = feeds.map(|f| f.subscribe(f.source().unwrap()).unwrap());
-            tap.publish_audio(&card, &[0.0; 960]); // the batch a subscription discards
+            tap.publish_audio(&card, &[0.0; 1_440]); // the batch a subscription discards, all of it
             let sound: Vec<f32> = (0..9_216).map(|i| i as f32 / 10_000.0).collect();
             let mut at = 0;
             for tick in &ticks {

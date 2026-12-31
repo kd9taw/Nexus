@@ -203,6 +203,17 @@ impl ReceiveAudioFeed {
     /// RX DSP producer only. No network/consumer can make this call wait. The
     /// largest copied block and the total retained samples are both bounded.
     pub fn publish(&self, source: ReceiveSource, at: Instant, samples: &[f32]) {
+        self.publish_in(source, at, samples, samples.len());
+    }
+
+    /// The same, in blocks of 20 ms: a batch longer than the largest block, after a moment in which the
+    /// computer stood still, is then not thrown away. The first batch of a reader is still discarded
+    /// whole.
+    pub fn publish_batch(&self, source: ReceiveSource, at: Instant, samples: &[f32]) {
+        self.publish_in(source, at, samples, source.samples_for(20));
+    }
+
+    fn publish_in(&self, source: ReceiveSource, at: Instant, samples: &[f32], piece: usize) {
         if !self.active.load(Ordering::Acquire) || samples.is_empty() {
             return;
         }
@@ -217,13 +228,19 @@ impl ReceiveAudioFeed {
             state.primed = true;
             return;
         }
-        if samples.len() > source.samples_for(MAX_BLOCK_MS)
+        if samples.len().min(piece) > source.samples_for(MAX_BLOCK_MS)
             || samples.iter().any(|sample| !sample.is_finite())
         {
             self.lose(source, state.samples + samples.len());
             state.clear();
             return;
         }
+        for samples in samples.chunks(piece.max(1)) {
+            self.keep(&mut state, source, at, samples);
+        }
+    }
+
+    fn keep(&self, state: &mut State, source: ReceiveSource, at: Instant, samples: &[f32]) {
         let waiting = state.samples;
         while state.blocks.front().is_some_and(|block| {
             at.checked_duration_since(block.published_at)

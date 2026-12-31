@@ -332,10 +332,12 @@ impl Receiver {
     fn count(&mut self, report: &Report) {
         let speaker = self.speaker.lock().ok();
         let speaker = speaker.as_ref().and_then(|s| s.as_ref());
-        let (dry, skipped) = speaker.map_or((0, 0), MonitorFeed::lapses);
+        let before = self.tally.seen;
+        // Without a speaker nothing is played, and it comes back with the counts that it had.
+        let (dry, skipped) = speaker.map_or((before.2, before.3), MonitorFeed::lapses);
         let rate = speaker.map_or(1, MonitorFeed::rate);
         let now = (self.audio.lost(), report.lost[0], dry, skipped);
-        let before = std::mem::replace(&mut self.tally.seen, now);
+        self.tally.seen = now;
         // Another program or another monitor counts from nothing.
         let t = &mut self.tally;
         t.lost += now.0.saturating_sub(before.0);
