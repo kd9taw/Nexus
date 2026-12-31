@@ -2718,8 +2718,11 @@ impl CivDaemon {
                             // Transient accept errors (an aborted pending connection —
                             // WSAECONNRESET on Windows) must NOT kill the listener: a
                             // healthy daemon would turn permanently connection-refused.
+                            // (10 ms: after a question given up the unkey comes on a new
+                            // connection, and a stop that comes before the next question is
+                            // read here goes unseen by it.)
                             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                                std::thread::sleep(Duration::from_millis(50));
+                                std::thread::sleep(Duration::from_millis(10));
                             }
                             Err(_) => {
                                 std::thread::sleep(Duration::from_millis(50));
