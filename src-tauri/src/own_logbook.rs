@@ -572,7 +572,7 @@ fn said_in(dir: &Path) -> serde_json::Value {
 /// The port of **Accept contacts other programs log**, while that switch is on.
 fn contact_port(said: &serde_json::Value) -> Option<u16> {
     let port = said["freedvLogPort"].as_u64().map(u16::try_from);
-    (said["freedvLog"].as_bool() != Some(false)).then(|| match port {
+    (said["freedvLog"].as_bool() != Some(false)).then_some(match port {
         Some(Ok(port)) => port,
         _ => tempo_app::freedv::DEFAULT_LOG_PORT,
     })
