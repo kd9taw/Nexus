@@ -961,7 +961,7 @@ fn contacts_held_for_the_stations_log_never_go_into_an_own_logbook() {
     crate::adopt_logbook(&mut eng, &file, opened).unwrap();
     let engine = std::sync::Mutex::new(eng);
     crate::log_folder::log_what_was_held(&engine);
-    let mut eng = crate::engine_lock(&engine);
+    let eng = crate::engine_lock(&engine);
     eng.flush_log_store(std::time::Duration::from_secs(60))
         .expect("on disk");
     drop(eng);
