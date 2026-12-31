@@ -1032,7 +1032,12 @@ export function OperateCockpit({
       unlisten?.()
     }
   }, [setPanelState])
-  const popOutWaterfall = () => setPanelState('waterfall', 'popped')
+  // The ⧉ itself frees the waterfall's room with TX On too, when nothing is on the air at the click (`headClosedDrawn`,
+  // below): Stop TX moves up once, at the operator's own click. During an over or a tune the head stays as it is.
+  const popOutWaterfall = () => {
+    if (!boardEditing && waterfallHold({ ...snap.radio, txEnabled: false }) == null) headClosedDrawn.current = true
+    setPanelState('waterfall', 'popped')
+  }
   const redockWaterfall = () => setPanelState('waterfall', 'docked')
   // THE WINDOW FOLLOWS THE RECORD, whatever changed it: the ⧉ and the re-dock buttons, and ⊞ Panels'
   // Undo and Reset. #263, #718: the waterfall came back in the cockpit while its window stayed up
@@ -1934,7 +1939,8 @@ export function OperateCockpit({
   // take its room, as 1.25.1's cockpit did; re-docked, it is back where it stood. It is the one change of the head's height outside edit mode on this screen, which that ruling allows for this
   // case only (BoardCanvas's header names it), so it waits while transmit is armed (TX On, or anything on the air):
   // the head stays as it stands, the re-dock bar holding the waterfall's cell, until transmit is off, and Stop TX never
-  // moves under an over or between two. In edit mode the head is the board's as saved (once transmit is off: entered
+  // moves under an over, nor between two but for the operator's own ⧉ (`popOutWaterfall`): pressed with TX On and
+  // nothing on the air, it closes the head there and then, and nothing after it moves the head until TX Off. In edit mode the head is the board's as saved (once transmit is off: entered
   // while it is armed, the hold above wins, and edits wait for TX Off anyway). Only what is drawn changes: the board,
   // and what the head checks above compare, are the board's own, and nothing is written. So while the board drawn is
   // not the board saved its canvas takes no live drag (`drawnNotSaved`): an edge dragged there would size panels
