@@ -3972,7 +3972,7 @@ export const IT: PartialCatalog = {
   "settings.audio.rxLevel.hint": "Una scala in dB come WSJT-X: punta a circa 30 dB. Qualsiasi valore tra ~15 e 60 dB decodifica bene; il rosso indica un livello troppo alto (riduci Guadagno RX o l'audio della radio).",
   "settings.audio.rxGain.label": "Guadagno RX",
   "settings.audio.rxGain.aria": "Guadagno di acquisizione RX",
-  "settings.audio.rxGain.hint": "Aumenta un'interfaccia poco sensibile finché Livello RX indica circa 30 dB: lo strumento risponde quando rilasci il cursore. Lascia ×1.0 a meno che lo strumento non indichi poco (sotto ~15 dB): FT8 decodifica anche con un segnale piccolo, quindi raramente serve molto.",
+  "settings.audio.rxGain.hint": "Aumenta un'interfaccia poco sensibile finché Livello RX indica circa 30 dB: lo strumento risponde quando rilasci il cursore. Lascia ×1.0 a meno che lo strumento non indichi poco (sotto ~15 dB): FT8 decodifica anche con un segnale piccolo, quindi raramente serve molto. Lo stesso livello va bene per RADEV2.",
   'settings.computerSound.legend': 'Questo computer: microfono e cuffie',
   "settings.audio.pcMic.title": "Microfono del computer (Fonia)",
   "settings.audio.pcMic.label": "Usa il microfono di questo computer",

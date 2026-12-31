@@ -3952,7 +3952,7 @@ export const ZH: PartialCatalog = {
   "settings.audio.rxLevel.hint": "类似 WSJT-X 的 dB 刻度 — 目标约 30 dB。约 15–60 dB 范围内都能正常解码；红色表示过热（调低 RX 增益或电台音频）。",
   "settings.audio.rxGain.label": "RX 增益",
   "settings.audio.rxGain.aria": "RX 采集增益",
-  "settings.audio.rxGain.hint": "提升安静的接口直到 RX 电平读至约 30 dB — 仪表会在你松开滑块时响应。除非仪表读数偏低（低于约 15 dB），否则保持 ×1.0 — FT8 在小信号上也能解码，因此你很少需要很多。",
+  "settings.audio.rxGain.hint": "提升安静的接口直到 RX 电平读至约 30 dB — 仪表会在你松开滑块时响应。除非仪表读数偏低（低于约 15 dB），否则保持 ×1.0 — FT8 在小信号上也能解码，因此你很少需要很多。同样的电平也适合 RADEV2。",
   "settings.audio.multiRadio.levelHint": "此项为 <b>{{radio}}</b> 保留，并在该电台使用时生效；当前正在使用的电台不改变。",
   "settings.transmit.legend": "什么会停止发射",
   "settings.transmit.bandEdgeTones.label": "频段边缘提示音",

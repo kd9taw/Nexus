@@ -80,6 +80,15 @@ once, and one over lasts ten minutes at most.
 - **If RADEV2 stops,** Nexus starts it again, three times at most. It is a program of its own that
   comes with Nexus, **nexus-radev2** in Task Manager. If it does not come back, the panel says so and you hear the radio's plain sound again. PTT is refused then: choose USB
   or LSB, or press **Start again** in the panel.
+- **RADEV2 needs no RX Level of its own.** The 30 dB that is right for FT8 is right here too: Nexus
+  raises quiet audio for RADEV2, and for RADEV2 only, so a steady signal gives an unbroken voice
+  anywhere from 24 to 75 dB. When stations of very different strength take turns, a weak one can break up
+  for a moment if the level is around 30 dB or lower. This was tested with simulated signals.
+- **A voice that breaks up all the same** can be a signal that fades: watch the signal in the
+  panel. If this computer was the cause, the
+  [diagnostic log](troubleshooting.md#the-diagnostic-log--what-to-send-us-when-it-wont-start) shows it:
+  while a station is received, Nexus writes one `radev2` line a minute there with the receive level, the audio
+  that was lost and how often the speaker ran empty.
 - **Listen in Nexus Remote** carries the band as the radio hears it, not the decoded voice.
 
 The rest of this page is about FreeDV's own app beside Nexus.

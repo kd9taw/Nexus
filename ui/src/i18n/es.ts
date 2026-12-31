@@ -8133,7 +8133,7 @@ export const ES: PartialCatalog = {
   "settings.audio.refresh.title": "Volver a buscar dispositivos de audio",
   "settings.audio.rxGain.aria": "Ganancia de captura RX",
   "settings.audio.rxGain.failed": "No se pudo aplicar la ganancia RX",
-  "settings.audio.rxGain.hint": "Sube una interfaz floja hasta que el Nivel RX marque unos 30 dB — el medidor responde al soltar el deslizador. Déjala en ×1.0 salvo que el medidor marque bajo (menos de ~15 dB) — FT8 decodifica con señal pequeña, así que rara vez hace falta mucho.",
+  "settings.audio.rxGain.hint": "Sube una interfaz floja hasta que el Nivel RX marque unos 30 dB — el medidor responde al soltar el deslizador. Déjala en ×1.0 salvo que el medidor marque bajo (menos de ~15 dB) — FT8 decodifica con señal pequeña, así que rara vez hace falta mucho. El mismo nivel sirve para RADEV2.",
   'settings.computerSound.legend': 'Este ordenador: micrófono y auriculares',
   "settings.audio.pcMic.title": "Micrófono de este ordenador (Phone)",
   "settings.audio.pcMic.label": "Usar el micrófono de este ordenador",
