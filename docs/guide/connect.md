@@ -357,7 +357,7 @@ The panes you can assign:
 | Openings Log | every band opening Nexus has detected (6 m and 2 m tropo, sporadic-E, aurora), with its band, kind, start, length, longest path and the most stations heard, kept from one session to the next |
 | Space Wx | solar/geomagnetic gauges (the solar-wind speed among them), 30-day solar flux and sunspot-number lines from NOAA's daily indices, and the NOAA scales annunciator |
 | Kp outlook | NOAA's three-day planetary-K forecast as bars, the measured hours solid and the forecast hollow, with when a storm is expected to start or settle |
-| Path over the day | the selected station's path through the 24 UTC hours: per band, how well the model expects the short and long path to work and which way around it favors, the MUF ceiling, the gray line and the Kp ribbon; click an hour to move the 2-D map to it |
+| Path over the day | the selected station's path through the 24 UTC hours: per band, how well the model expects the short and long path to work and which way around it favors (an **L** marks an hour for the long path; **Best**, **Short path** and **Long path** above the strip choose what it shows), the MUF ceiling, the gray line and the Kp ribbon; click an hour to move the 2-D map to it |
 | Paths to the regions | the same strip for ten DX regions, and for North America too when your grid is outside it, each on its best band (▸ for every band), the regions you need or have worked most first |
 | Best times | type a call (or a grid square) and see whether you can work it now and on which band, then the next good windows over the coming day, the days this week a Kp forecast reaches the path, and a band × hour chart. It says what the answer rests on: the station's grid and where Nexus got it, or only its country's center |
 | Reach by band | where your signal lands on each band right now, and the skip zone it passes over: one bar per band, starting where that band's first hop comes down, with a sentence naming the close-in band. Every bar ends where one hop does, which is the same on every band and is not where the band stops (a second hop goes on). The same rings are the map's **Reach from here** layer. It is modeled from the nearest ionosondes' own readings and covers the first hop only: no second hop, no E layer and no absorption, so a band the band advice calls closed is shown closed |
@@ -413,7 +413,8 @@ ionosonde readings and a model, not from stations heard. Fixture data.*
 
 ![The Paths to the regions box: ten DX regions, each a strip of the 24 UTC hours colored by how well the model expects the path to work, with a band named beside it.](../img/manual/connect-paths-regions.webp)
 *Paths to the regions in Nexus 1.26.0-beta.7. The marked column is the current hour; **Best**,
-**SP** and **LP** choose the route shown. Fixture data.*
+**SP** and **LP** choose the route shown; newer versions write them out as **Short path** and
+**Long path**. Fixture data.*
 
 ![The Getting Out box: a count of stations hearing you, a compass of their directions, a sort bar and the list with each station's direction, distance, band, SNR and age.](../img/manual/connect-getting-out.webp)
 *Getting Out in Nexus 1.26.0-beta.7. **Start fresh** counts only the reception reports that
@@ -798,6 +799,17 @@ ranking. Bands your license does not let you transmit on in that mode are left o
 and dimmed in the chart. VHF and up are not predicted.
 
 In a wide box the band-by-hour chart sits beside the answer, and in a narrow one it goes below.
+Above the chart, **Best**, **Short path** and **Long path** choose which way around it shows:
+
+- **Best** takes the better of the two, hour by hour. An **L** in an hour means the long path is the
+  better one: turn the antenna the other way. An hour with no letter is the short path, or either way.
+- **Short path** and **Long path** show every hour for that one path, from the same prediction. If
+  your prediction engine works out no long path (the fast heuristic does not), **Long path** is gray.
+
+Point at an hour to read its band, time, word and path. The choice changes the chart only. "Now" and
+the next good windows always go by the better path, because they answer whether you can work the
+station at all; a window by the long path says so. Nexus keeps the choice until you close it.
+
 The card's **See full day** opens Conditions in its own window with this call, so your operating
 screen and its Stop TX stay where they are. If you have removed the box from that window's layout,
 See full day puts it back.

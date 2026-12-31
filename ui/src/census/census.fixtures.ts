@@ -371,6 +371,20 @@ const PROPAGATION = {
     upcoming: dxpeditions.dxpeditions.upcoming.map((e) => ({ ...e, startUnix: NOW_S + 3 * 86_400, endUnix: NOW_S + 3 * 86_400 + (e.endUnix - e.startUnix) })),
   },
 }
+/** Paths to the regions with one region, whose engine models both paths: the strip and its Best / Short path / Long path
+ *  switch are drawn. Every hour is the same 11:00 UTC, which is the same day from UTC-11 to UTC+12: a button names the
+ *  day where the local one differs, so other hours would read by the time zone of the computer that runs the census. */
+const PATH_REGIONS = {
+  engine: 'p533', computedUnix: NOW_S,
+  regions: [{
+    id: 'eu', lat: 50, lon: 10, zones: [14, 15],
+    day: {
+      nowHour: 12, mufShort: Array(24).fill(16), mufLong: Array(24).fill(14),
+      bands: [{ band: '20m', cells: Array.from({ length: 24 }, (_, h) => ({ shortPct: 40, longPct: 60, verdict: h < 12 ? 'long' : 'short', confidence: 'clear' })) }],
+      hours: Array.from({ length: 24 }, () => ({ unix: NOW_S - 9 * 3_600, kp: 2, kpSource: 'forecast', polarShort: false, polarLong: false, greyMe: false, greyDx: false })),
+    },
+  }],
+}
 const PROGRAMMING = programming.projects.map((p) => ({ ...p, channels: p.channels.slice(0, 3) }))
 /** What a Repeaters search answers: three machines near the station, two on the air and one off it. */
 const repeater = (call: string, mhz: number, operational = true) => {
@@ -462,6 +476,7 @@ function capable(snapshot: AppSnapshot = CAPABLE_SNAPSHOT, settings = CAPABLE_SE
     getAllSpots: answer(SPOTS),
     getNeedAlerts: answer(NEEDS),
     getPropagation: answer(PROPAGATION),
+    getPathRegions: answer(PATH_REGIONS),
     getDxpedWindows: answer(dxpeditions.windows),
     radioprogListProjects: answer(PROGRAMMING),
     repeaterSearch: answer(REPEATERS),

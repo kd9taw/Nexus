@@ -115,6 +115,11 @@ pub struct ChartCell {
     /// The route the model favours; absent when it names neither.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<Route>,
+    /// Each route's own word at this hour, whichever is favoured: what the chart shows when the
+    /// operator asks for one of them. `long` is absent when the engine models no long path.
+    pub short: Workability,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub long: Option<Workability>,
 }
 
 /// One band's 24 hours (index = UTC hour).
@@ -685,18 +690,30 @@ pub fn best_times(ask: &BestAsk) -> BestTimes {
 
     // --- The chart: every band, highest first. ---
     let mhz = |b: &str| Band::from_label(b).map_or(0.0, |b| b.center_mhz());
-    let mut chart: Vec<ChartBand> = cells
+    // `cells` keeps `sp.bands`' order (`grid`), so the two walk together.
+    let mut chart: Vec<ChartBand> = ask
+        .sp
+        .bands
         .iter()
-        .map(|(band, c)| ChartBand {
-            band: band.clone(),
-            licensed: licensed(band),
-            cells: c
-                .iter()
-                .map(|c| ChartCell {
-                    word: c.word,
-                    route: c.route,
-                })
-                .collect(),
+        .zip(&cells)
+        .map(|(sb, (band, c))| {
+            let lb = ask
+                .lp
+                .and_then(|lp| lp.bands.iter().find(|b| b.band == *band));
+            ChartBand {
+                band: band.clone(),
+                licensed: licensed(band),
+                cells: c
+                    .iter()
+                    .enumerate()
+                    .map(|(h, c)| ChartCell {
+                        word: c.word,
+                        route: c.route,
+                        short: hour_word(sb, ask.mode, h).0,
+                        long: lb.map(|lb| hour_word(lb, ask.mode, h).0),
+                    })
+                    .collect(),
+            }
         })
         .collect();
     chart.sort_by(|a, b| mhz(&b.band).total_cmp(&mhz(&a.band)));
@@ -982,6 +999,53 @@ mod tests {
         assert_eq!(a.now.kind, NowKind::Try);
         assert_eq!(a.now.route, None);
         assert!(!a.long_used);
+    }
+
+    #[test]
+    fn every_chart_hour_carries_each_paths_own_word_beside_the_favoured_one() {
+        // The short path works in the morning, the long path in the evening.
+        let sp = pred_to(
+            TOKYO,
+            vec![flat("20m", open(6, 9)), flat("40m", |_| 0.6)],
+            Route::Short,
+            Some(2.0),
+        );
+        let lp = pred_to(
+            TOKYO,
+            vec![flat("20m", open(18, 21)), flat("40m", |_| 0.2)],
+            Route::Long,
+            Some(2.0),
+        );
+        let a = best_times(&ask(&sp, Some(&lp), BestMode::Ft8));
+        let c20 = &a.chart.iter().find(|b| b.band == "20m").unwrap().cells;
+        let words = |h: usize| (c20[h].word, c20[h].short, c20[h].long);
+        use Workability::{Closed, Excellent};
+        assert_eq!(words(7), (Excellent, Excellent, Some(Closed)));
+        assert_eq!(words(19), (Excellent, Closed, Some(Excellent)));
+        assert_eq!(words(0), (Closed, Closed, Some(Closed)));
+        // They are the words the same ladder gives each prediction, hour by hour, on every band.
+        for b in &a.chart {
+            let of = |p: &PathPrediction, h: usize| {
+                let o = p.bands.iter().find(|o| o.band == b.band).unwrap();
+                hour_word(o, BestMode::Ft8, h).0
+            };
+            for (h, c) in b.cells.iter().enumerate() {
+                assert_eq!(c.short, of(&sp, h), "{} {h}", b.band);
+                assert_eq!(c.long, Some(of(&lp, h)), "{} {h}", b.band);
+            }
+        }
+        // An engine with no long path claims none: the key is absent, not a Closed.
+        let a = best_times(&ask(&sp, None, BestMode::Ft8));
+        assert!(a
+            .chart
+            .iter()
+            .flat_map(|b| &b.cells)
+            .all(|c| c.long.is_none()));
+        let json = serde_json::to_value(a.chart[0].cells[7]).unwrap();
+        assert!(
+            json.get("short").is_some() && json.get("long").is_none(),
+            "{json}"
+        );
     }
 
     #[test]

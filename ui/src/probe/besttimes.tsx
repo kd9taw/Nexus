@@ -9,6 +9,10 @@
 //
 // `&control=1` is the CONTROL: the same box drawn bare in the cockpit column ABOVE the TX strip, outside
 // any frame, where its growing must push Stop TX down; the probe must see that move.
+//
+// `?paths=1` is THE CHART BY PATH: the box and the Path over the day strip, drawn at the widths they meet
+// (`BOXES`), for the switch above each chart and the long-path mark in its cells. `&lang=`, `&text=larger`
+// and `&theme=light` set the language, the text size and the theme.
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
@@ -17,18 +21,59 @@ import { OwnedDashRail } from '../components/DashRail.testkit'
 import { saveRailWidth } from '../features/dashRail'
 import { surfaceSet } from '../features/windowScope'
 import { BestTimesPane } from '../components/prop/BestTimesPane'
+import { PathDayPane } from '../components/prop/PathDayStrip'
+import { installCatalog, setLocale } from '../i18n'
+import { DE } from '../i18n/de'
+import { ES } from '../i18n/es'
+import { FR } from '../i18n/fr'
+import { IT } from '../i18n/it'
+import { JA } from '../i18n/ja'
+import { RU } from '../i18n/ru'
+import { ZH } from '../i18n/zh'
+import { ZH_HANT } from '../i18n/zh-hant'
+import type { PathPrediction } from '../types'
 import settings from '../components/__fixtures__/defaultSettings.json'
 
 const params = new URLSearchParams(location.search)
 const control = params.get('control') === '1'
 
-document.documentElement.setAttribute('data-theme', 'dark')
+const paths = params.get('paths') === '1'
+const CATALOGS = { de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT }
+const lang = params.get('lang') ?? 'en'
+
+document.documentElement.setAttribute('data-theme', params.get('theme') ?? 'dark')
+document.documentElement.setAttribute('data-text-size', params.get('text') ?? 'normal')
 localStorage.clear()
+if (lang in CATALOGS) {
+  installCatalog(lang, CATALOGS[lang as keyof typeof CATALOGS])
+  setLocale(lang)
+}
 saveRailWidth(340)
 surfaceSet('nexus.dashrail.config', JSON.stringify({ slots: { rail1: 'bestTimes', rail2: 'clock', rail3: 'bandTiles', rail4: 'spacewx' } }))
 surfaceSet('nexus.bestTimes.call', 'EC1DD')
 
 const now = Math.floor(Date.now() / 3_600_000) * 3600
+const WORDS = ['Closed', 'Marginal', 'Fair', 'Good', 'Excellent'] as const
+const HOURS = Array.from({ length: 24 }, (_, h) => ({
+  unix: now - (now % 86_400) + h * 3600, kp: 2, kpSource: h < 12 ? 'measured' as const : 'forecast' as const,
+  polarShort: false, polarLong: h > 18, greyMe: h === 7, greyDx: h === 19,
+}))
+/** The path strip's day over the same hours: the long path in the second half, at every place on the ramp. */
+const DAY: PathPrediction = {
+  engine: 'p533', bands: [], mufNow: 20, mufHourly: [],
+  day: {
+    nowHour: 14, mufShort: Array(24).fill(20), mufLong: Array(24).fill(20), hours: HOURS,
+    bands: ['10m', '15m', '20m', '40m', '80m'].map((band, b) => ({
+      band, cells: Array.from({ length: 24 }, (_, h) => {
+        const pct = ((h * 9 + b * 17) % 90) + 8
+        return h < 12 ? { shortPct: pct, longPct: 2, verdict: 'short' as const, confidence: 'likely' as const } : { shortPct: 2, longPct: pct, verdict: 'long' as const, confidence: 'likely' as const }
+      }),
+    })),
+  },
+}
+/** The widths (css px) a box's content meets: the narrowest dashboard rail, a box under the map on a
+ *  1366×768 screen, a full rail, and one side by side on a large screen. */
+const BOXES = [240, 289, 420, 860]
 const ANSWER = {
   state: 'answer', call: 'EC1DD', entity: 'Spain', basis: { kind: 'grid', from: 'callbook', grid: 'IN52TK' }, myGrid: 'FN31',
   km: 1530.6, bearing: 227.4, engine: 'p533', power: { watts: 100, source: 'default', amplifier: false },
@@ -38,9 +83,13 @@ const ANSWER = {
     windows: [5, 8, 11, 15, 19].map((o, i) => ({ band: ['15m', '40m', '20m', '80m', '17m'][i], fromUnix: now + o * 3600, toUnix: now + (o + 2) * 3600, word: 'Fair', greyline: i === 1, longShot: false })),
     week: { forecastUntilUnix: now + 2 * 86_400, flags: [{ dayUnix: now - (now % 86_400) + 86_400, kp: 5.3 }] },
     chart: ['10m', '12m', '15m', '17m', '20m', '30m', '40m', '60m', '80m', '160m'].map((band, b) => ({
-      band, licensed: b !== 7, cells: Array.from({ length: 24 }, (_, h) => ({ word: (['Closed', 'Marginal', 'Fair', 'Good', 'Excellent'] as const)[(h + b) % 5] })),
+      // Every word of the ramp on both paths; the long path takes the second half of the day.
+      band, licensed: b !== 7, cells: Array.from({ length: 24 }, (_, h) => {
+        const word = WORDS[(h + b) % 5]
+        return h < 12 ? { word, route: 'short', short: word, long: WORDS[0] } : { word, route: 'long', short: WORDS[0], long: word }
+      }),
     })),
-    hours: [], nowHour: new Date().getUTCHours(), longUsed: false,
+    hours: HOURS, nowHour: new Date().getUTCHours(), longUsed: false,
   },
 }
 const answers: Record<string, () => unknown> = {
@@ -50,7 +99,7 @@ const answers: Record<string, () => unknown> = {
       setTimeout(() => {
         resolve(ANSWER)
         setTimeout(() => document.documentElement.setAttribute('data-answered', 'yes'), 300)
-      }, 1500),
+      }, paths ? 0 : 1500),
     ),
 }
 const refused = new Set<string>()
@@ -65,6 +114,17 @@ window.__TAURI_INTERNALS__ = {
 
 function Probe() {
   useViewport(1)
+  if (paths)
+    return (
+      <div className="app" style={{ height: '100%', overflow: 'auto', display: 'block' }}>
+        {BOXES.map((w) => (
+          <div key={w} data-box={w} className="connect-pane" style={{ width: w, padding: 0, marginBottom: 24 }}>
+            <BestTimesPane units="metric" />
+            <PathDayPane pred={DAY} scrub={null} />
+          </div>
+        ))}
+      </div>
+    )
   return (
     <div className="app" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', flex: '1 1 auto', minHeight: 0 }}>

@@ -2205,10 +2205,10 @@ export const EN = {
   // was logged is the station's own (beam heading, receivers, decodes) over the model; one made
   // afterwards is the model's monthly median alone, never a measurement. `{{n}}`, `{{pct}}`,
   // `{{open}}`, `{{outside}}`, `{{polar}}`, `{{other}}`, `{{ms}}`, `{{done}}` and `{{total}}` are
-  // numbers; ▸ ◂ ▸◂ ? ⊕ are invariant marks; ANT_PATH and ADIF are field names, kept verbatim.
+  // numbers; S L S/L ? ⊕ are invariant marks; ANT_PATH and ADIF are field names, kept verbatim.
   'logbook.column.path': 'Path',
   'logbook.column.path.title':
-    'The path each contact most likely took: ▸ short, ◂ long, ▸◂ either, ? outside the model, ⊕ across the polar cap. Bright: graded when it was logged. Dim: modeled afterward.',
+    'The path each contact most likely took: S short, L long, S/L either, ? outside the model, ⊕ across the polar cap. Bright: graded when it was logged. Dim: modeled afterward.',
   'logbook.filters.path': 'Path',
   'logbook.filters.pathTitle':
     'The path each contact most likely took, as the Path column grades it',
@@ -5785,11 +5785,13 @@ export const EN = {
   'bestTimes.lastSpotted': 'Last spotted {{min}} min ago on {{band}}.',
   'bestTimes.lastSpotted.noBand': 'Last spotted {{min}} min ago.',
   'bestTimes.chart.aria': 'Band by UTC hour',
+  'bestTimes.chart.path': 'Which path the chart shows',
   'bestTimes.chart.cell': '{{band}} at {{time}}: {{text}}',
   'bestTimes.chart.short': 'short path',
   'bestTimes.chart.long': 'long path',
   'bestTimes.chart.unlicensed': 'not on your license',
   'bestTimes.chart.legend': 'Words for the mode chosen, a monthly median: a typical day, not today.',
+  'bestTimes.chart.onePath': 'Only the chart shows one path: the answer and the next best times go by the better of the two.',
   'bestTimes.word.closed': 'Closed',
   'bestTimes.word.marginal': 'Marginal',
   'bestTimes.word.fair': 'Fair',
@@ -13010,10 +13012,13 @@ export const EN = {
   // Kp and MUF are invariant tokens. `pathDay.best.*` items are joined by `pathDay.best.sep` and
   // wrapped by `pathDay.best.lead`.
   'pathDay.mode.best': 'Best',
+  'pathDay.mode.short': 'Short path',
+  'pathDay.mode.long': 'Long path',
   'pathDay.mode.aria': 'Which route the strip shows',
   'pathDay.mode.title.best': 'Color each hour by the route the model favors',
   'pathDay.mode.title.short': 'Color each hour by the short path',
   'pathDay.mode.title.long': 'Color each hour by the long path (modeled, unvalidated)',
+  'pathDay.mode.noLong': 'The prediction model in use works out the short path only.',
   'pathDay.aria': 'Path over the day: modeled reliability per band and UTC hour',
   'pathDay.hour.title': 'Show {{time}} on the map',
   'pathDay.cell.title': '{{band}} {{time}}, modeled: {{text}}',
@@ -13026,8 +13031,8 @@ export const EN = {
   'pathDay.cell.aboveMuf': 'above the MUF',
   'pathDay.grey.title': '{{time}}: {{text}}',
   'pathDay.kp.title': '{{time}}: Kp {{kp}}, {{source}}',
-  'pathDay.legend.short': 'short path',
   'pathDay.legend.long': 'long path',
+  'pathDay.legend.unmarked': 'no letter: short path, or either way',
   'pathDay.legend.polar': 'auroral zone / polar cap',
   'pathDay.legend.muf': 'MUF ceiling',
   'pathDay.legend.kp': 'Kp: solid measured, hollow forecast, dashed the latest reading carried forward, dotted unknown',

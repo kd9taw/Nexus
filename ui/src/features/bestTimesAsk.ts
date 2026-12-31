@@ -11,6 +11,7 @@
 // which keeps its own cache and refusals and hands the location to the shack — and then asks again.
 // Never on hover, never twice for one call in a window.
 import { qrzLookup } from '../api'
+import type { DayMode } from './pathDay'
 import { surfaceGet, surfaceSet } from './windowScope'
 
 const LAST_KEY = 'nexus.bestTimes.call'
@@ -25,6 +26,18 @@ export function noteRadioMode(mode: string | null): void {
 
 export function radioModeNow(): string | null {
   return radioMode
+}
+
+/** The path the chart shows (Best, Short path, Long path), kept while this window runs and stored
+ *  nowhere: a box that is drawn again keeps it, a restart is back on Best. */
+let chartPath: DayMode = 'best'
+
+export function noteChartPath(path: DayMode): void {
+  chartPath = path
+}
+
+export function chartPathNow(): DayMode {
+  return chartPath
 }
 
 let pending: string | null = null
@@ -137,10 +150,11 @@ export function lookedUp(call: string): boolean {
   return looked.has(call.trim().toUpperCase())
 }
 
-/** Tests only: forget every lookup and ask. */
+/** Tests only: forget every lookup and ask, and the chart's path. */
 export function resetBestTimesAsk(): void {
   looked.clear()
   pending = null
   asks = 0
   brought = 0
+  chartPath = 'best'
 }

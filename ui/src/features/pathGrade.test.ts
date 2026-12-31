@@ -70,9 +70,9 @@ describe('what a grade is asked from', () => {
 
 describe('the Path cell', () => {
   it('shows the route and how sure, the polar cap, and nothing for no grade', () => {
-    expect(gradeCell(grade()).text).toBe('▸ likely')
-    expect(gradeCell(grade({ verdict: 'long', confidence: 'possible', polar: true })).text).toBe('◂ possible ⊕')
-    expect(gradeCell(grade({ verdict: 'either', confidence: undefined })).text).toBe('▸◂ either')
+    expect(gradeCell(grade()).text).toBe('S likely')
+    expect(gradeCell(grade({ verdict: 'long', confidence: 'possible', polar: true })).text).toBe('L possible ⊕')
+    expect(gradeCell(grade({ verdict: 'either', confidence: undefined })).text).toBe('S/L either')
     expect(gradeCell(grade({ verdict: 'unknown', confidence: undefined })).text).toBe('? outside')
     expect(gradeCell(null).text).toBe('—')
   })
