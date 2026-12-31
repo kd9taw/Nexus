@@ -23541,6 +23541,10 @@ impl RadioLoop {
                     None => {}
                 }
                 self.freedv_over(&mut eng, mono);
+                // ⛔ A radio that took longer over the key than PTT is held for gets no allowance.
+                if self.tx_until_ms.is_some_and(|until| now < until) {
+                    eng.freedv_key_waited(mono);
+                }
                 let queued = (self.pc_mic_busy_until - now).max(0.0);
                 // The sound card gets the audio already here well ahead: a meter read below waits
                 // for the radio, and the card must not run dry behind it (`MicMode::reach_ms`). A

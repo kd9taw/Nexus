@@ -8,8 +8,8 @@
 //! - The microphone's audio goes to the modem in pieces of 40 ms ([`Engine::freedv_speech`]). What the
 //!   modem makes of it is the over's audio ([`Engine::push_freedv_air`]), and nothing else is. So the
 //!   first of that keys the radio, and none for [`crate::mic::FREEDV`]'s gap ends the over, whatever
-//!   the microphone or the program that runs the modem does. The loop's own standing still is not the
-//!   modem's silence ([`Engine::freedv_gap_counts_from`]).
+//!   the microphone or the program that runs the modem does. What the tick that keys waits on the radio
+//!   is not the modem's silence ([`Engine::freedv_key_waited`]).
 //! - No more is taken from the modem than it was given speech for.
 //! - A modem that is gone ends the over on that tick ([`Engine::freedv_modem_failed`]).
 //! - After the release no speech goes to the modem. It is told that the over ends, and what it still
@@ -208,15 +208,16 @@ impl Engine {
         modem.is_some_and(|m| m.ended && !m.signed_off)
     }
 
-    /// ⛔ The gap is the modem's silence. A loop that stood still since its last tick (it waits for the
-    /// radio in the tick that keys) handed it no speech meanwhile, so that time is not the modem's: not
-    /// where it had answered everything, and the microphone has brought it more on this tick. One that
-    /// already owed audio had that time to answer in, and a microphone that brought nothing is silent.
-    pub(super) fn freedv_gap_counts_from(&mut self, last_tick: Option<Instant>, now: Instant) {
+    /// ⛔ The gap is the modem's silence. The tick that keys waits for the radio and hands it no speech
+    /// meanwhile, so that time is not the modem's: not where it had answered everything, and the
+    /// microphone has brought it more on the tick after. One that already owed audio had that time to
+    /// answer in, and a microphone that brought nothing is silent. The loop calls it before
+    /// [`Engine::poll_pc_mic`], and only while the key's own PTT hold still runs.
+    pub fn freedv_key_waited(&mut self, now: Instant) {
         let asked = self.pc_mic.modem.as_ref().is_some_and(|m| m.just_asked);
-        if let Some(last) = last_tick.filter(|_| asked) {
+        if let Some(last) = self.pc_mic.polled_at.filter(|_| asked) {
             let stood = now.saturating_duration_since(last);
-            self.pc_mic.over.loop_stood_still(stood, now);
+            self.pc_mic.over.key_tick_stood(stood, now);
         }
     }
 

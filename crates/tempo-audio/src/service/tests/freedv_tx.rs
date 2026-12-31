@@ -5,6 +5,7 @@ use super::refused_key::{rigctld_on, Key};
 use super::*;
 use crate::freedv_proc::protocol::{TX_BEGIN, TX_END, TX_SPEECH};
 use crate::freedv_proc::tests::answers::{die, serve, served_program, AIR, END};
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use tempo_app::dto::PcMicCause;
 use tempo_app::engine::freedv_tx::RELEASE_TAIL_MS;
 use tempo_app::freedv_native::FreedvHelper;
@@ -25,6 +26,8 @@ struct Scene {
     /// The microphone was open when the last tick began, and the level it hears.
     mic_open: bool,
     voice: f32,
+    /// It is open and brings nothing.
+    stuck: bool,
     mute: bool,
     /// What the program was sent, but for the radio's audio.
     sent: Vec<(u8, Vec<u8>)>,
@@ -82,6 +85,7 @@ impl Scene {
             late: 0.0,
             mic_open: false,
             voice: VOICE,
+            stuck: false,
             mute: false,
             sent: vec![],
             lines: vec![],
@@ -114,7 +118,7 @@ impl Scene {
         let ms = 20.0 + self.late;
         self.now += ms;
         let was_open = std::mem::replace(&mut self.mic_open, self.backend.pc_mic_open);
-        if self.mic_open {
+        if self.mic_open && !self.stuck {
             // One opened at the end of the last tick heard nothing of it.
             let ms = if was_open { ms } else { 20.0 };
             let samples = f64::from(self.backend.pc_mic_rate) * ms / 1e3;
@@ -387,14 +391,24 @@ fn an_output_that_will_not_open_keys_nothing() {
 struct Panel {
     mode: String,
     keyed_in: Vec<String>,
-    /// How long it takes over its dial or its mode.
-    slow: Duration,
+    /// How long the radio takes to answer one question, in ms on the scene's clock: Hamlib asks an
+    /// FTDX10 three for a mode, two for a dial, one after a key and one for a meter.
+    answer: u64,
+    /// The scene's clock: the tick's beginning, and what the radio has added to it since.
+    tick: Arc<AtomicU64>,
+    began: f64,
+    /// When the radio got the first key and the first unkey after it.
+    on: Option<f64>,
+    off: Option<f64>,
 }
+
+/// What Hamlib waits after it has sent an FTDX10 its key, in ms, before it asks (off the wire).
+const AFTER_KEY: u64 = 55;
 
 type Wire = Arc<Mutex<Vec<String>>>;
 
 /// A rigctld in front of that radio.
-fn rigctld_with_a_panel() -> (String, Wire, Arc<Mutex<Panel>>) {
+fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>>) {
     use std::io::{BufRead, BufReader, Write};
     let listener = crate::stand_in::listen();
     let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -402,7 +416,11 @@ fn rigctld_with_a_panel() -> (String, Wire, Arc<Mutex<Panel>>) {
     let panel = Arc::new(Mutex::new(Panel {
         mode: "USB".into(),
         keyed_in: vec![],
-        slow: Duration::ZERO,
+        answer: 0,
+        tick,
+        began: 0.0,
+        on: None,
+        off: None,
     }));
     let (log, radio) = (wire.clone(), panel.clone());
     std::thread::spawn(move || {
@@ -417,7 +435,8 @@ fn rigctld_with_a_panel() -> (String, Wire, Arc<Mutex<Panel>>) {
                     "m" => format!("{}\n2400\n", radio.mode),
                     "t" => "0\n".into(),
                     word_of @ ("F" | "M") => {
-                        std::thread::sleep(radio.slow);
+                        let asks = if word_of == "M" { 3 } else { 2 };
+                        radio.takes(asks * radio.answer);
                         if word_of == "M" {
                             radio.mode = word.into();
                         }
@@ -426,7 +445,23 @@ fn rigctld_with_a_panel() -> (String, Wire, Arc<Mutex<Panel>>) {
                     "T" if word != "0" => {
                         let mode = radio.mode.clone();
                         radio.keyed_in.push(mode);
+                        let at = radio.now();
+                        radio.on.get_or_insert(at);
+                        if radio.answer > 0 {
+                            radio.takes(AFTER_KEY + radio.answer);
+                        }
                         "RPRT 0\n".into()
+                    }
+                    "T" => {
+                        let at = radio.now();
+                        if radio.on.is_some() {
+                            radio.off.get_or_insert(at);
+                        }
+                        "RPRT 0\n".into()
+                    }
+                    "l" => {
+                        radio.takes(radio.answer);
+                        "0.1\n".into()
                     }
                     _ => "RPRT 0\n".to_string(),
                 };
@@ -439,7 +474,25 @@ fn rigctld_with_a_panel() -> (String, Wire, Arc<Mutex<Panel>>) {
     (addr, wire, panel)
 }
 
+impl Panel {
+    fn now(&self) -> f64 {
+        self.began + self.tick.load(SeqCst) as f64
+    }
+
+    fn takes(&self, ms: u64) {
+        self.tick.fetch_add(ms, SeqCst);
+    }
+}
+
 impl Scene {
+    /// A tick on that radio: the loop, the microphone and the hold all wait for its answers, on the
+    /// scene's own clock, so how busy this computer is changes nothing.
+    fn panel_tick(&mut self, panel: &Mutex<Panel>) {
+        panel.lock().unwrap().began = self.now + 20.0 + self.late;
+        self.tick();
+        self.late = self.state.tick_ms.swap(0, SeqCst) as f64;
+    }
+
     /// On a radio with a mode of its own, which Nexus has just put it in.
     fn with_a_panel(freedv: bool) -> (Self, Arc<Mutex<Panel>>) {
         let mut s = Self::new(Key::Accepts);
@@ -449,7 +502,7 @@ impl Scene {
             e.apply_settings(set);
             e.select_freedv(freedv);
         });
-        let (addr, wire, panel) = rigctld_with_a_panel();
+        let (addr, wire, panel) = rigctld_with_a_panel(s.state.tick_ms.clone());
         s.rig = Rig::rigctld(&addr);
         s.wire = wire;
         s.state.last_mode.clear();
@@ -516,18 +569,18 @@ fn a_mode_picked_while_the_press_waits_is_taken_back_too() {
     assert_eq!(panel.lock().unwrap().keyed_in, ["PKTUSB"]);
 }
 
-/// The mode costs no over on a slow radio, 200 ms for each command of its dial and mode: on the air
-/// from the key to the release, and the end signal whole.
+/// The mode costs no over on a slow radio: on the air from the key to the release, and the end signal
+/// after it. That over plays further behind the microphone, and the release waits no longer for it:
+/// what does not fit in [`RELEASE_TAIL_MS`] is cut.
 #[test]
 fn a_radio_slow_to_take_the_mode_gets_a_whole_over() {
     let (mut s, panel) = Scene::with_a_panel(true);
-    panel.lock().unwrap().slow = Duration::from_millis(200);
+    panel.lock().unwrap().answer = 70;
     s.eng(|e| e.set_ptt(true));
     for _ in 0..60 {
-        let began = Instant::now();
-        s.tick();
-        s.late = began.elapsed().as_secs_f64() * 1e3;
+        s.panel_tick(&panel);
     }
+    panel.lock().unwrap().answer = 0;
     s.late = 0.0;
     assert!(
         s.rig.keyed,
@@ -540,58 +593,96 @@ fn a_radio_slow_to_take_the_mode_gets_a_whole_over() {
     let off = s.up(from).expect("never unkeyed") - from;
     assert!(off <= RELEASE_TAIL_MS as f64, "{off} ms");
     let end = at(&s.backend.played, level(END));
-    assert!((end - 120.0).abs() < 5.0, "{end} ms of the end signal");
+    assert!(end > 90.0, "{end} ms of the end signal");
 }
 
-/// The same for a press that waited more than a second for its first word: mode and dial are written
-/// again in the tick that keys, no speech reaches the program meanwhile, and that silence is the
-/// loop's own. The over goes on to the release. With a program that is silent it does not.
+/// A press that waited more than a second for its first word, on a radio that takes `answer` ms a
+/// question, and the tick that keyed. `then`: what every question takes from the key on.
+fn a_late_key(answer: u64, then: u64, silent: bool) -> (Scene, Arc<Mutex<Panel>>) {
+    let (mut s, panel) = Scene::with_a_panel(true);
+    s.voice = 0.0;
+    s.eng(|e| e.set_ptt(true));
+    s.ticks(75);
+    assert!(!s.rig.keyed, "premise: silence keys nothing");
+    panel.lock().unwrap().answer = answer;
+    let waited = s.lines.len();
+    s.voice = VOICE;
+    for _ in 0..90 {
+        s.panel_tick(&panel);
+        if s.rig.keyed {
+            break;
+        }
+    }
+    assert!(s.rig.keyed, "{answer} ms: premise: keyed");
+    let wrote = |l: &(f64, String)| l.1.starts_with("M PKTUSB");
+    assert!(s.lines[waited..].iter().any(wrote), "{answer} ms: premise");
+    panel.lock().unwrap().answer = then;
+    s.mute = silent;
+    (s, panel)
+}
+
+/// Mode and dial are written again in the tick that keys, no speech reaches the program meanwhile, and
+/// that silence is the radio's. The over goes on to the release.
 #[test]
 fn a_press_that_waited_on_a_slow_radio_gets_a_whole_over() {
-    for (slow, mute) in [(100, false), (150, false), (200, false), (200, true)] {
-        let what = format!("{slow} ms a command, silent program: {mute}");
-        let (mut s, panel) = Scene::with_a_panel(true);
-        panel.lock().unwrap().slow = Duration::from_millis(slow);
-        let run = |s: &mut Scene, until: &dyn Fn(&Scene) -> bool| {
-            for _ in 0..90 {
-                let began = Instant::now();
-                s.tick();
-                s.late = began.elapsed().as_secs_f64() * 1e3;
-                if until(s) {
-                    break;
-                }
-            }
-        };
-        s.voice = 0.0;
-        s.eng(|e| e.set_ptt(true));
-        s.ticks(75);
-        assert!(!s.rig.keyed, "{what}: premise: silence keys nothing");
-        let waited = s.lines.len();
-        s.voice = VOICE;
-        run(&mut s, &|s| s.rig.keyed);
-        assert!(s.rig.keyed, "{what}: premise: keyed");
-        let wrote = |l: &(f64, String)| l.1.starts_with("M PKTUSB");
-        assert!(s.lines[waited..].iter().any(wrote), "{what}: premise");
+    for answer in [20, 40, 60, 100] {
+        let (mut s, panel) = a_late_key(answer, answer, false);
         let from = s.now;
-        s.mute = mute;
-        run(&mut s, &|s| s.now > from + s.late + 1_500.0);
-        s.late = 0.0;
-        let ended = s.eng(|e| e.snapshot().radio.pc_mic_ended);
-        if mute {
-            let off = s.up(from).expect("never unkeyed") - from;
-            let most = 2.0 * slow as f64 + 400.0 + 40.0;
-            assert!(off <= most, "{what}: off after {off} ms");
-            continue;
+        while s.now < from + 1_500.0 {
+            s.panel_tick(&panel);
         }
-        assert!(s.rig.keyed, "{what}: {ended:?}");
-        assert_eq!(s.up(from), None, "{what}");
+        let ended = s.eng(|e| e.snapshot().radio.pc_mic_ended);
+        assert!(s.rig.keyed, "{answer} ms: {ended:?}");
+        assert_eq!(s.up(from), None, "{answer} ms");
+        panel.lock().unwrap().answer = 0;
+        s.late = 0.0;
         let from = s.now;
         s.release();
         s.ticks(30);
         let off = s.up(from).expect("never unkeyed") - from;
-        assert!(off <= RELEASE_TAIL_MS as f64, "{what}: {off} ms");
+        assert!(off <= RELEASE_TAIL_MS as f64, "{answer} ms: {off} ms");
         let end = at(&s.backend.played, level(END));
-        assert!((end - 120.0).abs() < 5.0, "{what}: {end} ms of the end");
+        assert!(
+            (end - 120.0).abs() < 5.0,
+            "{answer} ms: {end} ms of the end"
+        );
+    }
+}
+
+/// ⛔ The same key with a program that has stopped answering, or a microphone that brings nothing: the
+/// radio is on the air without speech for 770 ms at most, from the key it got to the unkey, also with
+/// answers of 400 ms after the key. A key that took longer than PTT is held for is off on the first
+/// tick after it: that wait is given no allowance.
+#[test]
+fn a_slow_key_without_speech_is_off_the_air_within_the_bound() {
+    const HOLD: u64 = 350;
+    for (answer, then, microphone) in [
+        (60, 60, false),
+        (60, 400, false),
+        (100, 100, false),
+        (100, 400, false),
+        (135, 135, false),
+        (135, 400, false),
+        (135, 400, true),
+        (140, 140, false),
+        (140, 400, false),
+        (400, 400, false),
+        (400, 400, true),
+    ] {
+        let (mut s, panel) = a_late_key(answer, then, !microphone);
+        s.stuck = microphone;
+        let from = s.now;
+        while s.rig.keyed && s.now < from + 20_000.0 {
+            s.panel_tick(&panel);
+        }
+        let what = format!("{answer} ms, then {then} ms, the microphone: {microphone}");
+        let radio = panel.lock().unwrap();
+        let air = radio.off.expect(&what) - radio.on.expect(&what);
+        // What Hamlib waits after the key, its question, a meter, and the loop's own 20 ms.
+        let back = AFTER_KEY + 2 * answer + 20;
+        let most = if back < HOLD { 770 } else { back };
+        println!("{what}: {air:.0} ms on the air");
+        assert!(air <= most as f64, "{what}: {air} ms");
     }
 }
 

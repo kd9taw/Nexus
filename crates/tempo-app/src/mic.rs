@@ -489,6 +489,8 @@ struct Over {
     media0: u64,
     /// When the last frame accepted arrived (G6).
     last_arrival: Instant,
+    /// No tick has come since the one that keyed ([`MicLatch::key_tick_stood`]).
+    just_keyed: bool,
     /// The route the over keyed on (G7).
     route: u64,
     /// Frames accepted and not yet played, in media order.
@@ -664,13 +666,14 @@ impl MicLatch {
         }
     }
 
-    /// The loop came back at `now` after `stood`, and only now could ask for the audio of that time
-    /// (FreeDV's modem says nothing it is not asked for): where the gap (M2) would end the keyed over
-    /// on this tick, that time does not count toward it. No other bound moves.
-    pub(crate) fn loop_stood_still(&mut self, stood: Duration, now: Instant) {
+    /// The tick that keyed waited on the radio: the loop is back at `now` after `stood`, and only now
+    /// can ask for the audio of that time (FreeDV's modem says nothing it is not asked for). Where the
+    /// gap (M2) would end the over on this tick, that time does not count toward it. ⛔ Once in an
+    /// over: on its first tick after the key, never on a later one. No other bound moves.
+    pub(crate) fn key_tick_stood(&mut self, stood: Duration, now: Instant) {
         let gap = Duration::from_millis(self.mode.gap_ms);
         if let Phase::Keyed(over) = &mut self.phase {
-            if now.saturating_duration_since(over.last_arrival) >= gap {
+            if over.just_keyed && now.saturating_duration_since(over.last_arrival) >= gap {
                 over.last_arrival += stood;
             }
         }
@@ -800,6 +803,7 @@ impl MicLatch {
                 cursor: 0,
                 media0: first.media,
                 last_arrival: first.arrived,
+                just_keyed: true,
                 route: route.unwrap_or(gates.route),
                 frames: VecDeque::new(),
                 voiced_ms: 0,
@@ -826,6 +830,7 @@ impl MicLatch {
         let Phase::Keyed(over) = &mut self.phase else {
             return MicTickResult::now(MicTick::Idle);
         };
+        over.just_keyed = false;
         for frame in arrived {
             over.accept(&mode, frame);
         }
