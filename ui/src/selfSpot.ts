@@ -44,15 +44,15 @@ export function spotComment(raw: string): string {
   return raw.trim().split(/ +/).join(' ').toUpperCase() || DEFAULT_SPOT_COMMENT
 }
 
-/** A public post: ask on every press, never remember the answer, and show exactly the parks, dial
- *  and comment that will be sent. `reference` is the activation's, a two-fer's parks as a comma
+/** A public post: ask on every press, never remember the answer, and show exactly the parks,
+ *  frequency (`freqHz`: the dial, on RTTY the mark) and comment that will be posted. `reference` is the activation's, a two-fer's parks as a comma
  *  list: one confirm names them all, and each is then spotted on its own. */
-export function confirmSelfSpot(reference: string, dialHz: number, comment: string): Promise<boolean> {
+export function confirmSelfSpot(reference: string, freqHz: number, comment: string): Promise<boolean> {
   const parks = reference.split(',').map((p) => p.trim()).filter(Boolean).join(', ')
   return confirmDialog({
     title: t('ota.selfSpot.confirm.title'),
     confirmLabel: t('ota.selfSpot.confirm.post'),
-    body: t('ota.selfSpot.confirm.body', { reference: parks, freq: (dialHz / 1e6).toFixed(4), comment: spotComment(comment) }),
+    body: t('ota.selfSpot.confirm.body', { reference: parks, freq: (freqHz / 1e6).toFixed(4), comment: spotComment(comment) }),
   })
 }
 
