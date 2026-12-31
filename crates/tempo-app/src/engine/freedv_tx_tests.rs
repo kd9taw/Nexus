@@ -458,6 +458,29 @@ fn the_wait_of_the_tick_that_keys_is_no_silence_of_the_modem() {
     assert!(!s.e.pc_mic_keyed(), "a silent microphone");
 }
 
+/// ⛔ Plain voice gets no such allowance: a key as slow, and a microphone that brought nothing meanwhile,
+/// is off on the tick that finds it, as without RADEV2. CONTROL: with its audio, it goes on.
+#[test]
+fn plain_voice_gets_no_allowance_for_the_key() {
+    for brought in [false, true] {
+        let mut e = station(cat);
+        mic_on(&mut e.settings);
+        e.build_freedv_transmit_for_test();
+        let mut s = Over::on(e);
+        s.e.set_ptt(true);
+        assert!((0..10).any(|_| s.tick(VOICE) == MicTick::Key), "premise");
+        assert_eq!(s.e.freedv_over(), None, "premise: plain voice");
+        if brought {
+            s.tick_after(320, VOICE);
+        } else {
+            s.t += ms(320);
+            s.e.freedv_key_waited(s.t);
+            s.e.poll_pc_mic(s.t, 20.0, 1);
+        }
+        assert_eq!(s.e.pc_mic_keyed(), brought);
+    }
+}
+
 /// ⛔ That allowance is given once in an over, for the tick that keyed, and is what that tick lasted:
 /// a loop that stands still later, again, or on every tick, moves the limit no further.
 #[test]
