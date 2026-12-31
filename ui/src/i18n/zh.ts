@@ -10895,7 +10895,7 @@ export const ZH: PartialCatalog = {
   "settings.confirmations.qrz.upload.label": "自动上传 QSO 到 QRZ",
   "settings.confirmations.qrz.upload.hint": "把每次记录的 QSO 推送到你的 QRZ 日志（需要上方的 Logbook API 密钥）。",
   "settings.confirmations.qrz.autoSync.label": "自动拉取确认",
-  "settings.confirmations.qrz.autoSync.hint": "随着对方在 QRZ 上确认，确认会自动流入 — 无需按“同步”。首次运行后只获取有变化的部分。QRZ 确认会显示为已确认，但绝不计入 DXCC 或 WAS，那些需要 LoTW 或卡片。",
+  "settings.confirmations.qrz.autoSync.hint": "随着对方在 QRZ 上确认，确认会自动流入 — 无需按“同步”。首次运行后只获取有变化的部分。也会加入你在别处记录的 QSO。QRZ 确认会显示为已确认，但绝不计入 DXCC 或 WAS，那些需要 LoTW 或卡片。",
   "settings.confirmations.qrz.autoSync.lastPull": "上次拉取：{{when}}。",
   "settings.confirmations.qrz.sync.label": "双向同步",
   "settings.confirmations.qrz.sync.title": "拉取你在线的 QRZ 日志并合并 — 包括你在别处记录的 QSO 及其确认",

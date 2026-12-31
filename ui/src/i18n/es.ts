@@ -8375,7 +8375,7 @@ export const ES: PartialCatalog = {
   "settings.confirmations.qrz.apiKey.hint": "Una clave <b>aparte</b> (no la contraseña de acceso) de la página de ajustes de tu logbook QRZ — se usa para subir los QSOs anotados.",
   "settings.confirmations.qrz.apiKey.label": "API key del Logbook de QRZ",
   "settings.confirmations.qrz.apiKey.placeholder": "de la página de ajustes de tu logbook QRZ",
-  "settings.confirmations.qrz.autoSync.hint": "A medida que la gente confirma en QRZ, las confirmaciones entran solas — no hace falta pulsar Sincronizar. Tras la primera vez solo se descarga lo que CAMBIÓ. Las confirmaciones de QRZ aparecen como confirmadas pero nunca cuentan para DXCC ni WAS, que necesitan LoTW o una tarjeta.",
+  "settings.confirmations.qrz.autoSync.hint": "A medida que la gente confirma en QRZ, las confirmaciones entran solas — no hace falta pulsar Sincronizar. Tras la primera vez solo se descarga lo que CAMBIÓ. También añade los QSOs que anotaste en otro sitio. Las confirmaciones de QRZ aparecen como confirmadas pero nunca cuentan para DXCC ni WAS, que necesitan LoTW o una tarjeta.",
   "settings.confirmations.qrz.autoSync.label": "Traer las confirmaciones automáticamente",
   "settings.confirmations.qrz.autoSync.lastPull": "Última descarga: {{when}}.",
   "settings.confirmations.qrz.password.hint": "Tu contraseña de acceso a QRZ.com — <b>es lo que hace funcionar las consultas de callbook</b> (nombre, QTH, locator), y es distinta de la API key del Logbook de QRZ en Subidas y consultas (esa clave solo sube QSOs). Se guarda en el llavero del sistema, nunca en disco. El locator y el estado necesitan una suscripción XML de QRZ; las cuentas gratuitas solo devuelven nombre/dirección/país.",

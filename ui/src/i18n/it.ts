@@ -11326,7 +11326,7 @@ export const IT: PartialCatalog = {
   "settings.confirmations.qrz.upload.label": "Carica automaticamente i QSO su QRZ",
   "settings.confirmations.qrz.upload.hint": "Invia ogni QSO registrato al tuo logbook QRZ (richiede la chiave API Logbook qui sopra).",
   "settings.confirmations.qrz.autoSync.label": "Scarica le conferme automaticamente",
-  "settings.confirmations.qrz.autoSync.hint": "Man mano che gli altri confermano su QRZ, le conferme arrivano da sole: non serve premere Sincronizza. Dopo la prima volta viene scaricato solo ciò che è CAMBIATO. Le conferme QRZ risultano confermate ma non contano mai per DXCC o WAS, che richiedono LoTW o una cartolina.",
+  "settings.confirmations.qrz.autoSync.hint": "Man mano che gli altri confermano su QRZ, le conferme arrivano da sole: non serve premere Sincronizza. Dopo la prima volta viene scaricato solo ciò che è CAMBIATO. Aggiunge anche i QSO registrati altrove. Le conferme QRZ risultano confermate ma non contano mai per DXCC o WAS, che richiedono LoTW o una cartolina.",
   "settings.confirmations.qrz.autoSync.lastPull": "Ultimo scaricamento: {{when}}.",
   "settings.confirmations.qrz.sync.label": "Sincronizzazione bidirezionale",
   "settings.confirmations.qrz.sync.title": "SCARICA il tuo logbook QRZ online e uniscilo: importa i QSO registrati altrove più le loro conferme",

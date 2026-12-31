@@ -1611,7 +1611,7 @@ export const DE: PartialCatalog = {
   "settings.confirmations.qrz.upload.label": "QSOs automatisch zu QRZ hochladen",
   "settings.confirmations.qrz.upload.hint": "Schiebt jedes geloggte QSO in Ihr QRZ-Logbook (braucht den Logbook-API-Schlüssel oben).",
   "settings.confirmations.qrz.autoSync.label": "Bestätigungen automatisch abholen",
-  "settings.confirmations.qrz.autoSync.hint": "Sobald jemand auf QRZ bestätigt, laufen die Bestätigungen von selbst ein — kein Klick auf Abgleichen nötig. Nach dem ersten Lauf wird nur noch das GEÄNDERTE geholt. QRZ-Bestätigungen erscheinen als bestätigt, zählen aber nie für DXCC oder WAS — dafür braucht es LoTW oder eine QSL-Karte.",
+  "settings.confirmations.qrz.autoSync.hint": "Sobald jemand auf QRZ bestätigt, laufen die Bestätigungen von selbst ein — kein Klick auf Abgleichen nötig. Nach dem ersten Lauf wird nur noch das GEÄNDERTE geholt. Auch anderswo geloggte QSOs werden ergänzt. QRZ-Bestätigungen erscheinen als bestätigt, zählen aber nie für DXCC oder WAS — dafür braucht es LoTW oder eine QSL-Karte.",
   "settings.confirmations.qrz.autoSync.lastPull": "Letzter Abruf: {{when}}.",
   "settings.confirmations.qrz.sync.label": "Abgleich in beide Richtungen",
   "settings.confirmations.qrz.sync.title": "HOLT Ihr Online-QRZ-Logbook und führt es zusammen — bringt anderswo geloggte QSOs samt ihren Bestätigungen",

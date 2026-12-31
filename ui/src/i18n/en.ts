@@ -12061,7 +12061,7 @@ export const EN = {
     'Push each logged QSO to your QRZ logbook (needs the Logbook API key above).',
   'settings.confirmations.qrz.autoSync.label': 'Pull confirmations automatically',
   'settings.confirmations.qrz.autoSync.hint':
-    'As people confirm on QRZ, the confirmations flow in on their own — no need to press Sync. After the first run only what CHANGED is fetched. QRZ confirmations show as confirmed but never count toward DXCC or WAS, which need LoTW or a card.',
+    'As people confirm on QRZ, the confirmations flow in on their own — no need to press Sync. After the first run only what CHANGED is fetched. It also adds QSOs you logged elsewhere. QRZ confirmations show as confirmed but never count toward DXCC or WAS, which need LoTW or a card.',
   'settings.confirmations.qrz.autoSync.lastPull': 'Last pull: {{when}}.',
   'settings.confirmations.qrz.sync.label': 'Two-way sync',
   'settings.confirmations.qrz.sync.title':
