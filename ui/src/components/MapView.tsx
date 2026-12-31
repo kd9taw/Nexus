@@ -103,6 +103,7 @@ import {
   type LatLon,
 } from '../grid'
 import { heatBoost, sectorPulse } from '../features/pulse'
+import { CAP_EDGE_INK, auroraEdgeInk, auroraInk, capInk, flareInk, inkCss } from '../alertColors'
 import { txPaths, rxPaths, type MapPath } from '../features/mapPaths'
 import { ribbonFor } from '../features/pathRibbon'
 import { useMapStation } from '../features/mapStation'
@@ -389,21 +390,6 @@ function mufDotColor(mhz: number): string {
   return `hsl(${hue.toFixed(0)}, 85%, 55%)`
 }
 
-/** Fire palette for the D-RAP flare layer: local Highest Affected Frequency →
- * pale yellow (fringe) → orange → deep red (everything ≤ 30 MHz eaten). NOT the
- * MUF blue→red scale on purpose — this layer means absorption/loss, not
- * opportunity, and must never be confused with the ionosonde dots. */
-function flareColor(hafMhz: number): [number, number, number] {
-  const t = Math.max(0, Math.min(1, (hafMhz - 5) / 25))
-  const lerp = (a: number, b: number, u: number) => Math.round(a + (b - a) * u)
-  if (t < 0.5) {
-    const u = t / 0.5
-    return [255, lerp(225, 140, u), lerp(130, 45, u)] // yellow → orange
-  }
-  const u = (t - 0.5) / 0.5
-  return [255, lerp(140, 35, u), lerp(45, 55, u)] // orange → deep red
-}
-
 /** Flare pulse period (ms) by R-scale — movement = intensity: an R1 breathes
  * lazily, an R3+ pulses urgently. Indexable with r 1–5. */
 const FLARE_PULSE_MS = [6000, 4000, 3000, 2000, 1600]
@@ -595,12 +581,6 @@ export const MARKER_HALO = 'rgba(2, 7, 12, 0.9)'
  *  contrast guard (features/mapStyle.test.ts): both must read on every basemap. */
 export const NIGHT_INK = 'rgb(4, 8, 20)'
 export const GREYLINE_INK = 'rgba(255, 200, 110, 0.9)'
-/** The aurora oval's equatorward edge: the aurora layer's high-probability green, so the line
- *  reads as the oval's own. */
-const AURORA_EDGE_INK = 'rgb(120, 230, 140)'
-/** The polar cap's edge: the cap shading's violet. */
-const CAP_EDGE_INK = 'rgb(200, 110, 240)'
-
 /** ⭐ A LABEL'S HALO FOLLOWS ITS INK. MARKER_HALO under a label is the contrast step that lifts a
  *  LIGHT ink off the map (the dark theme's --text, a band colour). The light theme letters its labels
  *  in DARK inks (--text #14202e, --accent #0174ab), and a near-black halo under a near-black ink is a
@@ -1849,6 +1829,7 @@ export function MapView({
   const auroraOn = layers.aurora.visible || auroraAuto
   // What is drawn: OVATION while current, else nothing at all (capsNow `auroraPicture`).
   const auroraPic = useMemo(() => (auroraOn ? auroraPicture(auroraOval, nowMs) : null), [auroraOn, auroraOval, nowMs])
+  const stormG = stormLevels(kn, arrival).kp
   useEffect(() => {
     if (!auroraOn) {
       setAuroraPts([])
@@ -2766,7 +2747,7 @@ export function MapView({
         for (const s of flareFoot.field) {
           const p = placePoint(kind, proj, { lat: s.lat, lon: s.lon }) // null on the far side
           if (!p) continue
-          const [cr, cg, cb] = flareColor(s.haf)
+          const [cr, cg, cb] = flareInk(s.haf)
           const x = p[0] / 3
           const y = p[1] / 3
           const grad = fctx.createRadialGradient(x, y, 0, x, y, splat)
@@ -3021,8 +3002,8 @@ export function MapView({
       ctx.restore()
     }
 
-    // Aurora oval (OVATION forecast, labelled with its time on the layer row) — green (low) →
-    // red (high) by probability.
+    // Aurora oval (OVATION forecast, labelled with its time on the layer row) — denser with the
+    // probability, in the color of the storm now (alertColors `auroraInk`).
     // High aurora = degraded high-lat/polar HF paths, so it's both pretty and
     // operationally meaningful. Drawn over the field layers, under spots.
     if (auroraOn && auroraPic) {
@@ -3031,13 +3012,10 @@ export function MapView({
         const p = placePoint(kind, proj, { lat: a.lat, lon: a.lon })
         if (!p) continue
         const t = Math.max(0, Math.min(1, (a.prob - 8) / (90 - 8)))
-        const r = Math.round(80 + 175 * t)
-        const g = Math.round(255 - 120 * t)
-        const b = Math.round(120 - 40 * t)
         ctx.globalAlpha = layers.aurora.opacity * (0.25 + 0.45 * t)
         ctx.beginPath()
         ctx.arc(p[0], p[1], 2.5, 0, Math.PI * 2)
-        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`
+        ctx.fillStyle = inkCss(auroraInk(stormG))
         ctx.fill()
       }
       // THE EQUATORWARD EDGE: OVATION's own 10 % line, labelled at md and up.
@@ -3045,14 +3023,14 @@ export function MapView({
       if (lines.length > 0) {
         ctx.globalAlpha = Math.min(1, layers.aurora.opacity + 0.15)
         ctx.lineWidth = 1.6
-        ctx.strokeStyle = AURORA_EDGE_INK
+        ctx.strokeStyle = inkCss(auroraEdgeInk(stormG))
         ctx.setLineDash([])
         for (const line of lines) {
           ctx.beginPath()
           path({ type: 'LineString', coordinates: line } as unknown as GeoPermissibleObjects)
           ctx.stroke()
         }
-        if (ringLabels) edgeLabel(lines, t('map.aurora.edge.label'), AURORA_EDGE_INK)
+        if (ringLabels) edgeLabel(lines, t('map.aurora.edge.label'), inkCss(auroraEdgeInk(stormG)))
       }
       ctx.globalAlpha = 1
     }
@@ -3068,7 +3046,7 @@ export function MapView({
         ctx.globalAlpha = layers.pca.opacity * (0.18 + 0.5 * t)
         ctx.beginPath()
         ctx.arc(p[0], p[1], 3, 0, Math.PI * 2)
-        ctx.fillStyle = `rgb(${Math.round(150 + 60 * t)}, 80, ${Math.round(220 - 30 * t)})`
+        ctx.fillStyle = inkCss(capInk(s.db30))
         ctx.fill()
       }
       ctx.globalAlpha = 1
@@ -3078,7 +3056,7 @@ export function MapView({
     if (layers.pca.visible && capPic?.edge && capPic.points.length > 0) {
       ctx.globalAlpha = Math.min(1, layers.pca.opacity + 0.15)
       ctx.lineWidth = 1.4
-      ctx.strokeStyle = CAP_EDGE_INK
+      ctx.strokeStyle = inkCss(CAP_EDGE_INK)
       ctx.setLineDash([4, 4])
       for (const ring of capPic.edge) {
         ctx.beginPath()
@@ -3086,7 +3064,7 @@ export function MapView({
         ctx.stroke()
       }
       ctx.setLineDash([])
-      if (ringLabels) edgeLabel(capPic.edge, t('map.pca.edge.label'), CAP_EDGE_INK)
+      if (ringLabels) edgeLabel(capPic.edge, t('map.pca.edge.label'), inkCss(CAP_EDGE_INK))
       ctx.globalAlpha = 1
     }
 
@@ -3628,7 +3606,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, station, stationOutlook, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, aprsMarks, aprsRings, aprsAges, canvasRev, units, selectedAprs, aprsFadeAfterMin, aprsTtlMin, satFav, satChaseRev, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL, selectedAprs ? aprsRoster : null])
+  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, stormG, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, station, stationOutlook, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, aprsMarks, aprsRings, aprsAges, canvasRev, units, selectedAprs, aprsFadeAfterMin, aprsTtlMin, satFav, satChaseRev, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL, selectedAprs ? aprsRoster : null])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the
@@ -4820,7 +4798,7 @@ export function MapView({
                 (storm || auroraPic.mode !== 'ovation') && {
                   key: 'aurora',
                   now: { card: 'aurora', ...stormLevels(kn, arrival) },
-                  node: <AuroraChip pic={auroraPic} stormWhy={storm ? auroraStormWhy(kn, arrival) : null} />,
+                  node: <AuroraChip pic={auroraPic} level={stormG} stormWhy={storm ? auroraStormWhy(kn, arrival) : null} />,
                 },
             ]}
           />

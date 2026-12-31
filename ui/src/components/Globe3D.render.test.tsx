@@ -187,6 +187,9 @@ class RO {
 
 beforeEach(() => {
   renders.length = 0
+  // The light's own slow frames are held in Globe3D.light.test.tsx. Here the light stands still (reduced motion), so
+  // every frame counted below is one that a change asked for.
+  document.documentElement.setAttribute('data-motion', 'reduce')
   htmlLayer.els.clear()
   ringLayer.objs.clear()
   ringLayer.pings = 0
@@ -212,6 +215,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  document.documentElement.removeAttribute('data-motion')
 })
 
 const spot = (call: string, lat: number, lon: number, heardMe: boolean): MapSpot =>
@@ -584,6 +588,27 @@ describe('Globe3D spots keep their DOM nodes across a snapshot', () => {
       r.container.querySelector('.map-hover')?.textContent,
       'the dot is held by what it DRAWS, so its tooltip must be read live, not frozen at 1m',
     ).toContain('2m ago')
+  })
+
+  it('a spot, now a spark in its pool of light, is still one element to point at and to press', async () => {
+    const picked = vi.fn()
+    let r!: ReturnType<typeof render>
+    await act(async () => {
+      r = render(<Globe3D {...props(feed(60, 50), ROSTER)} onSelectCall={picked} />)
+    })
+    const [first] = dots(r)
+    await act(async () => {
+      fireEvent.mouseEnter(first)
+    })
+    expect(r.container.querySelector('.map-hover')?.textContent, 'the same card as before').toContain('DL1AA')
+    await act(async () => {
+      fireEvent.mouseLeave(first)
+    })
+    expect(r.container.querySelector('.map-hover')).toBeNull()
+    await act(async () => {
+      fireEvent.click(first)
+    })
+    expect(picked.mock.calls).toEqual([['DL1AA']])
   })
 
   it('POSITIVE CONTROL — a dot that moves, and a spot that ages off, do rebuild', async () => {
