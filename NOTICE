@@ -1857,6 +1857,13 @@ operators and communities who provide them:
   The scores carry the server's own attribution of the data they are built from (PSK Reporter),
   which Nexus shows as given; none of its data is redistributed with the app.
 
+### FreeDV station list
+
+With "Show stations from the FreeDV list" on, Nexus reads the list of stations of the FreeDV
+project's server, qso.freedv.org, as a viewer. The connection is written from the project's
+published document (freedv/freedv-backend, docs/reporting-protocol.md). No FreeDV code is used
+for this list.
+
 ---
 
 ## License compatibility
