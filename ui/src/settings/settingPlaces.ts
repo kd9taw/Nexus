@@ -280,6 +280,7 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
   hrdUdpAddr: at('hrd-logging', 'settings.integrations.hrdAddr.label'),
   pskreporter: at('spot-sources', { name: 'PSK Reporter' }),
   clusterEnabled: at('spot-sources', 'settings.integrations.clusterSpots.label'),
+  freedvList: at('spot-sources', 'settings.integrations.freedvList.label'),
   beacon: at('digital-ft8-ft4', 'settings.digital.beacon.label'),
   harqEnabled: at('digital-ft8-ft4', 'settings.digital.harq.label'),
   autoLog: at('digital-ft8-ft4', 'settings.digital.autoLog.label'),

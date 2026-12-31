@@ -844,6 +844,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     onSelect,
     // Full work path from the pop-out too (`workNeed`, above).
     onWork: workNeed,
+    freedvList: settings?.freedvList === true,
   }
 
   if (panel === 'needed') {

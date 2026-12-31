@@ -524,6 +524,7 @@ pub(crate) const SETTINGS_ROWS: &[Row<Settings>] = &[
     ("wsjtx-udp",             "wsjtxUdp",            |s| Safe::Yes(s.wsjtx_udp)),
     ("pskreporter",           "pskreporter",         |s| Safe::Yes(s.pskreporter)),
     ("cluster",               "clusterEnabled",      |s| Safe::Yes(s.cluster_enabled)),
+    ("freedv-list",           "freedvList",          |s| Safe::Yes(s.freedv_list)),
     ("aprs-is",               "aprsIsEnabled",       |s| Safe::Yes(s.aprs_is_enabled)),
     ("cat-broker",            "catBroker",           |s| Safe::Yes(s.cat_broker)),
     ("tci-server",            "tciServer",           |s| Safe::Yes(s.tci_server)),

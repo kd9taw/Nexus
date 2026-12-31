@@ -3,6 +3,7 @@
 
 import type { NeedAlert, NeedTag } from './types'
 import { bandOk, privilegeOk, searchMatcher, stateOk } from './spotFilters'
+import { RADEV2 } from './features/freedvList'
 
 /** Need-type filter buckets surfaced in the filter bar. */
 export type NeedTypeFilter =
@@ -26,10 +27,20 @@ export type NeedTypeFilter =
 export type ModeClass = 'Digital' | 'CW' | 'Phone'
 export const MODE_CLASSES: readonly ModeClass[] = ['Digital', 'CW', 'Phone']
 
+/** What a mode chip names: a class, or RADEV2, which the awards count as Phone and the board lists apart. */
+export type ModeChip = ModeClass | typeof RADEV2
+export const MODE_CHIPS: readonly ModeChip[] = [...MODE_CLASSES, RADEV2]
+
 /** Per-mode visibility — the operator ticks the modes they actually operate. Independent
  * per mode (multi-select), so a non-CW op can show Phone+Digital and hide CW. */
-export type ModeSet = Record<ModeClass, boolean>
-export const ALL_MODES_ON: ModeSet = { Digital: true, CW: true, Phone: true }
+export type ModeSet = Record<ModeChip, boolean>
+export const ALL_MODES_ON: ModeSet = { Digital: true, CW: true, Phone: true, RADEV2: true }
+
+/** The mode a row shows, sorts by and is searched by: RADEV2 for a station from the FreeDV list, else its own
+ *  `mode`. That one stays Phone, which is what a click, the awards and the license go by. */
+export function shownMode(a: Pick<NeedAlert, 'mode' | 'rule'>): string {
+  return a.rule === 'freedvList' ? RADEV2 : a.mode
+}
 
 export interface NeededFilters {
   needTypes: NeedTypeFilter[]  // multi-select; empty = All. Never contains 'all'.
@@ -98,7 +109,7 @@ export function filterAlerts(alerts: NeedAlert[], filters: NeededFilters, query 
     // What a need row holds that a search can mean: call, entity, mode and the exact mode it was
     // heard in (the Spots row's mode and submode), band, frequency. A need has no spotter.
     const freq = a.freqMhz != null ? a.freqMhz.toFixed(4) : ''
-    if (search && !search([a.call, a.entity, a.mode, a.exactMode ?? '', a.band, freq])) {
+    if (search && !search([a.call, a.entity, shownMode(a), a.mode, a.exactMode ?? '', a.band, freq])) {
       return false
     }
 
@@ -124,9 +135,9 @@ export function filterAlerts(alerts: NeedAlert[], filters: NeededFilters, query 
     // class always shows, so the board never silently swallows a need it can't classify).
     // RTTY/FT8/FT4/JTTY are Digital submodes (no separate chip), so the Digital toggle governs them. ----
     const cls = (
-      a.mode === 'RTTY' || a.mode === 'FT8' || a.mode === 'FT4' || a.mode === 'JTTY' ? 'Digital' : a.mode
-    ) as ModeClass
-    if (MODE_CLASSES.includes(cls) && !filters.modes[cls]) return false
+      a.mode === 'RTTY' || a.mode === 'FT8' || a.mode === 'FT4' || a.mode === 'JTTY' ? 'Digital' : shownMode(a)
+    ) as ModeChip
+    if (MODE_CHIPS.includes(cls) && !filters.modes[cls]) return false
 
     return true
   })

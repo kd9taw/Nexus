@@ -39,6 +39,7 @@ import { SpotDialog } from './SpotDialog'
 import { WorkedWindowSelect, isWorkedWindow, workedWithin, type WorkedWindow } from './WorkedWindowSelect'
 import { setPounceSpotterFilter } from '../api'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
+import { RADEV2 } from '../features/freedvList'
 
 type SortKey = 'age' | 'call' | 'entity' | 'state' | 'band' | 'freq' | 'mode'
 
@@ -957,9 +958,11 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
                 <span
                   className={`np-mode-col np-mode-${s.mode.toLowerCase()}`}
                   title={
-                    s.submode
-                      ? t('spots.row.mode.submode.title', { submode: s.submode, mode: s.mode })
-                      : t('spots.row.mode.title', { mode: s.mode })
+                    s.freedv && s.submode && s.submode !== RADEV2
+                      ? t('spots.freedv.mode.title', { mode: s.submode })
+                      : s.submode
+                        ? t('spots.row.mode.submode.title', { submode: s.submode, mode: s.mode })
+                        : t('spots.row.mode.title', { mode: s.mode })
                   }
                 >
                   {s.submode ?? s.mode}

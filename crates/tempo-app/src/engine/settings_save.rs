@@ -163,6 +163,7 @@ not_transmitting! {
     pskreporter,
     // The spot networks.
     cluster_enabled,
+    freedv_list,
     cluster_host,
     cluster_hosts,
     cluster_ssid,

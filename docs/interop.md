@@ -283,6 +283,7 @@ ClubLog, eQSL, and HRDLog.net).
 | HRD Logbook forwarding | Nexus → HRD | `127.0.0.1:2333` (UDP) | `hrd_logging` / `hrd_udp_addr` | no |
 | PSK Reporter | Nexus → PSKR | `report.pskreporter.info:4739` (UDP) | `pskreporter` | **yes** |
 | DX cluster / RBN | node → Nexus | two of nine built-in nodes (Telnet) | `cluster_nodes_auto` / `cluster_hosts` | **yes** |
+| FreeDV list | server → Nexus | `qso.freedv.org:443` (WebSocket over TLS, as a viewer that sends no callsign) | `freedv_list` | no |
 
 ## Logbook format
 

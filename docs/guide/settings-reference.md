@@ -3201,6 +3201,14 @@ doesn't cry wolf.
   the event ends.
 - **DX Cluster / RBN spots** — "Surface 'new ones' from the Reverse Beacon
   Network on the Needed board + Conditions." Takes effect on restart.
+- **Show stations from the FreeDV list** — off by default. "Nexus connects to
+  qso.freedv.org, the FreeDV project’s server, and only reads its list of stations. The
+  server sees your internet address, as any server does, and your version of Nexus. Your
+  callsign and location are not sent." You are not on the list yourself, and other stations do
+  not see that you are reading it. While it is on, a line under it says how many stations are
+  connected and how many of them are sending, or when Nexus tries again if the server cannot be
+  reached. Two Nexus windows on one computer share one connection. What you see of it is under
+  [Spots ▸ FreeDV stations](spots.md#freedv-stations).
 - **Phone/SSB cluster nodes** — human DX-cluster nodes for SSB/phone spots, since
   RBN only carries CW and digital. Two choices:
   - **Pick working nodes automatically (recommended)**, the default. "Nexus keeps

@@ -55,7 +55,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'logToStation', 'sharedLogNotTaken', 'sharedLogOverview', 'shareStationLog', 'stopLoggingToHome', 'stopSharingStationLog',
   'getDisplayMetrics', 'getDxccChart', 'getDxccEntities', 'getDxccEntityContinents', 'getDxccEntityLocations',
   'getDxccEntityNames', 'getDxpedWindows', 'getFastPower', 'getFccStatesStatus', 'getFdRulesStatus', 'getFdRuleset',
-  'getFeedHealth', 'getFreqMarkers', 'getGettingOut', 'getIotaGroups', 'getIotaIslands', 'getIotaListStatus',
+  'getFeedHealth', 'getFreedvListStatus', 'getFreqMarkers', 'getGettingOut', 'getIotaGroups', 'getIotaIslands', 'getIotaListStatus',
   'getIotaOffer', 'getIssPass', 'getJourney', 'getJs8State', 'getJttyState', 'getKc2gMuf', 'getKpForecast',
   'getLicensedBandPlan', 'getLogStats', 'getLogTimeline', 'getLotwUsersStatus', 'getMeters', 'getMoonStatus',
   'getNeedAlerts', 'getOpeningsLog', 'getOsnBands', 'getOsnCardState', 'getOsnDxcc', 'getOsnFiguresState', 'getOsnNotices', 'getOsnReach', 'getOsnScores', 'getOsnStationPreview', 'getOsnView', 'getOtaMapSpots', 'getOtaSpots', 'getPathOutlook', 'getPathRegions', 'getPca',
