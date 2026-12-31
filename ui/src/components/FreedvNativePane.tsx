@@ -141,6 +141,8 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKey
   const live = status === 'receiving' || status === 'squelched'
   const down = status === 'absent' || status === 'gaveUp' || status === 'restarting' || status === 'starting'
   const tx = status === 'transmitting'
+  // In place of "Receiving" and not in a line of its own, so that nothing in the pane moves.
+  const noCall = status === 'receiving' && n.callOverdue
   const snr = live ? n.snrDb : null
   const offset = live && n.offsetHz != null ? Math.round(n.offsetHz) : null
   // The slider follows the hand; the station's answer takes it back.
@@ -177,7 +179,7 @@ export function FreedvNativePane({ native: n, mycall, dialMhz, canTune, radioKey
         <div className="fdv-main">
           <p className="fdv-status">
             <span className="fdv-dot" aria-hidden="true" />
-            <strong role="status">{statusWords(n, status, now)}</strong>
+            <strong role="status" data-quiet={noCall ? '' : undefined} title={noCall ? t('phone.freedvNative.callOverdue.title') : undefined}>{noCall ? t('phone.freedvNative.callOverdue') : statusWords(n, status, now)}</strong>
             {live && n.liveCall && (
               <>
                 <span className="fdv-call mono" data-once={n.liveCallSure ? undefined : ''}>{n.liveCall}</span>

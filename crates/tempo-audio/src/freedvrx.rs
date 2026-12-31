@@ -95,6 +95,10 @@ struct Rec {
     /// At [`REC_RATE`].
     voice: VecDeque<f32>,
 }
+/// So many statuses in sync, 15 s, and no call: the radio may be tuned wrong. The call is sent every 4.5 s.
+/// Measured, a signal tuned right brings it at one of the first three times, so within 13.5 s, also a weak
+/// one: 5 of 3,456 weak, fading or broken overs took longer than 15 s, and 455 longer than 12.
+const OVERDUE: u32 = 750;
 
 /// The radio loop's end of it.
 pub struct FreedvRx {
@@ -590,6 +594,8 @@ struct Station {
     offset_hz: f32,
     mistuned: i8,
     squelch_open: bool,
+    /// Statuses in sync without a break.
+    synced: u32,
     call: Option<Call>,
     /// The call of the over that ended last, if it was sure.
     ended_call: Option<String>,
@@ -649,6 +655,11 @@ impl Station {
             }
         }
         self.in_sync = s.in_sync;
+        self.synced = if s.in_sync {
+            self.synced.saturating_add(1)
+        } else {
+            0
+        };
         self.mistuned = if s.in_sync { 0 } else { s.mistuned };
         let hold = if self.squelch_open {
             SQUELCH_HOLD_DB
@@ -728,6 +739,7 @@ impl Station {
     /// No station is known, and no call.
     fn lose(&mut self) {
         (self.in_sync, self.squelch_open, self.mistuned) = (false, false, 0);
+        self.synced = 0;
         (self.call, self.ended_call) = (None, None);
         self.speech.clear();
     }
@@ -760,6 +772,7 @@ impl Station {
             snr_db: self.in_sync.then_some(self.snr_db),
             offset_hz: self.in_sync.then_some(self.offset_hz),
             mistuned: self.mistuned,
+            call_overdue: self.callsigns && self.call.is_none() && self.synced >= OVERDUE,
             over_ended_unix: ended.map(|(at, _)| *at),
             over_ended_call: ended.and_then(|(_, call)| call.clone()),
             squelch_open: self.squelch_open,

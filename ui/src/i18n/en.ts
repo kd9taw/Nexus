@@ -15639,6 +15639,8 @@ export const EN = {
   'phone.freedvNative.listening': "Listening. No RADEV2 signal.",
   'phone.freedvNative.receiving': "Receiving",
   'phone.freedvNative.squelched': "Receiving, below your squelch: silent",
+  'phone.freedvNative.callOverdue': "No callsign yet. Garbled? Tune ±100 Hz",
+  'phone.freedvNative.callOverdue.title': "RADEV2 is in sync, but no callsign has come for 15 s. If the voice is garbled, the radio is probably tuned wrong: tune about 100 Hz up or down. If the voice is clear, all is well.",
   'phone.freedvNative.overEnded': "{{call}} finished.",
   'phone.freedvNative.overEnded.noCall': "The station finished.",
   'phone.freedvNative.transmitting': "Transmitting {{clock}}",

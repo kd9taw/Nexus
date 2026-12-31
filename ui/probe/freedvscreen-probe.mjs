@@ -25,6 +25,9 @@
 //   (h) A PRESS ON PTT THAT THE STATION REFUSES IN RADEV2 (no call set, the longest reason), in every language: no ON AIR while
 //       it is held, no key sent, the reason whole on screen and over none of PTT, Tune and Stop TX; the release goes out. With
 //       nothing against it the same press keys, in RADEV2 and in SSB.
+//   (i) NO CALLSIGN AFTER 15 S IN SYNC, in every language and text size: the line stands whole in the status line, and no
+//       row of the pane moves as it comes. With Larger text the signal, which shares that line, goes under it; the rows
+//       below are out of view there.
 // THE CONTROLS, run every time: a dock made one line taller in FreeDV must be caught by (a), the mode group made to
 // hold its six in one line by (c), a label held to 3em by (d), a title that cannot drop its rest by (d), and a line too
 // long for the row by (f), and a Stop TX that is covered or dead by (g).
@@ -117,6 +120,15 @@ const PANE = `(() => {
   if (slow) range.selectNodeContents(slow)
   const slowLines = slow ? new Set([...range.getClientRects()].map((q) => Math.round(q.top))).size : 0
   return { slowLines, said: root.querySelector('.fdv-status strong').textContent, title, status: whole(root.querySelector('.fdv-status')), signal: whole(root.querySelector('[role="meter"]')), mic: whole(root.querySelector('.fdv-mic')), cut, over, wide: root.scrollWidth > root.clientWidth + 1, body: Math.round(body.height), need: root.scrollHeight }
+})()`
+/** Where each row of the pane stands, and the status. */
+const ROWS = `(() => {
+  const rows = [...document.querySelectorAll('.fdv-main > *, .fdv-heardbox')]
+  const s = document.querySelector('.fdv-status strong')
+  if (!s) return null
+  const px = (n) => Math.round(n * 10) / 10
+  const end = Math.min(s.closest('.pane-body').getBoundingClientRect().bottom, document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock').getBoundingClientRect().top)
+  return { line: px(rows[0].getBoundingClientRect().height), seen: rows.filter((e) => e.getBoundingClientRect().bottom <= end + 1).length, said: s.textContent, wide: px(s.getBoundingClientRect().width), room: px(s.parentElement.getBoundingClientRect().width), at: rows.map((e) => { const r = e.getBoundingClientRect(); return [px(r.left), px(r.top), px(r.width), px(r.height)].join(' ') }).join(' | ') }
 })()`
 const MODES = `(() => {
   const g = document.querySelector('.ph-mode-six')
@@ -268,6 +280,17 @@ try {
       await p.close()
     })), 3)
 
+    console.log('(i) no callsign after 15 s in sync, every language: nothing in the pane moves as the line comes')
+    await pool([...LOCALES.flatMap((l) => ['normal', 'large', 'larger'].map((t) => [l, t, FLOOR])), ...[MID, FHD].map((s) => ['de', 'normal', s])].map(([locale, text, size]) => async () => {
+      const p = await open(size, { freedv: native('in sync', { offsetHz: 0 }), locale, text })
+      const was = await app.settle(p, ROWS)
+      await p.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native('call overdue')))})`)
+      await sleep(700)
+      const [is, m] = [await app.settle(p, ROWS), await app.settle(p, PANE)]
+      check(was && is && is.said !== was.said && /100 Hz/.test(is.said) && (text === 'larger' ? was.seen === 2 && is.line === was.line : is.at === was.at) && m.status && m.cut.length === 0 && m.over.length === 0, `${css(size)} ${locale} text ${text}: ${is?.said}`, JSON.stringify([was, is, m]))
+      await p.close()
+    }), 3)
+
     console.log('(d) on 80 m, the band with the most channels, every language')
     await pool(LOCALES.flatMap((locale) => ['normal', 'larger'].map((text) => async () => {
       const p = await open(FLOOR, { freedv: native('call heard'), radio: { dialMhz: 3.64, band: '80m' }, locale, text })
@@ -377,6 +400,11 @@ try {
     check(m.side || m.bad.length > 0, 'control: six buttons held in one line are caught by (c)')
     await plant('.fdv-status * { max-width: 3em !important; white-space: nowrap !important; overflow: hidden !important }')
     check((await app.settle(c, PANE)).cut.length > 0, 'control: a cut label is caught by (d)')
+    await plant('.fdv-status > strong[data-quiet]::after { content: " and more words than the line has room for" }')
+    const quiet = await app.settle(c, ROWS)
+    await c.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native('call overdue')))})`)
+    await sleep(700)
+    check((await app.settle(c, ROWS)).at !== quiet.at, 'control: a line too long for the status line is caught by (i)')
     await plant('.pane-title-long { flex: none !important; flex-wrap: nowrap !important; width: 9em !important }')
     check(/CUT/.test((await app.settle(c, PANE)).title), 'control: a title cut through is caught by (d)')
     await c.close()

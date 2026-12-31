@@ -12017,6 +12017,8 @@ export const RU: PartialCatalog = {
   "phone.freedvNative.listening": "Прослушивание. Сигнала RADEV2 нет.",
   "phone.freedvNative.receiving": "Приём",
   "phone.freedvNative.squelched": "Приём ниже порога шумоподавителя: без звука",
+  "phone.freedvNative.callOverdue": "Нет позывного. Искажено? ±100 Hz",
+  "phone.freedvNative.callOverdue.title": "RADEV2 синхронизирован, но за 15 с позывной не пришёл. Если голос искажён, радио, вероятно, настроено неточно: перестройтесь примерно на 100 Hz вверх или вниз. Если голос чистый, всё в порядке.",
   "phone.freedvNative.overEnded": "{{call}} закончил передачу.",
   "phone.freedvNative.overEnded.noCall": "Станция закончила передачу.",
   "phone.freedvNative.transmitting": "Передача {{clock}}",

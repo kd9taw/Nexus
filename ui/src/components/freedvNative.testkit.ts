@@ -34,6 +34,7 @@ export const idleFreedv = (now: number): FreedvNative => ({
   snrDb: null,
   offsetHz: null,
   mistuned: 0,
+  callOverdue: false,
   overEndedUnix: null,
   overEndedCall: null,
   squelchOpen: false,
@@ -64,6 +65,8 @@ export const freedvStates = (now: number): Record<string, Partial<FreedvNative>>
   listening: {},
   mistuned: { mistuned: 1 },
   'in sync': { ...sync },
+  // Tuned about 125 Hz off: sync, a good signal, and an offset that says it is right.
+  'call overdue': { ...sync, offsetHz: 0, callOverdue: true },
   'call heard': { ...sync, liveCall: 'K1ABC', liveCallSure: true, heard: HEARD(now) },
   'call uncertain': { ...sync, liveCall: 'K1ABC', heard: HEARD(now).map((h) => (h.call === 'K1ABC' ? { ...h, times: 3, uncertain: true } : h)) },
   'over ended': { overEndedUnix: now - 1, overEndedCall: 'K1ABC', heard: HEARD(now) },

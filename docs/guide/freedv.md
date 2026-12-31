@@ -28,6 +28,13 @@ wait for it again, or listen for it by voice. A click on a call puts it in the l
 logged as **FreeDV** while RADEV2 is on: that is this mode's name in ADIF, the format logs are kept
 in. Nexus logs nothing by itself.
 
+**No callsign yet. Garbled? Tune ±100 Hz** stands in place of **Receiving** when RADEV2 has been in sync
+for 15 seconds without a break and no callsign has come. A radio tuned about 100 to 150 Hz off can do
+that: the panel shows sync, a good signal and hardly any tuning error, but the voice is garbled and no
+callsign ever comes. Tune about 100 Hz up or down until the voice is clear. Nexus does not move the dial
+by itself. If the voice is clear already, there is nothing to do: the station may send no callsign. The
+line goes when a callsign comes, when the signal goes, and when you tune.
+
 **To talk,** you need a microphone at the station's computer and a radio that takes its transmit audio
 from the computer, as it does for FT8:
 

@@ -10208,6 +10208,8 @@ export const JA: PartialCatalog = {
   "phone.freedvNative.listening": "受信待ち。RADEV2の信号はありません。",
   "phone.freedvNative.receiving": "受信中",
   "phone.freedvNative.squelched": "受信中 (スケルチ以下のため無音)",
+  "phone.freedvNative.callOverdue": "コール未受信。乱れるなら±100 Hz同調",
+  "phone.freedvNative.callOverdue.title": "RADEV2は同期していますが、15秒間コールサインが届いていません。音声が乱れている場合は、周波数がずれている可能性があります。約100 Hz上か下へ同調してください。音声が明瞭なら問題ありません。",
   "phone.freedvNative.overEnded": "{{call}}の送信が終わりました。",
   "phone.freedvNative.overEnded.noCall": "相手局の送信が終わりました。",
   "phone.freedvNative.transmitting": "送信中 {{clock}}",

@@ -9457,6 +9457,8 @@ export const DE: PartialCatalog = {
   "phone.freedvNative.listening": "Hört zu. Kein RADEV2-Signal.",
   "phone.freedvNative.receiving": "Empfang",
   "phone.freedvNative.squelched": "Empfang unter deiner Rauschsperre: stumm",
+  "phone.freedvNative.callOverdue": "Noch kein Rufzeichen. Verzerrt? ±100 Hz",
+  "phone.freedvNative.callOverdue.title": "RADEV2 ist synchron, aber seit 15 s kam kein Rufzeichen. Ist die Stimme verzerrt, ist das Funkgerät wahrscheinlich falsch abgestimmt: etwa 100 Hz höher oder tiefer abstimmen. Ist die Stimme klar, ist alles in Ordnung.",
   "phone.freedvNative.overEnded": "{{call}} ist fertig.",
   "phone.freedvNative.overEnded.noCall": "Die Station ist fertig.",
   "phone.freedvNative.transmitting": "Sendet {{clock}}",

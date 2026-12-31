@@ -57,6 +57,9 @@ pub struct FreedvNativeDto {
     pub offset_hz: Option<f32>,
     /// A signal too far off to lock: 1 above, -1 below.
     pub mistuned: i8,
+    /// In sync for so long that a call would have come from a signal that is tuned right. About 100 Hz
+    /// off there is sync, a good signal and an offset near 0 too, but a garbled voice and never a call.
+    pub call_overdue: bool,
     /// When the other station's over last ended with its end signal, and whose it was, when that is
     /// sure enough to be said.
     pub over_ended_unix: Option<i64>,

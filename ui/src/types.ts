@@ -7883,6 +7883,9 @@ export interface FreedvNative {
   offsetHz: number | null
   /** A signal is there but too far off to lock: 1 above, -1 below, 0 none. */
   mistuned: -1 | 0 | 1
+  /** In sync for 15 s without a break and without a call: a signal tuned right brings its call sooner, one tuned
+   *  about 100 Hz off never does, and its voice is garbled. */
+  callOverdue: boolean
   /** When the other station's over last ended, and whose it was. */
   overEndedUnix: number | null
   overEndedCall: string | null
