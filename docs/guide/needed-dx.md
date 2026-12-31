@@ -80,6 +80,9 @@ believes the station is reachable from your QTH:
   PSK Reporter heard them,
 - *"decoded by YOUR radio on this band"* — you heard them yourself,
 - *"spotted by 2 near skimmers"* — nearby RBN skimmers spotted them.
+- *"heard by K9LC (EN52, 26 km)"* on a **RADEV2** row — that station says on the FreeDV list that it
+  decoded them. *"on the FreeDV list, sending; nobody reports hearing it"* — their own program says
+  that they are sending, and no more than that is known.
 
 Spots age out at 15 minutes, and each row shows its age, so you're never chasing
 a station that left twenty minutes ago.
@@ -152,6 +155,9 @@ path is genuinely plausible for you:
 - **VHF needs require at least two distinct near receivers** *and* a far
   transmitter, so a single superstation can never light up 6 m for you.
 - **Cluster spots on VHF need two near spotters.**
+- **RADEV2 stations from the FreeDV list follow the cluster spots' rules:** on HF somebody on your
+  continent decoded them, or they are on it themselves and sent within the last ten minutes; on VHF
+  two near stations decoded them.
 - The **"getting out" inference** (your signal is reaching region X) is **disabled on VHF entirely**,
   where Es-patch disjointness makes it invalid.
 
@@ -196,7 +202,12 @@ Filters persist across restarts. **Filter** opens the chips, in these groups:
   add rows; a Hide chip takes every row with that tag off the board, whatever else it needs.
 - **Band** — 160 m through 2 m, multi-select, each with the number of rows on it now. Selected
   means *show only these*.
-- **Mode class** — Digital, CW, Phone.
+- **Mode class** — Digital, CW, Phone. A fourth chip, **RADEV2**, stands beside them while
+  [**Show stations from the FreeDV list**](settings-reference.md#where-spots-come-from-and-who-hears-you)
+  is on or such a row is on the board. It shows and hides the RADEV2 stations of that list, apart from
+  Phone. Older FreeDV modes are in [Spots](spots.md#freedv-stations) only: FreeDV 3.0, the
+  current version, has RADEV2 alone. To your awards RADEV2 counts as FreeDV, a phone
+  mode, so a country worked with an older FreeDV mode is no new mode here.
 - **State** — one chip for each US state present on the board (VT in the picture); click it
   to show only that state's needs. Rhode Island and Delaware come only from the callsign's
   license, because both are smaller than a grid square.

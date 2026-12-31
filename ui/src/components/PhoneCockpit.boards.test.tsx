@@ -466,7 +466,7 @@ describe('the Needed pane keeps a filter record of its own', () => {
     fireEvent.click(needed.getByRole('button', { name: /^Filter/ }))
     fireEvent.click(needed.getByRole('button', { name: 'CW' }))
     expect(paneCalls()).toEqual(['JA1AAA', 'JA2BBB', 'K1NEED'])
-    expect(JSON.parse(localStorage.getItem('nexus.phone.neededFilters')!).modes).toEqual({ Digital: false, CW: true, Phone: true })
+    expect(JSON.parse(localStorage.getItem('nexus.phone.neededFilters')!).modes).toEqual({ Digital: false, CW: true, Phone: true, RADEV2: true })
     r.unmount()
     render(<Live wiring={wiring} />)
     expect(paneCalls(), 'a restart put the opening default back over the operator’s own pick').toEqual(['JA1AAA', 'JA2BBB', 'K1NEED'])

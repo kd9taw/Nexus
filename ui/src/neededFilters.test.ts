@@ -100,6 +100,7 @@ const only = (m: ModeClass): ModeSet => ({
   Digital: m === 'Digital',
   CW: m === 'CW',
   Phone: m === 'Phone',
+  RADEV2: false,
 })
 
 describe('filterAlerts — mode (multi-select)', () => {
@@ -125,7 +126,7 @@ describe('filterAlerts — mode (multi-select)', () => {
   it('Phone+Digital (CW hidden) drops only CW needs', () => {
     const r = filterAlerts(ALERTS, {
       ...DEFAULT_FILTERS,
-      modes: { Digital: true, CW: false, Phone: true },
+      modes: { Digital: true, CW: false, Phone: true, RADEV2: true },
     })
     expect(r.some((x) => x.mode === 'CW')).toBe(false)
     expect(r.some((x) => x.mode === 'Phone')).toBe(true)
@@ -240,5 +241,27 @@ describe('filterAlerts — hidden types', () => {
     expect(calls({ hiddenTypes: ['wwff'] })).toEqual(['K1ABC', 'N2P', 'W7B', 'JA1X'])
     expect(calls({ hiddenTypes: ['newPark'] })).toEqual(['K1ABC', 'W7B', 'OH0X', 'JA1X'])
     expect(calls({ hiddenTypes: ['pota', 'sota', 'wwff', 'newPark'] })).toEqual(['JA1X'])
+  })
+})
+
+// A RADEV2 station from the FreeDV list is Phone to the awards and to a click, and has a chip of its own.
+describe('filterAlerts — RADEV2 beside Phone', () => {
+  const ssb = { ...a('K1ABC', ['NewBand'], '20m', 'Phone') }
+  const pskr = { ...a('K1PSK', ['NewBand'], '20m', 'Phone'), exactMode: 'FREEDV', rule: 'nearRx' }
+  const rade = { ...a('DL1XYZ', ['NewBand'], '20m', 'Phone'), exactMode: 'FREEDV', rule: 'freedvList' }
+  const calls = (modes: Partial<ModeSet>, query = '') =>
+    filterAlerts([ssb, pskr, rade], { ...DEFAULT_FILTERS, modes: { ...ALL_MODES_ON, ...modes } }, query).map((a) => a.call)
+
+  it.each([
+    [{}, ['K1ABC', 'K1PSK', 'DL1XYZ']],
+    [{ Phone: false }, ['DL1XYZ']],
+    [{ RADEV2: false }, ['K1ABC', 'K1PSK']],
+    [{ Phone: false, RADEV2: false }, []],
+  ])('with %o shows %o', (modes, want) => {
+    expect(calls(modes)).toEqual(want)
+  })
+
+  it('is found by its name', () => {
+    expect(calls({}, 'radev2')).toEqual(['DL1XYZ'])
   })
 })

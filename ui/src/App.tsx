@@ -3989,6 +3989,7 @@ function App() {
         ? handlePointAntenna
         : undefined,
     onOpenSettings: openSettingsAt,
+    freedvList: settings?.freedvList === true,
     phoneSource: feedHealth
       ? {
           status: feedHealth.phoneCluster,

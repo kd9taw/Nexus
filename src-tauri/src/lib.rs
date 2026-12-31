@@ -41696,6 +41696,103 @@ fn cluster_spot_heards(
     out
 }
 
+/// The Needed board's evidence from the FreeDV list: its RADEV2 stations, and no older mode, admitted
+/// by the rules [`cluster_spot_heards`] holds a cluster spot to. On HF one voice on the operator's own
+/// continent, and there a station that sent within the last ten minutes speaks for itself; on VHF two
+/// hearers near the operator and a station far enough to need the band. Judged by the grids the list
+/// carries. The evidence line keeps heard and merely sending apart.
+fn freedv_spot_heards(
+    freedv: &[tempo_net::freedv_list::FreedvSpot],
+    me_ll: Option<(f64, f64)>,
+    my_call: &str,
+    license_class: tempo_app::settings::LicenseClass,
+    now: i64,
+) -> Vec<propagation::Heard> {
+    let km_to = |grid: Option<&str>| {
+        let there = propagation::geo::maidenhead_to_latlon(grid?)?;
+        Some(propagation::geo::haversine_km(me_ll?, there))
+    };
+    let heard = |s: &tempo_net::freedv_list::FreedvSpot| {
+        let (spot, _) = freedv_cluster_spot(s, my_call, now)?;
+        let freq = spot.freq_mhz();
+        let band = propagation::Band::from_mhz(freq)?;
+        let phone = tempo_app::settings::OperatingMode::Phone;
+        if !tempo_app::privileges::tx_allowed(license_class, freq, phone) {
+            return None;
+        }
+        // Nearest first, one whose place is unknown last.
+        let mut by: Vec<_> = s
+            .heard
+            .iter()
+            .map(|h| (h, km_to(h.grid.as_deref())))
+            .collect();
+        by.sort_by(|a, b| {
+            let far = |km: Option<f64>| km.unwrap_or(f64::MAX);
+            far(a.1).total_cmp(&far(b.1))
+        });
+        if band.is_vhf() {
+            by.retain(|(_, km)| km.is_some_and(|km| km <= propagation::near_me_radius_km(band)));
+            let dx = km_to(s.grid.as_deref())?;
+            let past = propagation::vhf_max_terrestrial_km(band).is_some_and(|max| dx > max);
+            if by.len() < 2 || dx < propagation::VHF_MIN_DX_KM || past {
+                return None;
+            }
+        } else {
+            let mut voices: Vec<&str> = by.iter().map(|(h, _)| h.call.as_str()).collect();
+            if s.sending || s.sent_ago.is_some() {
+                voices.push(&s.call);
+            }
+            propagation::hf_admit_spotters(&voices, my_call)?;
+        }
+        let who = |(h, km): &(&tempo_net::freedv_list::Hearer, Option<f64>)| {
+            let at = [h.grid.clone(), km.map(propagation::geo::km_token)];
+            let at: Vec<_> = at.into_iter().flatten().collect();
+            if at.is_empty() {
+                h.call.clone()
+            } else {
+                format!("{} ({})", h.call, at.join(", "))
+            }
+        };
+        let evidence = if by.is_empty() {
+            let how = if s.sending { "sending" } else { "sent" };
+            format!("on the FreeDV list, {how}; nobody reports hearing it")
+        } else {
+            let first: Vec<_> = by.iter().take(3).map(who).collect();
+            let more = match by.len().saturating_sub(3) {
+                0 => String::new(),
+                n => format!(" +{n} more"),
+            };
+            format!("heard by {}{more}", first.join(" + "))
+        };
+        Some(propagation::Heard {
+            call: s.call.to_ascii_uppercase(),
+            band: band.label().to_string(),
+            // What the log calls the contact, so that one worked is one no longer needed.
+            mode: "FREEDV".to_string(),
+            freq_mhz: Some(freq),
+            admitted_at: i64::try_from(spot.received_unix).ok(),
+            rule: propagation::needalert::rule::FREEDV_LIST,
+            evidence: Some(evidence),
+            grid: s.grid.clone(),
+            us_state: None,
+            iota: None,
+        })
+    };
+    let radev2 = freedv.iter().filter(|s| s.mode == "RADEV2");
+    radev2.filter_map(heard).collect()
+}
+
+/// The list's stations among the others `heard`. FreeDV's programs report to PSK Reporter too, by the
+/// band and as FREEDV: one station is one row, and the list's has the frequency and the mode.
+fn join_freedv_heards(heard: &mut Vec<propagation::Heard>, freedv: Vec<propagation::Heard>) {
+    let listed = |h: &propagation::Heard| {
+        let same = |f: &propagation::Heard| f.call == h.call && f.band == h.band;
+        h.mode == "FREEDV" && freedv.iter().any(same)
+    };
+    heard.retain(|h| !listed(h));
+    heard.extend(freedv);
+}
+
 /// Need-aware spotting: rank the stations WORKABLE FROM HERE RIGHT NOW by award
 /// value (new DXCC / CQ zone / band-slot / mode). Crucially, the value is the bands
 /// you're NOT tuned to — so the evidence is EMPIRICAL near-me reception, not a
@@ -43569,6 +43666,10 @@ fn read_need_alerts(
             license_class,
         ));
     }
+    // The FreeDV list's stations: `spots` has none in an unassisted entry.
+    let freedv = freedv_list::spots();
+    let freedv = freedv_spot_heards(&freedv, me_ll, &snap.mycall, license_class, now);
+    join_freedv_heards(&mut heard, freedv);
     // A station this radio is decoding scores the grid it sent on the air (or none), never a PSK
     // Reporter locator: that is the grid its contact will be credited with.
     propagation::grids_from_own_decodes(&mut heard, &own_decodes);
@@ -43791,6 +43892,10 @@ fn read_need_alerts(
             a.admitted_at = h.admitted_at;
             a.evidence = h.evidence.clone();
             a.state = h.us_state.as_ref().map(|(state, _)| state.clone());
+            // Its WATCH tag says why it is here; this, that its mode is RADEV2.
+            if h.rule == propagation::needalert::rule::FREEDV_LIST {
+                a.rule = h.rule.to_string();
+            }
             alerts.push(a);
         }
         alerts.sort_by(|x, y| y.priority.cmp(&x.priority));

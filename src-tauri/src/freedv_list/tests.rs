@@ -503,3 +503,167 @@ fn the_switches_reach_the_list() {
         "a changed callsign returns early, and is nothing to the list"
     );
 }
+
+/// What the Needed board takes from `list`: each station's call and evidence line.
+fn needed(list: &[FreedvSpot]) -> Vec<(String, String)> {
+    heards(list, tempo_app::settings::LicenseClass::General)
+        .into_iter()
+        .map(|h| (h.call, h.evidence.unwrap()))
+        .collect()
+}
+
+fn heards(
+    list: &[FreedvSpot],
+    class: tempo_app::settings::LicenseClass,
+) -> Vec<propagation::Heard> {
+    let me = propagation::geo::maidenhead_to_latlon("EN52");
+    crate::freedv_spot_heards(list, me, "W9XYZ", class, 1_800_000_000)
+}
+
+#[test]
+fn the_needed_board_takes_radev2_by_the_rules_of_a_cluster_spot() {
+    let older = |mode: &str| FreedvSpot {
+        mode: mode.into(),
+        ..spot("K1OLD")
+    };
+    let list = [
+        // Its own word is a voice where it is: on this continent, not from another.
+        spot("K1AAA"),
+        spot("DL1AAA"),
+        FreedvSpot {
+            sending: false,
+            sent_ago: Some(240),
+            ..spot("K1BBB")
+        },
+        // Heard here, heard there, and heard there while sending here.
+        heard(
+            "DL1BBB",
+            14.236,
+            &[("G4III", "IO91"), ("K9HHH", "EN52")],
+            60,
+        ),
+        heard("DL1CCC", 14.236, &[("G4III", "IO91")], 60),
+        FreedvSpot {
+            sending: true,
+            ..heard("K1CCC", 14.236, &[("G4III", "IO91")], 60)
+        },
+        // Outside a General's phone segment, the operator's own, and the older modes.
+        FreedvSpot {
+            freq_hz: 14_200_000,
+            ..spot("K1DDD")
+        },
+        spot("W9XYZ"),
+        older("RADEV1"),
+        older("700D"),
+    ];
+    let got = needed(&list);
+    let calls: Vec<_> = got.iter().map(|(call, _)| call.as_str()).collect();
+    assert_eq!(calls, ["K1AAA", "K1BBB", "DL1BBB", "K1CCC"]);
+    let nobody = "nobody reports hearing it";
+    assert_eq!(got[0].1, format!("on the FreeDV list, sending; {nobody}"));
+    assert_eq!(got[1].1, format!("on the FreeDV list, sent; {nobody}"));
+    // The nearest leads.
+    assert!(
+        got[2].1.starts_with("heard by K9HHH (EN52, {km:"),
+        "{}",
+        got[2].1
+    );
+    assert!(got[2].1.contains(" + G4III (IO91, {km:"), "{}", got[2].1);
+    let extra = heards(&list, tempo_app::settings::LicenseClass::Extra);
+    assert!(extra.iter().any(|h| h.call == "K1DDD"), "the control");
+}
+
+#[test]
+fn on_vhf_it_takes_two_near_hearers_and_a_far_station() {
+    let near = [("K9HHH", "EN52"), ("K9III", "EN53")];
+    let at = |grid: &str, by: &[(&str, &str)]| {
+        let s = FreedvSpot {
+            grid: Some(grid.into()),
+            sending: true,
+            ..heard("K1AAA", 50.236, by, 60)
+        };
+        needed(&[s]).len()
+    };
+    assert_eq!(at("FN42", &near), 1);
+    assert_eq!(at("FN42", &near[..1]), 0, "one hearer");
+    assert_eq!(at("FN42", &[near[0], ("G4III", "IO91")]), 0, "one near");
+    assert_eq!(at("EN52", &near), 0, "a local");
+    let mut two_meters = heard("DL1AAA", 144.236, &near, 60);
+    two_meters.grid = Some("JO62".into());
+    assert_eq!(needed(&[two_meters]).len(), 0, "past the ground's reach");
+}
+
+/// Its need is judged as the log will have it, FreeDV and a voice mode, and it is a row of its own
+/// beside the same station's SSB, and instead of what PSK Reporter says of the same signal.
+#[test]
+fn a_radev2_row_stands_beside_ssb_and_goes_when_worked() {
+    use propagation::needalert::rule;
+    let board = |log: &propagation::LogNeeds| {
+        let of = |mode: &str, rule| propagation::Heard {
+            call: "DL1BBB".into(),
+            band: "20m".into(),
+            mode: mode.into(),
+            freq_mhz: None,
+            admitted_at: None,
+            rule,
+            evidence: None,
+            grid: None,
+            us_state: None,
+            iota: None,
+        };
+        let mut all = vec![
+            of("Phone", rule::CLUSTER),
+            of("FREEDV", rule::NEAR_RX),
+            propagation::Heard {
+                call: "DL1CCC".into(),
+                ..of("FREEDV", rule::NEAR_RX)
+            },
+        ];
+        let list = [heard("DL1BBB", 14.236, &[("K9HHH", "EN52")], 60)];
+        let general = tempo_app::settings::LicenseClass::General;
+        crate::join_freedv_heards(&mut all, heards(&list, general));
+        // PSK Reporter's word on the same station and band is the list's row, not a second one.
+        let near = |h: &&propagation::Heard| h.mode == "FREEDV" && h.rule == rule::NEAR_RX;
+        let left: Vec<_> = all.iter().filter(near).map(|h| h.call.as_str()).collect();
+        assert_eq!(left, ["DL1CCC"]);
+        let mut rows: Vec<_> = propagation::rank_needs(&all, log, &log.slots())
+            .into_iter()
+            .map(|a| (a.call, a.mode, a.rule, a.exact_mode))
+            .collect();
+        rows.sort();
+        rows
+    };
+    let row = |call: &str, rule: &str, exact: Option<&str>| {
+        let exact = exact.map(str::to_string);
+        (
+            call.to_string(),
+            "Phone".to_string(),
+            rule.to_string(),
+            exact,
+        )
+    };
+    let mut log = propagation::LogNeeds::new();
+    assert_eq!(
+        board(&log),
+        [
+            row("DL1BBB", rule::CLUSTER, None),
+            row("DL1BBB", rule::FREEDV_LIST, Some("FREEDV")),
+            row("DL1CCC", rule::NEAR_RX, Some("FREEDV")),
+        ]
+    );
+    log.add("DL9ZZZ", "20m", "FREEDV", Some("FN42"), None, true);
+    assert!(board(&log).iter().all(|r| r.2 != rule::FREEDV_LIST));
+}
+
+/// The board asks the list, which has nothing for an unassisted entry, and a watched station with
+/// nothing else to give still shows its mode.
+#[test]
+fn the_needed_board_asks_the_list() {
+    let src = include_str!("../lib.rs");
+    let from = &src[src.find("\nfn read_need_alerts(").unwrap()..];
+    let body = &from[..from.find("\n}\n").unwrap()];
+    assert!(body.contains("let freedv = freedv_list::spots();"));
+    assert!(body.contains("join_freedv_heards(&mut heard, freedv);"));
+    let watched = &body[body.find("propagation::watched_alert(").unwrap()..];
+    assert!(watched.contains("if h.rule == propagation::needalert::rule::FREEDV_LIST {"));
+}
