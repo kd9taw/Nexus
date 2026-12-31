@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use tempo_app::engine::{engine_lock, Engine};
 use tempo_app::settings::OperatingMode;
+use tempo_codec::capture_resample::resample_clip;
 
 use crate::aicw_stitch::{pass_gap, Stitcher};
 use crate::service::SHUTDOWN;
@@ -110,7 +111,9 @@ fn run(engine: Arc<Mutex<Engine>>, model_dir: std::path::PathBuf) {
         let win_secs = window.len() as f64 / 12_000.0;
         let end_abs = fed as f64 / 12_000.0;
         let ai = model.as_ref().unwrap();
-        let audio_3200 = deepcw::resample_linear(&window, 12_000, ai.meta.sample_rate);
+        // Low-passed on the way down: with a wide receiver filter the noise and the stations
+        // above 2 kHz would otherwise land on the CW range.
+        let audio_3200 = resample_clip(&window, 12_000, ai.meta.sample_rate);
         let pass_t0 = Instant::now();
         let decoded = ai.decode_timed(&audio_3200);
         let last_pass = pass_t0.elapsed();
