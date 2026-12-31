@@ -14,7 +14,7 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -280,6 +280,8 @@ struct Keys {
     longest: Duration,
     opened: u32,
     lost_the_radio: bool,
+    /// It lost the radio because its process has ended.
+    died: Option<ExitStatus>,
 }
 
 /// `reads`: what Nexus polls between the question and the key. `raw` false = no such question.
@@ -292,13 +294,14 @@ fn keys(
     raw: bool,
     tries: u32,
 ) -> Option<Keys> {
-    let (daemon, radio) = station(model, line)?;
+    let (mut daemon, radio) = station(model, line)?;
     let mut out = Keys {
         failed: Vec::new(),
         keyed_all_the_same: 0,
         longest: Duration::ZERO,
         opened: 0,
         lost_the_radio: false,
+        died: None,
     };
     daemon
         .connect(model)
@@ -307,6 +310,7 @@ fn keys(
         // A new connection each time: the question to these radios ends with its first answer.
         let Some(mut rig) = daemon.connect(model) else {
             out.lost_the_radio = true;
+            out.died = daemon.0.try_wait().unwrap();
             break;
         };
         let opened = radio.lock().unwrap().opened;
@@ -353,24 +357,44 @@ fn keys(
     Some(out)
 }
 
+/// How often a case may start. On a busy computer rigctld 4.7.1 can abort as a connection ends, knob at
+/// rest or not ("libgcc_s.so.1 must be installed for pthread_exit to work"), likely because its
+/// `handle_socket` closes the socket's number three times and shuts another thread's file. Measured at a
+/// load of 38 to 50: 16 of 72 runs of the three tests below.
+const STARTS: u32 = 3;
+
 /// ⭐ A KEY PRESSED AS THE KNOB TURNS IS CONFIRMED, at once and with rigctld's port to the radio left
 /// open, on a cable that echoes and on one that does not: with the knob at rest, and with one or two
 /// frames of its dial ahead of the answer.
 ///
 /// NOT PROMISED: a knob that turns without a stop. A frame on its way as rigctld drops what has come
 /// is cut in two, and can still spoil the next command (the measurement below).
+///
+/// A case whose rigctld died between two keys starts over ([`STARTS`]). What a living one answered, or
+/// did not, is never asked again.
 fn a_turned_knob_costs_no_key(model: Model) {
     for echoes in [false, true] {
         for turned in [0, 1, 2] {
             // Whole frames, so that a busy computer does not stretch them past the wait.
             let line = Line { echoes, byte_us: 0 };
-            let Some(k) = keys(model, line, turned, 0, 0, true, 3) else {
-                return;
-            };
             let case = format!("{}, echo {echoes}, {turned} frames", model.name);
-            assert!(!k.lost_the_radio, "{case}: rigctld lost the radio");
-            assert!(k.failed.is_empty(), "{case}: {:?}", k.failed);
-            assert_eq!(k.opened, 0, "{case}: rigctld opened the port anew");
+            for start in 1..=STARTS {
+                let Some(k) = keys(model, line, turned, 0, 0, true, 3) else {
+                    return;
+                };
+                assert!(k.failed.is_empty(), "{case}: {:?}", k.failed);
+                assert_eq!(k.opened, 0, "{case}: rigctld opened the port anew");
+                if let Some(how) = k.died.filter(|_| start < STARTS) {
+                    // To the real stderr: libtest keeps back what a passing test prints.
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "rigctld_turned_knob: {case}: rigctld died ({how}), start {start} of {STARTS}: starting over"
+                    );
+                    continue;
+                }
+                assert!(!k.lost_the_radio, "{case}: rigctld lost the radio");
+                break;
+            }
         }
     }
 }
