@@ -2851,6 +2851,9 @@ N3FJP, DXKeeper, WSJT-X UDP and the others) and its sharing with the Open Spotti
 uses. An address you had typed for N3FJP, N1MM, DXKeeper, a TCP logger or a club log host is
 cleared too, and has to be typed again. The buttons you press yourself, such as **Upload to
 LoTW**, still work, with the computer's logins.
+**Sync from QRZ** adds every contact of the QRZ
+logbook its key opens: with the station's key, that is the station's contacts, so save the event's
+own key first or leave the button alone.
 
 Two things are not offered in such a window, because they give access to the station: Remote
 and the shared station log. Use the main Nexus window for both. A copy made by **Automatic log

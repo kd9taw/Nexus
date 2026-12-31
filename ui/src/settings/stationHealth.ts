@@ -482,6 +482,8 @@ function remote(r: StationReads): Also {
   if (!r.remote) return say('unknown', t('settings.home.waiting'))
   if (r.now - r.remote.at > READ_STALE_MS) return say('unknown', t('settings.home.notSince', { time: clock(r.remote.at) }))
   const v = r.remote.value
+  // A window on its own logbook has no Remote: not offered there, not a fault.
+  if (v.error === 'ownLogbook') return say('unknown', t('settings.home.notSetUp'))
   if (v.keyRefused || (v.error && v.phase !== 'connected')) return say('bad', t('settings.home.remote.failed'))
   switch (v.phase) {
     case 'connected':

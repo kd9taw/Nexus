@@ -910,3 +910,63 @@ fn a_log_that_goes_missing_after_the_launch_looked_is_not_begun_anew() {
     assert!(why.contains("is not in"), "{why}");
     assert!(!own_folder(&root).exists(), "and makes nothing");
 }
+
+/// ⛔ The question about the log's folder is about the station's. A window on its own logbook starts
+/// when the station's folder is away, and answers nothing about the station's log.
+#[test]
+fn a_window_on_its_own_logbook_is_not_asked_about_the_stations_folder() {
+    let test = "a_window_on_its_own_logbook_is_not_asked_about_the_stations_folder";
+    let Ok(child) = std::env::var(CHILD) else {
+        return in_a_window_of_its_own(test);
+    };
+    let base = crate::config_dir_for(None);
+    let away = config_base().join("drive");
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::create_dir_all(&away).unwrap();
+    crate::write_data_dir_pointer_in(&base, &away).unwrap();
+    std::fs::remove_dir(&away).unwrap();
+    if child == "own" {
+        choose(&config_base(), active_profile(), None, true).unwrap();
+    }
+    let before = picture(&base);
+    let asked = crate::log_folder::ask().is_some();
+    assert_eq!(asked, child == "station", "{child}");
+    assert_eq!(picture(&base), before, "looking changed nothing");
+}
+
+/// ⛔ What other programs sent while the station's log was not open is the station's: a window on its
+/// own logbook leaves it where it waits, for the next window on the station's log.
+#[test]
+fn contacts_held_for_the_stations_log_never_go_into_an_own_logbook() {
+    let test = "contacts_held_for_the_stations_log_never_go_into_an_own_logbook";
+    let Ok(child) = std::env::var(CHILD) else {
+        return in_a_window_of_its_own(test);
+    };
+    let root = config_base();
+    let held = root.join("tempo").join(tempo_app::held_contacts::FILE_NAME);
+    std::fs::create_dir_all(root.join("tempo")).unwrap();
+    // As the question keeps a contact another program logged.
+    let bytes: String = LOG.bytes().map(|b| format!("{b:02x}")).collect();
+    let line = format!(r#"{{"door":"contact","from":"127.0.0.1:50000","bytes":"{bytes}"}}"#);
+    std::fs::write(&held, line + "\n").unwrap();
+    if child == "own" {
+        choose(&root, active_profile(), None, true).unwrap();
+    }
+    let log = crate::log_in_use();
+    prepare(&log).unwrap();
+    let file = crate::logbook_path();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let opened = crate::open_logbook_store(&file, None, &mut |_| {});
+    let mut eng = Engine::new("K2DEF", "FN31", 0);
+    crate::adopt_logbook(&mut eng, &file, opened).unwrap();
+    let engine = std::sync::Mutex::new(eng);
+    crate::log_folder::log_what_was_held(&engine);
+    let mut eng = crate::engine_lock(&engine);
+    eng.flush_log_store(std::time::Duration::from_secs(60))
+        .expect("on disk");
+    drop(eng);
+    let logged = std::fs::read_to_string(&file).unwrap_or_default();
+    let own = child == "own";
+    assert_eq!(logged.contains("W1AW"), !own, "{child}: {logged}");
+    assert_eq!(held.exists(), own, "{child}: what waits is kept");
+}

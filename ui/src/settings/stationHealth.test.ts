@@ -166,6 +166,7 @@ describe('also checked', () => {
     ['connecting', 'remote', { remote: { at: NOW, value: remote('connecting') } }, 'look'],
     ['off', 'remote', { remote: { at: NOW, value: remote('disabled') } }, 'unknown'],
     ['never paired', 'remote', { remote: { at: NOW, value: remote('unpaired') } }, 'unknown'],
+    ['a window on its own logbook, which has no Remote', 'remote', { remote: { at: NOW, value: remote('unpaired', { error: 'ownLogbook' }) } }, 'unknown'],
     ['a stale read', 'remote', { remote: { at: NOW - READ_STALE_MS - 1, value: remote('connected') } }, 'unknown'],
     ['reports on', 'heard', {}, 'unknown'],
     ['reports off', 'heard', { saved: { pskreporter: false } }, 'unknown'],
