@@ -230,7 +230,18 @@ open one.
 Each alert has its own color, the same on every map: a flare's blackout runs from yellow to red, a proton
 event's polar cap is violet, and the aurora is green in a quiet field and a G1 storm, rose in G2, crimson in
 G3 and deep crimson from G4. The aurora goes by the storm measured now, so under a storm watch it stays green
-until the storm is here. On the 3D globe it shimmers slightly, unless your system asks for reduced motion.
+until the storm is here.
+
+**On the 3D globe the layers are light.** The aurora stands on its oval as curtains, where NOAA gives a
+chance of aurora and nowhere else: green with violet tops in a quiet field and a G1 storm, rose tops in
+G2, crimson over a green foot from G3, taller the stronger the storm. Each grid square you hear
+stations in is a soft pool of light, brighter where more are heard and dimmer where you have worked
+them all; a square with a station you need has a second pool in the need's color. Spots are small
+pools in their band's color, and the MUF, a flare and the polar cap are light in their own colors.
+A single spot shows as a fine spark as you zoom in; point at it or click it as on the other maps.
+However many stations are heard, the light never turns white, and the coast, the borders and the
+names read through it. It moves slowly and slightly, stands still when your system asks for reduced
+motion, and on a slow computer it moves less or not at all.
 
 **To turn the aurora off in a storm**, untick **Aurora oval** in the map's Layers panel (**Aurora
 (forecast)** on the 3D globe). In a geomagnetic storm, or with a NOAA storm watch in force, Nexus turns
@@ -245,7 +256,7 @@ right, has the MUF with its trend, **Band conditions** (each band Open, Marginal
 **Outlook** (what is changing, in plain words) and **Modeled band × hour**. On the 3D globe both
 start folded in a window narrower than 1600 pixels; once you open or fold one, it stays as you left
 it. The key in the strip under the map (over the foot of the 3D globe) explains the dots and lines
-that are on.
+that are on; on the 3D globe its samples are small glows, in the same colors.
 
 ![The beam map on the DX chase board, centered on the station: spots as dots, dashed lines to the stations that heard it, the reach rings of the bands, the sun, and the Propagation card open on the right.](../img/manual/connect-map.webp)
 *The beam map with its Propagation card open, Nexus 1.26.0-beta.7. The rings around the station are

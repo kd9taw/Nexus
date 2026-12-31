@@ -277,6 +277,16 @@ describe('the stations heard are pools of light, in the legend’s colors', () =
   })
 })
 
+describe('the key under the globe', () => {
+  it('shows each station color as a small glow, the mark the globe draws, not as a dot', async () => {
+    const r = await mount({ stations: ROSTER })
+    const samples = [...r.container.querySelectorAll('.globe3d-keys .map-legend-dot')]
+    expect(samples).toHaveLength(5)
+    for (const s of samples) expect(s.classList.contains('glow')).toBe(true)
+    expect((samples[0] as HTMLElement).style.background).toContain('radial-gradient')
+  })
+})
+
 describe('a layer off, or its data gone, takes its light with it', () => {
   it('My decodes unticked: no pools for the roster; ticked: there', async () => {
     saveGlobeLayers({ ...loadGlobeLayers(true), decodes: false })

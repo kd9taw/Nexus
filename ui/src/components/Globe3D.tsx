@@ -325,8 +325,6 @@ interface Props {
   onLayerNotes?: (notes: LayerNotes) => void
 }
 
-/** My decodes: a soft white, half as bright as full. A long evening's stand side by side over a whole
- *  country, and at full white that field of dots glared by itself. */
 const GETTING_OUT = '#3ddc6a' // a station that heard ME (matches the 2-D map)
 const PATH_RX = '#8fb8d8' // a station I decoded — the RX arc (matches MapView's PATH_RX)
 
@@ -557,7 +555,7 @@ function Globe3DView({
   onReload,
 }: Props & { onReload: () => void }) {
   // The roster, CONTENT-keyed: App sends a new array on every 300 ms snapshot. The RX arcs, the
-  // decodes cloud and the render-on-demand wake below all read this, so an unchanged roster
+  // decodes' pools of light and the render-on-demand wake below all read this, so an unchanged roster
   // rebuilds nothing and wakes nothing.
   const stations = useStableByKey(stationsProp, JSON.stringify(stationsProp ?? null))
   // The pass readout gives the bird's range in the operator's units.
@@ -580,7 +578,7 @@ function Globe3DView({
   // globe is ready, so anything may call it at any time.
   const kickRef = useRef<() => void>(() => {})
   // Draw exactly ONE frame without waking the loop — for a change that is complete the moment it
-  // is written (a material opacity, a marker position, a rebuilt cloud). No-op while awake.
+  // is written (a material opacity, a marker position, a rebuilt pool of light). No-op while awake.
   const frameRef = useRef<() => void>(() => {})
   const [size, setSize] = useState({ w: 0, h: 0 })
   // On a smaller window both side panels start folded, until the operator opens one.
@@ -1226,7 +1224,7 @@ function Globe3DView({
   }, [ready, sunInk])
 
   // PER-BAND FLARE RINGS — each band's 1 dB (dashed, weakened) and 10 dB (solid, out) line round the
-  // sub-solar point, in the band's colour, just above the flare cloud. One syncLines key per ring;
+  // sub-solar point, in the band's colour, just above the flare's light. One syncLines key per ring;
   // a ring that is gone is cleared by the key it had.
   const flareRingKeys = useRef<string[]>([])
   useEffect(() => {
@@ -1331,7 +1329,7 @@ function Globe3DView({
     }
   }, [show.pca])
 
-  // Sync the space-weather point clouds when their data / toggles / readiness change.
+  // Sync the space-weather pools of light when their data / toggles / readiness change.
   useEffect(() => {
     const g = globeRef.current
     if (!g || !ready) return
@@ -1404,28 +1402,36 @@ function Globe3DView({
   // THE LIGHT'S OWN MOTION, slow and slight: a few uniform writes and ONE frame, at most AMBIENT_RATES[0] times a
   // second, and only while some light is on the globe, the window is seen and motion is wanted. Each such frame is
   // the whole scene and its bloom, so its cost is watched: when the frames take more than AMBIENT_SHARE of the time,
-  // the rate steps down, and a computer that cannot draw them even twice a second gets still light (`ambientRate`).
+  // the rate steps down, and a computer that cannot draw them even once a second gets still light (`ambientRate`).
+  // The frame is drawn in the globe's own animation frame, and a weak graphics card does its work after the calls
+  // return: so the cost is read in the same animation frame behind the draw, once the card has finished (`finish`).
   useEffect(() => {
     if (!ready) return
     let rate: number = AMBIENT_RATES[0]
     let mean = 0
     let id: number | undefined
+    let raf: number | undefined
     const tick = () => {
       id = undefined
       const lit = curtainsRef.current?.visible || Object.values(poolsRef.current).some((m) => m.visible)
-      if (lit && !document.hidden && !motionReduced()) {
+      if (rate > 0 && raf === undefined && lit && !document.hidden && !motionReduced()) {
         const t0 = performance.now()
         lightLook()
         frameRef.current()
-        const ms = performance.now() - t0
-        mean = mean ? mean * 0.8 + ms * 0.2 : ms
-        rate = ambientRate(rate, mean)
+        raf = requestAnimationFrame(() => {
+          raf = undefined
+          globeRef.current?.renderer().getContext().finish?.()
+          const ms = performance.now() - t0
+          mean = mean ? mean * 0.8 + ms * 0.2 : ms
+          rate = ambientRate(rate, mean)
+        })
       }
       if (rate > 0) id = window.setTimeout(tick, 1000 / rate)
     }
     id = window.setTimeout(tick, 1000 / rate)
     return () => {
       if (id !== undefined) window.clearTimeout(id)
+      if (raf !== undefined) cancelAnimationFrame(raf)
     }
   }, [ready, lightLook])
 
@@ -2003,7 +2009,7 @@ function Globe3DView({
     }
   }, [ready, qth, selLat, selLon, stationOutlook, activeBand, show.paths])
 
-  // My decodes + DXpeditions as distinct point clouds.
+  // My decodes, the spots and the DXpeditions as pools of light.
   useEffect(() => {
     const g = globeRef.current
     if (!g || !ready) return
@@ -2073,7 +2079,7 @@ function Globe3DView({
   useEffect(() => {
     kickRef.current()
   }, [arcs, points, sectorFills, show, stationCall, livePass, size.w, size.h])
-  // ONE FRAME: everything this component writes straight into the scene — the point clouds, the
+  // ONE FRAME: everything this component writes straight into the scene — the pools of light, the
   // line overlays and labels, the satellite scene, the sun and the moon, and the 1 s breath.
   useEffect(() => {
     frameRef.current()
@@ -2568,7 +2574,7 @@ function Globe3DView({
           the globe's own canvas was painted over them. */}
       <div className="map-keys globe3d-keys">
         {show.muf && <MufLegend />}
-        <MapLegend />
+        <MapLegend glow />
       </div>
       {paused && <GlobePaused onReload={onReload} />}
       {hover && (

@@ -10,8 +10,12 @@ import { useMemo } from 'react'
 import { sampleLut } from '../colormaps'
 import { t } from '../i18n'
 
-/** `reach`: the Reach from here rings are drawn, so the legend says what they are, and that they are modelled. */
-export function MapLegend({ reach = false }: { reach?: boolean } = {}) {
+/** `reach`: the Reach from here rings are drawn, so the legend says what they are, and that they are modelled.
+ *  `glow`: the 3-D globe's stations are soft light, not dots, so each color's sample is a small glow there. */
+export function MapLegend({ reach = false, glow = false }: { reach?: boolean; glow?: boolean } = {}) {
+  const dot = (hex: string) => (
+    <span className={glow ? 'map-legend-dot glow' : 'map-legend-dot'} style={{ background: glow ? `radial-gradient(circle, ${hex} 0 18%, transparent 72%)` : hex }} />
+  )
   const stops = useMemo(() => {
     return Array.from({ length: 6 }, (_, i) => {
       const [r, g, b] = sampleLut('inferno', i / 5)
@@ -21,23 +25,23 @@ export function MapLegend({ reach = false }: { reach?: boolean } = {}) {
   return (
     <div className="map-legend" aria-hidden="true">
       <span className="map-key">
-        <span className="map-legend-dot" style={{ background: '#ff5d8f' }} />
+        {dot('#ff5d8f')}
         <span>{t('map.legend.newDxcc')}</span>
       </span>
       <span className="map-key">
-        <span className="map-legend-dot" style={{ background: '#f5a524' }} />
+        {dot('#f5a524')}
         <span>{t('map.legend.newBand')}</span>
       </span>
       <span className="map-key">
-        <span className="map-legend-dot" style={{ background: '#b07cff' }} />
+        {dot('#b07cff')}
         <span>{t('map.legend.zoneMode')}</span>
       </span>
       <span className="map-key">
-        <span className="map-legend-dot" style={{ background: '#4ea3ff' }} />
+        {dot('#4ea3ff')}
         <span>{t('map.legend.confirm')}</span>
       </span>
       <span className="map-key">
-        <span className="map-legend-dot worked" />
+        <span className={glow ? 'map-legend-dot glow worked' : 'map-legend-dot worked'} />
         <span>{t('map.legend.worked')}</span>
       </span>
       {/* TX/RX path lines. A new visual encoding with no key is the exact complaint that
