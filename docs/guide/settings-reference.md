@@ -818,6 +818,11 @@ settings.
   antenna is sorted out. A single high reading is ignored, so a tuner stepping
   or a keyup transient will not cut you off.
 
+  It works the same whether you talk into the radio's microphone, the computer's or the one on
+  the Remote page, or a program connected to Nexus is transmitting. If no SWR reading comes from
+  the radio for two seconds of a transmission, it cannot act: Nexus then says **The high-SWR stop
+  is on, but cannot act** at the bottom of the screen and in Settings, until the next reading.
+
   The switch is **grayed out on most radios**, and that is deliberate. Nexus
   only trusts an SWR figure where it knows the radio's own scale: Icom over
   native CI-V, and FlexRadio. Everywhere else the number comes straight from

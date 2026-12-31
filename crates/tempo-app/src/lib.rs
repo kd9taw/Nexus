@@ -308,6 +308,7 @@ impl AppState {
                 flex_atu: None,
                 flex_atu_refused: false,
                 flex_meter_stream: false,
+                swr_stop_unread: false,
                 rated_watts: 100,
                 dial_mhz: 14.074, // FT8 20m (default mode)
                 band: "20m".to_string(),

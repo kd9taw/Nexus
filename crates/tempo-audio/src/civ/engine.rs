@@ -93,6 +93,12 @@ const RADIO_GONE_AFTER: Duration = Duration::from_secs(1);
 /// keyed (a keyed state does not want the stream).
 const SCOPE_RECHECK: Duration = Duration::from_secs(3);
 
+/// How long the bus is quiet behind a meter question (`15 xx`) before a stop or a PTT write no longer
+/// waits for its answer. A healthy radio has begun to answer by then, so nothing changes there. ⛔
+/// Quiet, not only late: on a one-wire bus at a slow rate the question's echo and the answer take
+/// longer than this, and an unkey sent into the answer would be lost with it.
+const METER_GIVES_WAY_AFTER: Duration = Duration::from_millis(25);
+
 /// What reply resolves a request.
 #[derive(Debug, Clone, Copy)]
 pub enum Expect {
@@ -130,11 +136,12 @@ struct CivRequest {
     /// still occupy the pending slot — every write MUST, or their acks would resolve a
     /// later caller's command on the half-duplex bus — but nobody awaits the result.
     reply_to: Option<mpsc::SyncSender<Result<Frame, CivError>>>,
-    /// Asked right before the frame is written: `true` and it never is ([`CivHandle::key`]).
+    /// Asked right before the frame is written: `true` and it never is ([`CivHandle::key`]). A meter
+    /// question's is asked while it is on the bus too ([`METER_GIVES_WAY_AFTER`]).
     unless: Option<Unless>,
 }
 
-/// Whether a key has been overtaken since it was asked for.
+/// Whether a key, or a meter question, has been overtaken since it was asked for.
 pub type Unless = Box<dyn Fn() -> bool + Send>;
 
 impl CivRequest {
@@ -171,7 +178,8 @@ impl CivHandle {
         self.request(frame, Expect::Ack, unless)
     }
 
-    fn request(
+    /// [`Self::transact`], given up once `unless` says so ([`CivRequest::unless`]).
+    pub(super) fn request(
         &self,
         frame: Frame,
         expect: Expect,
@@ -456,7 +464,7 @@ fn resolves(expect: Expect, f: &Frame) -> Option<Result<Frame, CivError>> {
     }
 }
 
-/// A PTT write, key or unkey (`1C 00 <00|01>`): what a scope read must never delay.
+/// A PTT write, key or unkey (`1C 00 <00|01>`): what a scope read or a late meter must never delay.
 fn is_ptt_write(f: &Frame) -> bool {
     f.cmd == 0x1C && f.data.len() == 2 && f.data[0] == 0x00
 }
@@ -514,6 +522,7 @@ fn engine_loop(
     // is sent nothing, and nothing is written into the silence.
     let gone_after = RADIO_GONE_AFTER.max(deadline * 3);
     let mut last_heard = Instant::now();
+    let mut last_byte = Instant::now(); // …of anyone's, an echo's too
     let mut radio_gone = false;
     let mut buf = [0u8; 512];
     let mut stopped = false; // left because the owner stopped us, not because the port died
@@ -571,18 +580,29 @@ fn engine_loop(
             }
         }
         // A PTT write waiting gives up a scope read in its way (`early`, above).
-        if scope_reading {
+        //
+        // ⛔ AND A METER QUESTION THE RADIO IS LATE TO ANSWER, as a stop does, before its unkey is
+        // here: a radio that did not answer its SWR meter held every unkey for the whole deadline.
+        let late_meter = pending.as_ref().filter(|(r, until, _)| {
+            let asked = *until - deadline;
+            r.frame.cmd == 0x15 && asked.max(last_byte).elapsed() >= METER_GIVES_WAY_AFTER
+        });
+        let metering = late_meter.is_some();
+        let stopped = late_meter.is_some_and(|(r, ..)| r.unless.as_ref().is_some_and(|u| u()));
+        if scope_reading || metering {
             while let Ok(req) = rx.try_recv() {
                 early.push_back(req);
             }
-            if early.iter().any(|r| is_ptt_write(&r.frame)) {
+            if stopped || early.iter().any(|r| is_ptt_write(&r.frame)) {
                 let on_the_bus = pending
                     .as_ref()
-                    .is_some_and(|(r, ..)| r.frame == scope_read);
+                    .is_some_and(|(r, ..)| metering || r.frame == scope_read);
                 if on_the_bus {
                     // Its answer may still come; remembered so that a late `FA` from it can never
                     // be taken for the PTT's own answer ([`Unanswered`]). A late `27 10` reply
-                    // answers nothing else: only this read expects it.
+                    // answers nothing else: only this read expects it. Nor does a late meter: a
+                    // radio answers in order, so it comes before the answer to the PTT write. (Whoever
+                    // asked hears "no answer" at once: `reply_to` is dropped here.)
                     let (req, ..) = pending.take().unwrap();
                     if unanswered.len() >= UNANSWERED_MAX {
                         unanswered.pop_front();
@@ -594,11 +614,14 @@ fn engine_loop(
                     });
                 }
                 internal.retain(|r| r.frame != scope_read);
-                scope_reading = false;
-                // Asked again only once the over is well under way, when a keyed state no
-                // longer wants the stream: never in the moments around a key.
-                scope_read_at = Instant::now() + SCOPE_RECHECK;
-                super::diag::note("CivEngine: a PTT write came, the scope read is given up");
+                if std::mem::take(&mut scope_reading) {
+                    // Asked again only once the over is well under way, when a keyed state no
+                    // longer wants the stream: never in the moments around a key.
+                    scope_read_at = Instant::now() + SCOPE_RECHECK;
+                }
+                super::diag::note(
+                    "CivEngine: a stop or a PTT write came, the read in its way is given up",
+                );
             }
         }
         // Start the next queued request when idle (housekeeping first, then callers).
@@ -647,6 +670,7 @@ fn engine_loop(
                 Vec::new()
             }
             Ok(n) => {
+                last_byte = Instant::now();
                 super::diag::log(super::diag::Dir::Rx, &buf[..n]);
                 splitter.push(&buf[..n])
             }
@@ -925,6 +949,8 @@ pub(crate) mod tests_support {
         /// Raw 0..255 SWR, ALC and COMP meters (`15 12`, `15 13`, `15 14`), one value for all
         /// three. `None` by default: the fixture refuses them, as it always has.
         pub tx_meters_raw: Option<u16>,
+        /// Fault injection: the next N SWR reads (`15 12`) get no answer.
+        pub drop_swr: u32,
         /// Does this radio answer Icom's BAND-DIRECTED command `29` ("regardless of
         /// active/inactive the Main or Sub band, you can directly specify the Main or Sub
         /// band", IC-7610 CI-V Reference Guide A7380-7EX-4, p. 9)? True only at the IC-7610's
@@ -1471,6 +1497,10 @@ pub(crate) mod tests_support {
                 let [hi, lo] = bcd2(r.po_raw);
                 Some((0x15, vec![0x11, hi, lo]))
             }
+            (0x15, Some(0x12)) if r.drop_swr > 0 => {
+                r.drop_swr -= 1;
+                Some((SILENT, Vec::new()))
+            }
             // SWR, ALC and COMP (`15 12/13/14`), only when a test gives them a value.
             (0x15, Some(sub @ 0x12..=0x14)) if r.tx_meters_raw.is_some() => {
                 let [hi, lo] = bcd2(r.tx_meters_raw.unwrap_or(0));
@@ -1750,6 +1780,7 @@ pub(crate) mod tests_support {
                         nak_vfo_b_reads: 0,
                         drop_ptt_writes: 0,
                         ack_ptt: false,
+                        drop_swr: 0,
                         nak_cw_writes: 0,
                         nak_tone_mode: false,
                         nak_band_mode_reads: 0,
@@ -2024,6 +2055,78 @@ pub(crate) mod tests_support {
                 std::thread::sleep(Duration::from_millis(2));
                 return Err(io::Error::new(io::ErrorKind::TimedOut, "no data"));
             }
+            let (_, bytes) = self.due.remove(0);
+            buf[..bytes.len()].copy_from_slice(&bytes);
+            Ok(bytes.len())
+        }
+    }
+
+    /// What a [`SlowRadio`] says to a frame: each piece, and how long after the frame's turn.
+    pub type Pieces = Vec<(Duration, Vec<u8>)>;
+
+    /// The pieces of one whole answer after `ms`.
+    pub fn piece_after(ms: u64, frame: Vec<u8>) -> Pieces {
+        vec![(Duration::from_millis(ms), frame)]
+    }
+
+    /// A radio as its serial port gives it: a read waits for bytes as long as a real
+    /// port's does, every frame sent may come back as an echo, and an answer may come in pieces.
+    /// It takes one command at a time and answers in order. `far`: the time is the link's, so the
+    /// answers to two commands sent together come together; else it is the radio's, for each.
+    pub struct SlowRadio {
+        pub echo: bool,
+        pub far: bool,
+        answer: Box<dyn FnMut(&Frame) -> Pieces + Send>,
+        due: Vec<(std::time::Instant, Vec<u8>)>,
+        free_at: std::time::Instant,
+        pub written: Arc<Mutex<Vec<(std::time::Instant, Frame)>>>,
+    }
+
+    impl SlowRadio {
+        pub fn new(answer: impl FnMut(&Frame) -> Pieces + Send + 'static) -> Self {
+            SlowRadio {
+                echo: false,
+                far: false,
+                answer: Box::new(answer),
+                due: Vec::new(),
+                free_at: std::time::Instant::now(),
+                written: Arc::default(),
+            }
+        }
+    }
+
+    impl Write for SlowRadio {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let now = std::time::Instant::now();
+            for bytes in buf.split_inclusive(|&b| b == 0xFD) {
+                let f = Frame::parse(bytes).expect("a whole frame");
+                self.written.lock().unwrap().push((now, f.clone()));
+                if self.echo {
+                    self.due.push((now, bytes.to_vec()));
+                }
+                let turn = if self.far { now } else { now.max(self.free_at) };
+                for (after, piece) in (self.answer)(&f) {
+                    self.free_at = self.free_at.max(turn + after);
+                    self.due.push((self.free_at, piece));
+                }
+            }
+            self.due.sort_by_key(|(at, _)| *at);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Read for SlowRadio {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let now = std::time::Instant::now();
+            let wait = self.due.first().map(|(at, _)| at.duration_since(now));
+            if wait.is_none_or(|wait| wait > super::READ_TIMEOUT) {
+                std::thread::sleep(super::READ_TIMEOUT);
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "no data"));
+            }
+            std::thread::sleep(wait.unwrap());
             let (_, bytes) = self.due.remove(0);
             buf[..bytes.len()].copy_from_slice(&bytes);
             Ok(bytes.len())

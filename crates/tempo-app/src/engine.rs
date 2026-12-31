@@ -6810,6 +6810,11 @@ pub struct Engine {
     /// the threshold, by any slot where the cutoff is not in force, and on unkey
     /// ([`Self::clear_rig_tx_meters`]).
     swr_over_count: u8,
+    /// While the loop is keyed ([`Self::observe_loop_keyed`]): when the latest SWR reading came, or
+    /// the key if none has. And the radio an over ended on with none for [`SWR_STOP_BLIND_AFTER`]
+    /// ([`Self::swr_stop_unread`]).
+    swr_read_at: Option<Instant>,
+    swr_unread_on: Option<u32>,
     rig_tx_alc: Option<f32>,
     /// Where the radio's own ALC zone ends on `rig_tx_alc`'s bar, as the reading came: see
     /// [`Self::observe_rig_tx_alc`]. `None` = 1.0 is the top of the zone.
@@ -8326,6 +8331,9 @@ pub const TUNE_TONE_HZ: f32 = 1500.0;
 /// The longest a refused Tune press during a slot over is shown beside Tune (seconds): an FT8
 /// period. The note goes sooner, with the over ([`Engine::set_tune_for`]).
 const TUNE_OVER_REFUSED_SECS: u64 = 15;
+/// How long a transmission goes on without one SWR reading before the high-SWR cutoff is said to be
+/// unable to act ([`Engine::swr_stop_unread`]): three of its readings, one every 600 ms.
+const SWR_STOP_BLIND_AFTER: Duration = Duration::from_secs(2);
 /// How long, from its key, a Tune shorter than this is said to have gone out at the power set on the
 /// radio (seconds); a longer one for as long as it lasts ([`Engine::tuned_at_the_radios_own_power`]).
 const TUNED_UNSET_SECS: u64 = 15;
@@ -10023,6 +10031,8 @@ impl Engine {
             qrz_book_turns: std::collections::BTreeMap::new(),
             rig_tx_swr: None,
             swr_over_count: 0,
+            swr_read_at: None,
+            swr_unread_on: None,
             rig_tx_alc: None,
             rig_tx_alc_zone: None,
             rig_tx_po_w: None,
@@ -17292,6 +17302,12 @@ impl Engine {
         }
     }
 
+    /// A microphone's or a program's over was let go of and plays out its last: the loop starts no
+    /// read of its own in it, so the unkey waits for none.
+    pub fn voice_let_go(&self) -> bool {
+        self.mic.releasing() || self.pc_mic.over.releasing() || self.tci.over.releasing()
+    }
+
     /// Whether what the radio loop took to key as `key` is still asked for: neither let go of nor
     /// stopped since. For a loop that had to wait for the radio between taking it and the key.
     pub fn still_asked(&self, key: KeyAsked) -> bool {
@@ -18730,7 +18746,30 @@ impl Engine {
     /// ([`Self::clear_rig_tx_meters`]). A mirror of the loop's state, never a second opinion of the
     /// engine's: it keys nothing and gates no key.
     pub fn observe_loop_keyed(&mut self, keyed: bool) {
+        if keyed != self.loop_keyed {
+            if self.swr_overdue() {
+                self.swr_unread_on = Some(self.settings.active_radio);
+            }
+            self.swr_read_at = keyed.then(Instant::now);
+        }
         self.loop_keyed = keyed;
+    }
+
+    /// The cutoff is on, and the station keyed for [`SWR_STOP_BLIND_AFTER`] without an SWR reading.
+    fn swr_overdue(&self) -> bool {
+        self.settings.swr_stop_ratio().is_some()
+            && self
+                .swr_read_at
+                .is_some_and(|at| at.elapsed() >= SWR_STOP_BLIND_AFTER)
+    }
+
+    /// The high-SWR cutoff is on and got no SWR reading for [`SWR_STOP_BLIND_AFTER`] of the over on
+    /// the air, or of the last one that long: it cannot act, whatever keeps the readings away. The
+    /// next reading takes it back. ⚠️ DISPLAY ONLY: it gates nothing and stops nothing.
+    fn swr_stop_unread(&self) -> bool {
+        self.swr_overdue()
+            || (self.settings.swr_stop_ratio().is_some()
+                && self.swr_unread_on == Some(self.settings.active_radio))
     }
 
     /// Whether the radio loop last said the station is keyed ([`Self::observe_loop_keyed`]).
@@ -18854,6 +18893,8 @@ impl Engine {
             self.rig_tx_comp_db = comp_db;
         }
         if let Some(v) = swr {
+            self.swr_unread_on = None;
+            self.swr_read_at = self.swr_read_at.map(|_| Instant::now());
             self.observe_swr_for_cutoff(v);
         }
         // After the cutoff, which may have halted the over: the bus shows what the snapshot will.
@@ -40590,6 +40631,7 @@ contact yourself."
         self.tx_extras.fill_snapshot(&mut s.radio);
         self.fill_no_power(&mut s.radio);
         s.radio.swr_scale_verified = self.settings.swr_scale_is_verified();
+        s.radio.swr_stop_unread = self.swr_stop_unread();
         // The ACTIVE radio's rating, so the meter's PO scale follows a radio switch rather than
         // describing whichever rig was selected when the cockpit mounted.
         s.radio.rated_watts = self.active_rated_watts();
@@ -92905,6 +92947,54 @@ mod tests {
     /// are `None` on this cycle).
     fn swr_reading(e: &mut Engine, v: f32) {
         e.observe_rig_tx_meters(Some(v), None, None, None);
+    }
+
+    /// THE CUTOFF THAT GETS NO SWR READING SAYS SO: two seconds into an over and not before, still
+    /// after that over, and until the next reading. Never with it switched off, nor of another radio,
+    /// nor about an over that ended first.
+    #[test]
+    fn a_cutoff_without_readings_says_it_cannot_act() {
+        let unread = |e: &Engine| e.snapshot().radio.swr_stop_unread;
+        let keyed_since = |e: &mut Engine, ms: u64| {
+            e.observe_loop_keyed(true);
+            e.swr_read_at = Instant::now().checked_sub(Duration::from_millis(ms));
+        };
+        let mut e = swr_engine(2.5);
+        e.observe_loop_keyed(true);
+        assert!(!unread(&e), "it has only just keyed");
+        keyed_since(&mut e, 1_500);
+        assert!(!unread(&e), "a reading may still come");
+        e.observe_loop_keyed(false);
+        assert!(!unread(&e), "an over that ended before it was due");
+
+        keyed_since(&mut e, 2_100);
+        assert!(unread(&e), "two seconds and not one reading");
+        assert!(e.tx_enabled(), "it is said, and nothing is stopped");
+        e.observe_loop_keyed(false);
+        assert!(unread(&e), "and it still stands when the over is over");
+        e.settings.swr_stop_enabled = false;
+        assert!(!unread(&e), "switched off, there is nothing to say");
+        e.settings.swr_stop_enabled = true;
+        let radio = e.settings.active_radio;
+        e.settings.active_radio = radio + 1;
+        assert!(!unread(&e), "another radio has not been silent");
+        e.settings.active_radio = radio;
+        assert!(unread(&e), "premise: it stands until a reading");
+        e.observe_loop_keyed(true);
+        swr_reading(&mut e, 1.3);
+        assert!(!unread(&e), "a reading takes it back");
+
+        // Readings that stop coming in the middle of an over; ALC and power are no SWR.
+        keyed_since(&mut e, 2_100);
+        e.observe_rig_tx_meters(None, Some(0.3), Some(50.0), None);
+        assert!(unread(&e));
+        // An over with the cutoff off, in which nobody asked.
+        swr_reading(&mut e, 1.3);
+        e.settings.swr_stop_enabled = false;
+        keyed_since(&mut e, 9_000);
+        e.observe_loop_keyed(false);
+        e.settings.swr_stop_enabled = true;
+        assert!(!unread(&e), "switched on after it, it has not failed yet");
     }
 
     /// The transmit-meter mirror as the snapshot carries it, for comparing with the bus.
