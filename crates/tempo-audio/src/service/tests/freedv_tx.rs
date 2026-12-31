@@ -792,3 +792,151 @@ fn without_the_feature_a_press_does_nothing() {
     assert!(s.keys().is_empty() && s.sent.is_empty() && s.backend.played.is_empty());
     assert!(s.backend.pc_mic_calls.is_empty());
 }
+
+/// The operator's split 5 kHz up from RADEV2's scene, pressed as the cockpit does.
+fn split_up(e: &mut Engine) {
+    e.request_operator_split(Some(14.241)).unwrap();
+}
+
+impl Scene {
+    /// The commands on the wire from line `from` on that change something: not the polls.
+    fn set_from(&self, from: usize) -> Vec<&str> {
+        let lines = self.lines[from..].iter().map(|(_, l)| l.as_str());
+        lines
+            .filter(|l| l.starts_with(|c: char| c.is_ascii_uppercase()))
+            .collect()
+    }
+
+    /// Phone in USB on 14.236, split on, transmitting on 14.241.
+    fn in_usb_with_split() -> Self {
+        let mut s = Self::new(Key::Accepts);
+        s.eng(|e| e.request_sideband_override(Some("USB")));
+        s.ticks(60);
+        s.eng(split_up);
+        s.ticks(120);
+        let set = s.set_from(0);
+        for line in ["S 1 VFOB", "I 14241000", "X USB -1"] {
+            assert!(set.contains(&line), "premise, {line}: {set:?}");
+        }
+        s
+    }
+}
+
+/// ⛔ A split held when RADEV2 is picked ends with the pick, and the over goes out on the dial, in
+/// DATA. Left on, the radio transmitted on VFO B, still in plain USB: its own microphone went out
+/// while the panel said that RADEV2 was sending.
+#[test]
+fn picking_radev2_lets_go_of_a_held_split() {
+    let mut s = Scene::in_usb_with_split();
+    let from = s.lines.len();
+    s.eng(|e| e.select_freedv(true));
+    s.ticks(120);
+    assert_eq!(s.eng(|e| e.split_tx_mhz()), None, "the screen shows it off");
+    s.eng(|e| e.set_ptt(true));
+    s.ticks(60);
+    let set = s.set_from(from);
+    let line = |l: &str| set.iter().position(|x| x.starts_with(l));
+    let key = line("T 1").unwrap_or_else(|| panic!("keyed: {set:?}"));
+    assert!(line("S 0").is_some_and(|off| off < key), "{set:?}");
+    assert!(line("M PKTUSB").is_some_and(|m| m < key), "{set:?}");
+    assert!(line("S 1").is_none() && line("X ").is_none(), "{set:?}");
+    assert!(at(&s.backend.played, level(AIR)) > 200.0, "on the air");
+}
+
+/// With no split there is none to let go of: the pick sends no split off.
+#[test]
+fn picking_radev2_without_a_split_sends_none_off() {
+    let mut s = Scene::new(Key::Accepts);
+    s.eng(|e| e.request_sideband_override(Some("USB")));
+    s.ticks(60);
+    let from = s.lines.len();
+    s.eng(|e| e.select_freedv(true));
+    s.ticks(120);
+    let set = s.set_from(from);
+    assert!(set.iter().any(|l| l.starts_with("M PKTUSB")), "{set:?}");
+    assert!(!set.iter().any(|l| l.starts_with("S ")), "{set:?}");
+}
+
+/// A split put on after RADEV2 stands: VFO B is put in DATA, and the over goes out there.
+#[test]
+fn a_split_put_on_in_radev2_stands_and_sends_radev2() {
+    let mut s = Scene::new(Key::Accepts);
+    let from = s.lines.len();
+    s.eng(split_up);
+    s.ticks(120);
+    // The button pressed again where it is on already changes nothing.
+    s.eng(|e| e.select_freedv(true));
+    s.eng(|e| e.set_ptt(true));
+    s.ticks(60);
+    let set = s.set_from(from);
+    assert_eq!(s.eng(|e| e.split_tx_mhz()), Some(14.241));
+    let line = |l: &str| set.iter().position(|x| x.starts_with(l));
+    assert!(line("X PKTUSB").is_some(), "{set:?}");
+    assert!(line("X PKTUSB") < line("T 1"), "{set:?}");
+    assert!(line("S 0").is_none() && s.rig.keyed, "{set:?}");
+}
+
+/// ⛔ What is on the air at the pick stays on the frequency it is on: the split goes off only when the
+/// radio has stopped transmitting. A Tune goes on to its own end, and a voice over ends as at any pick.
+#[test]
+fn a_split_goes_off_only_after_what_is_on_the_air_at_the_pick() {
+    let mut s = Scene::in_usb_with_split();
+    let from = s.lines.len();
+    s.eng(|e| e.set_tune(true));
+    s.ticks(25);
+    assert!(s.rig.keyed, "premise: the Tune is on the air");
+    let picked = s.lines.len();
+    s.eng(|e| e.select_freedv(true));
+    s.ticks(50);
+    assert!(s.rig.keyed, "the Tune goes on");
+    let set = s.set_from(picked);
+    assert!(set.is_empty(), "nothing goes to the keyed radio: {set:?}");
+    s.eng(|e| e.set_tune(false));
+    s.ticks(60);
+    let set = s.set_from(from);
+    let line = |l: &str| set.iter().position(|x| x.starts_with(l));
+    assert!(
+        line("T 0").is_some() && line("T 0") < line("S 0"),
+        "{set:?}"
+    );
+
+    let mut s = Scene::in_usb_with_split();
+    s.eng(|e| e.set_ptt(true));
+    s.ticks(25);
+    assert!(s.rig.keyed, "premise: the over is on the air");
+    let picked = s.lines.len();
+    s.eng(|e| e.select_freedv(true));
+    s.ticks(60);
+    let set = s.set_from(picked);
+    let line = |l: &str| set.iter().position(|x| x.starts_with(l));
+    assert!(
+        line("T 0").is_some() && line("T 0") < line("S 0"),
+        "{set:?}"
+    );
+    assert!(!s.rig.keyed);
+}
+
+/// ⛔ The same for an over keyed at the radio's own microphone, which reports the transmit frequency
+/// for its dial: nothing is written into it, and Nexus stays on its dial.
+#[test]
+fn a_split_goes_off_only_after_an_over_keyed_at_the_radio() {
+    let mut s = SplitScene::new(0);
+    s.engine.lock().unwrap().set_operating_mode("phone", false);
+    s.run(4);
+    assert_eq!(s.split(), Some(14.027), "premise: the split stands");
+    s.key(true);
+    s.run(3);
+    assert!(s.inferred_keyed(), "premise: taken as keyed");
+    s.clear();
+    s.engine.lock().unwrap().select_freedv(true);
+    s.run(8);
+    let sent = s.traffic();
+    assert!(!sent.iter().any(|l| l.starts_with("S ")), "{sent:?}");
+    assert!(!sent.iter().any(|l| l.starts_with("F ")), "{sent:?}");
+    assert_eq!(s.dial_mhz(), 14.025);
+    s.key(false);
+    s.run(8);
+    let sent = s.traffic();
+    assert!(sent.iter().any(|l| l.starts_with("S 0")), "{sent:?}");
+    assert_eq!((s.split(), s.dial_mhz()), (None, 14.025));
+}

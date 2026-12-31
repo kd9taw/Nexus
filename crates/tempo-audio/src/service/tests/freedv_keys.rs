@@ -378,10 +378,14 @@ fn a_tune_and_the_way_out_send_what_usb_sends() {
                     program: None,
                 })
             };
-            // Phone entered again first: on an FM channel a pick of USB is then taken.
+            // Phone entered again first: on an FM channel a pick of USB is then taken. RADEV2 lets go of
+            // a split, so in USB the operator does.
             let usb = evening(|e| {
                 e.set_operating_mode("phone", false);
                 e.request_sideband_override(Some("USB"));
+                if e.split_tx_mhz().is_some() {
+                    e.request_operator_split(None).unwrap();
+                }
             });
             let fdv = evening(|e| {
                 e.set_operating_mode("phone", false);

@@ -33,6 +33,7 @@ impl Engine {
         }
         if on {
             self.request_sideband_override(Some("USB"));
+            self.end_split_for_radev2();
             // An FM channel's hold is stronger than a pick (`rig_mode_effective`).
             self.fm_channel = false;
             self.fm_channel_kept = false;
@@ -85,6 +86,26 @@ impl Engine {
         if std::mem::take(&mut self.program_voice_mem_sent) {
             self.voice_mem_halt = true;
         }
+    }
+
+    /// ⛔ RADEV2 is picked with a split on: the split ends, as at a QSY. The radio's transmit VFO is still
+    /// in plain USB, so PTT would send its own microphone from there and not RADEV2. A split put on later
+    /// is put in the dial's mode, DATA. The uplink of a satellite that Nexus steers stays with the pass.
+    ///
+    /// Not [`Engine::request_split`]: it forgets that the radio is keyed at its own microphone, and the
+    /// split off would go into that over. The radio loop sends this one when the radio has stopped.
+    fn end_split_for_radev2(&mut self) {
+        let split = self.held_split().unwrap_or(self.split_tx_mhz);
+        if split.is_none() || self.split_uplink_steered() {
+            return;
+        }
+        self.void_split_before_retune();
+        self.split_press = None;
+        self.split_held = None;
+        self.split_tx_mhz = None;
+        self.split_tx_on_vfo_a_hz = None;
+        self.tx_split_confirmed_hz = None;
+        self.split_dirty = true;
     }
 
     /// The sideband Phone goes to when the pick of one ends with a change of band or radio, to
@@ -757,5 +778,32 @@ mod tests {
         e.select_freedv(false);
         assert_eq!(e.share_beside_freedv(), None);
         assert!(e.adaptive_limits().unwrap().share.is_none());
+    }
+
+    /// A split held ends with the pick, and one waiting for the radio's key to go up with it. The
+    /// uplink of a satellite that Nexus steers is no split of the operator's: it stays.
+    #[test]
+    fn a_split_ends_with_the_pick_and_a_satellites_uplink_stays() {
+        use crate::engine::tx_gate_table::{sat_pass, RS44};
+        let mut e = on_phone(14.236, "20m");
+        e.request_operator_split(Some(14.241)).unwrap();
+        assert_eq!(e.take_split_request(), Some(Some(14.241)));
+        e.rig_split_applied(14_241_000);
+        e.hold_split_changes(true);
+        e.request_operator_split(Some(14.246)).unwrap();
+        e.select_freedv(true);
+        // The radio still transmits on it, and it goes off at the unkey.
+        e.hold_split_changes(true);
+        assert_eq!(e.split_tx_mhz(), Some(14.241), "held");
+        e.hold_split_changes(false);
+        assert_eq!(e.take_split_request(), Some(None));
+        assert_eq!(e.split_tx_mhz(), None);
+
+        let mut e = sat_pass(3081, "general", "phone", RS44);
+        e.set_sat_pass_engaged(true);
+        let up = e.split_tx_mhz();
+        assert!(up.is_some(), "or this proves nothing");
+        e.select_freedv(true);
+        assert_eq!(e.split_tx_mhz(), up);
     }
 }
