@@ -31,7 +31,7 @@ vi.mock('../../api', async (importOriginal) => {
 
 import { PathDayPane, PathRegionsPane } from './PathDayStrip'
 import { getPathRegions } from '../../api'
-import { heatColor } from '../../propViz'
+import { heatColor, heatInk } from '../../propViz'
 
 const T0 = 1_778_803_200 // 2026-05-15 00:00 UTC
 
@@ -79,6 +79,8 @@ function pred(d: PathDay | undefined): PathPrediction {
 
 const rows = (c: HTMLElement) => [...c.querySelectorAll('.pd-row:not(.pd-grey):not(.pd-kp)')]
 const cellsOf = (row: Element) => [...row.querySelectorAll('.pd-cell')] as HTMLElement[]
+/** Whether a cell draws the long-path mark (the L of `.lp`). */
+const marked = (c: Element) => c.classList.contains('lp')
 
 describe('the selected station strip', () => {
   it('marks each hour with the route the model favours and colours it by that route', () => {
@@ -86,12 +88,13 @@ describe('the selected station strip', () => {
     const [b20, b40] = rows(container)
     const c20 = cellsOf(b20)
     expect(c20).toHaveLength(24)
-    expect(c20[3].textContent).toBe('▸')
+    expect(marked(c20[3]), 'a short-path hour carries no mark').toBe(false)
     expect(c20[3].style.background).toBe(heatColor(0.8))
-    expect(c20[20].textContent).toBe('◂')
+    expect(marked(c20[20])).toBe(true)
+    expect(c20[20].style.color).toBe(heatInk(0.7))
     expect(c20[20].style.background).toBe(heatColor(0.7))
     // Either way: the better figure, no route mark.
-    expect(cellsOf(b40)[5].textContent).toBe('')
+    expect(marked(cellsOf(b40)[5])).toBe(false)
     expect(cellsOf(b40)[5].style.background).toBe(heatColor(0.35))
     // The long path is over the cap every hour: underlined where the long path is shown.
     expect(c20[20].classList.contains('polar')).toBe(true)
@@ -132,14 +135,14 @@ describe('the selected station strip', () => {
     expect(at(stormIf, 20)).not.toMatch(/auroral zone|polar cap/i)
   })
 
-  it('SP shows the short path alone and drops the long-path label; LP the long path', () => {
+  it('Short path shows the short path alone and drops the long-path label; Long path the long path', () => {
     const { container, getByRole } = render(<PathDayPane pred={pred(day())} scrub={null} />)
-    fireEvent.click(getByRole('button', { name: 'SP' }))
+    fireEvent.click(getByRole('button', { name: 'Short path' }))
     const c20 = cellsOf(rows(container)[0])
     expect(c20[20].style.background).toBe(heatColor(0.04))
-    expect(c20[20].textContent).toBe('▸')
+    expect(c20.some(marked), 'the pressed button says which path').toBe(false)
     expect(container.querySelector('.route-lp-badge')).toBeNull()
-    fireEvent.click(getByRole('button', { name: 'LP' }))
+    fireEvent.click(getByRole('button', { name: 'Long path' }))
     expect(cellsOf(rows(container)[0])[3].style.background).toBe(heatColor(0.03))
     expect(container.querySelector('.route-lp-badge')).not.toBeNull()
   })
@@ -190,7 +193,10 @@ describe('the selected station strip', () => {
 
   it('an engine with no long path shows the short path only and claims nothing long', () => {
     const { container, getByRole } = render(<PathDayPane pred={pred(day(false))} scrub={null} />)
-    expect((getByRole('button', { name: 'LP' }) as HTMLButtonElement).disabled).toBe(true)
+    const long = getByRole('button', { name: 'Long path' }) as HTMLButtonElement
+    expect(long.disabled).toBe(true)
+    expect(long.title).toBe('The prediction model in use works out the short path only.')
+    expect(container.querySelector('.pd-legend .pd-key')).toBeNull()
     expect(container.querySelector('.route-lp-badge')).toBeNull()
     expect(container.textContent).toContain('Best: 20m 00:00–12:00 UTC · 00:00–12:00 local.')
     expect(container.textContent).not.toMatch(/long path/)
@@ -220,10 +226,21 @@ describe('the selected station strip', () => {
     expect(c20.filter((c) => c.classList.contains('now-hit'))).toHaveLength(1)
     expect(cellsOf(rows(container)[1]).some((c) => c.classList.contains('now-hit'))).toBe(false)
     expect(container.querySelector('.pd-swatch.now-flare')).not.toBeNull()
-    // SP shows the short route, whose 0.2 dB is below the line: no hatch, no legend.
-    fireEvent.click(getByRole('button', { name: 'SP' }))
+    // Short path shows the short route, whose 0.2 dB is below the line: no hatch, no legend.
+    fireEvent.click(getByRole('button', { name: 'Short path' }))
     expect(cellsOf(rows(container)[0])[12].classList.contains('now-hit')).toBe(false)
     expect(container.querySelector('.pd-swatch.now-flare')).toBeNull()
+  })
+
+  it('writes the three choices out, and its legend draws the mark as a cell does', () => {
+    const { container, getByRole } = render(<PathDayPane pred={pred(day())} scrub={null} />)
+    const group = getByRole('group', { name: 'Which route the strip shows' })
+    expect([...group.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
+      ['Best', 'true'],
+      ['Short path', 'false'],
+      ['Long path', 'false'],
+    ])
+    expect([...container.querySelectorAll('.pd-legend .pd-key')].map(marked)).toEqual([true, false])
   })
 
   it('without the day it draws its one line', () => {

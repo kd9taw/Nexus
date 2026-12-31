@@ -605,8 +605,13 @@ export interface BestTimes {
   now: BestNow
   windows: BestWindow[]
   week: { forecastUntilUnix?: number; flags: { dayUnix: number; kp: number }[] }
-  /** Highest band first; cells by UTC hour. */
-  chart: { band: string; licensed: boolean; cells: { word: Workability; route?: 'short' | 'long' }[] }[]
+  /** Highest band first; cells by UTC hour. `word` is the favoured path's; `short` and `long` are each
+   *  path's own (no `long` where the engine models none, neither from an older shack). */
+  chart: {
+    band: string
+    licensed: boolean
+    cells: { word: Workability; route?: 'short' | 'long'; short?: Workability; long?: Workability }[]
+  }[]
   hours: PathDayHour[]
   nowHour: number
   longUsed: boolean

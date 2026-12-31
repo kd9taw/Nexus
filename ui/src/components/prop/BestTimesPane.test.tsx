@@ -25,6 +25,8 @@ vi.mock('../../api', async (importOriginal) => {
 
 import { BestTimesPane } from './BestTimesPane'
 import { askBestTimes, resetBestTimesAsk } from '../../features/bestTimesAsk'
+import { relLuminance } from '../../colormaps'
+import { heatColor, heatInk } from '../../propViz'
 
 const NOW = Math.floor(Date.now() / 3_600_000) * 3600
 
@@ -94,7 +96,7 @@ describe('the Best times box', () => {
     ask(c, 'EA8ABC')
     await waitFor(() => expect(c.container.textContent).toMatch(/Now: try/))
     const words = [...c.container.querySelectorAll('button')].map((b) => (b.textContent ?? '').trim())
-    for (const w of words) expect(w).toMatch(/^(Best times|FT8|FT4|CW|SSB|Look up|See full day|Use)$/)
+    for (const w of words) expect(w).toMatch(/^(Best times|FT8|FT4|CW|SSB|Look up|See full day|Use|Best|Short path|Long path)$/)
     expect(c.container.querySelector('[data-tx], .tx-dock, .stop-tx')).toBeNull()
   })
 
@@ -154,5 +156,136 @@ describe('the Best times box', () => {
     act(() => fire())
     expect(root.classList.contains('wide')).toBe(true)
     spy.mockRestore()
+  })
+})
+
+// The switch above the chart (Best, Short path, Long path) and the mark on a long-path hour.
+describe('the chart by path', () => {
+  type Cell = NonNullable<BestTimesView['answer']>['chart'][number]['cells'][number]
+  const NOON = { word: 'Good', route: 'short', short: 'Good', long: 'Closed' } satisfies Cell
+  const DUSK = { word: 'Excellent', route: 'long', short: 'Marginal', long: 'Excellent' } satisfies Cell
+  const EITHER = { word: 'Fair', short: 'Fair', long: 'Marginal' } satisfies Cell
+  /** 20m by hour: short path 0..11, long path 12..17, either way after that. */
+  const cellAt = (h: number): Cell => (h < 12 ? NOON : h < 18 ? DUSK : EITHER)
+  function twoPaths(strip?: (c: Cell) => Cell): BestTimesView {
+    const v = answerView()
+    v.answer!.chart = [{ band: '20m', licensed: true, cells: Array.from({ length: 24 }, (_, h) => (strip ?? ((c) => c))(cellAt(h))) }]
+    return v
+  }
+  const cells = (c: ReturnType<typeof render>) => [...c.container.querySelectorAll<HTMLElement>('.pd-cell')]
+  const answered = async (view: BestTimesView) => {
+    fx.view = view
+    const c = render(<BestTimesPane units="metric" />)
+    ask(c, 'EA8ABC')
+    await waitFor(() => expect(cells(c)).toHaveLength(24))
+    return c
+  }
+  /** The hours whose cell draws the long-path mark (the L of `.lp`). */
+  const marked = (c: ReturnType<typeof render>) => cells(c).flatMap((x, h) => (x.classList.contains('lp') ? [h] : []))
+  const pick = (c: ReturnType<typeof render>, name: string) => c.getByRole('button', { name }) as HTMLButtonElement
+
+  it('has a named group of three written-out choices with a pressed state, starting on Best', async () => {
+    const c = await answered(twoPaths())
+    const group = c.getByRole('group', { name: 'Which path the chart shows' })
+    const buttons = [...group.querySelectorAll('button')]
+    expect(buttons.map((b) => b.textContent)).toEqual(['Best', 'Short path', 'Long path'])
+    expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
+    fireEvent.click(pick(c, 'Long path'))
+    expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true'])
+  })
+
+  it('Short path and Long path show each hour’s own word for that path, in colour and in the hover', async () => {
+    const c = await answered(twoPaths())
+    const best = cells(c).map((x) => x.style.background)
+    fireEvent.click(pick(c, 'Short path'))
+    expect(cells(c)[2].title).toMatch(/Good · short path$/)
+    expect(cells(c)[14].title).toMatch(/Marginal · short path$/)
+    expect(cells(c)[14].style.background).not.toBe(best[14])
+    fireEvent.click(pick(c, 'Long path'))
+    expect(cells(c)[2].title).toMatch(/Closed · long path$/)
+    expect(cells(c)[14].title).toMatch(/Excellent · long path$/)
+    expect(cells(c)[14].style.background).toBe(best[14])
+    fireEvent.click(pick(c, 'Best'))
+    expect(cells(c).map((x) => x.style.background)).toEqual(best)
+  })
+
+  it('in Best only the long-path hours carry a mark, an L in the ink that reads on their colour', async () => {
+    const c = await answered(twoPaths())
+    expect(marked(c)).toEqual([12, 13, 14, 15, 16, 17])
+    expect(cells(c).map((x) => x.textContent).join('')).toBe('')
+    const rgb = (s: string) => s.match(/\d+/g)!.map(Number) as [number, number, number]
+    for (const x of cells(c).slice(12, 18)) {
+      const [hi, lo] = [relLuminance(rgb(x.style.color)), relLuminance(rgb(x.style.background))].sort((a, b) => b - a)
+      expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(4.5)
+    }
+    // One path chosen: the pressed button says which, and no hour needs a letter.
+    fireEvent.click(pick(c, 'Long path'))
+    expect(marked(c)).toEqual([])
+  })
+
+  it('the legend shows the mark as a cell draws it, and what an hour without one is', async () => {
+    const c = await answered(twoPaths())
+    const keys = [...c.container.querySelectorAll<HTMLElement>('.pd-legend .pd-key')]
+    expect(keys.map((k) => k.classList.contains('lp'))).toEqual([true, false])
+    expect(keys[0].style.background).toBe(heatColor(0.68))
+    expect(keys[0].style.color).toBe(heatInk(0.68))
+    expect(keys[0].parentElement!.textContent).toMatch(/long path/)
+    expect(keys[1].parentElement!.textContent).toMatch(/short path/)
+  })
+
+  it('with no long path modelled the choice is gray and its tip says why; Best and Short path work', async () => {
+    const c = await answered(twoPaths(({ word, short }) => ({ word, short, route: 'short' })))
+    expect(pick(c, 'Long path').disabled).toBe(true)
+    expect(pick(c, 'Long path').title).toBe('The prediction model in use works out the short path only.')
+    expect(pick(c, 'Best').disabled).toBe(false)
+    fireEvent.click(pick(c, 'Short path'))
+    expect(pick(c, 'Short path').getAttribute('aria-pressed')).toBe('true')
+    expect(c.container.querySelector('.pd-legend .pd-key')).toBeNull()
+  })
+
+  it('an answer without the two words (an older Nexus at the station) keeps the chart and offers no switch', async () => {
+    const c = await answered(twoPaths(({ word, route }) => ({ word, route })))
+    expect(c.queryByRole('group', { name: 'Which path the chart shows' })).toBeNull()
+    expect(marked(c)).toEqual([12, 13, 14, 15, 16, 17])
+  })
+
+  it('the answer and the windows stay the better of the two, and the chart says so', async () => {
+    const c = await answered(twoPaths())
+    const words = () => c.container.querySelector('.bt-answer')!.textContent
+    const before = words()
+    expect(c.container.textContent).not.toMatch(/Only the chart shows one path/)
+    fireEvent.click(pick(c, 'Long path'))
+    expect(words()).toBe(before)
+    expect(c.container.querySelector('.pd-legend')!.textContent).toMatch(/Only the chart shows one path/)
+  })
+
+  it('a long-path word on the chart is labelled unvalidated, once on the box', async () => {
+    const v = twoPaths()
+    const c = await answered(v)
+    const badges = () => c.container.querySelectorAll('.route-lp-badge').length
+    expect(badges()).toBe(1)
+    fireEvent.click(pick(c, 'Short path'))
+    expect(badges()).toBe(0)
+    fireEvent.click(pick(c, 'Long path'))
+    expect(badges()).toBe(1)
+    c.unmount()
+    v.answer!.longUsed = true
+    const d = await answered(v)
+    expect(d.container.querySelectorAll('.route-lp-badge').length).toBe(1)
+  })
+
+  it('keeps the pick for the session and writes it nowhere', async () => {
+    const c = await answered(twoPaths())
+    const stored = JSON.stringify({ ...localStorage })
+    fireEvent.click(pick(c, 'Long path'))
+    expect(JSON.stringify({ ...localStorage })).toBe(stored)
+    c.unmount()
+    const d = await answered(twoPaths())
+    expect(pick(d, 'Long path').getAttribute('aria-pressed')).toBe('true')
+    // A new session starts on Best.
+    d.unmount()
+    resetBestTimesAsk()
+    const e = await answered(twoPaths())
+    expect(pick(e, 'Best').getAttribute('aria-pressed')).toBe('true')
   })
 })

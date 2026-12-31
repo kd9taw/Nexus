@@ -19,7 +19,6 @@ import { useEffect, useState } from 'react'
 import { logPathGrades, pathGradingStatus } from '../api'
 import { t } from '../i18n'
 import type { LoggedQso, PathGrade, PathGradeAsk, PathGradingStatus } from '../types'
-import { ROUTE_GLYPH } from './pathDay'
 
 /** The passthrough fields a grade reads (src-tauri `path_grades::READS`, plus the K index the
  *  contact card's day reads). Nothing else of a contact is sent. */
@@ -32,8 +31,10 @@ export const PATH_GRADE_READS = [
   'APP_NEXUS_PATH_WHY',
 ] as const
 
-/** Invariant marks, explained by the column's hover and the strip's legend. */
-const EITHER_GLYPH = `${ROUTE_GLYPH.short}${ROUTE_GLYPH.long}`
+/** Invariant marks, explained by the column's hover: the same L the path charts draw on a long-path
+ *  hour, and an S, since a row on its own has no unmarked neighbour to be read against. */
+const ROUTE_GLYPH = { short: 'S', long: 'L' } as const
+const EITHER_GLYPH = `${ROUTE_GLYPH.short}/${ROUTE_GLYPH.long}`
 const OUTSIDE_GLYPH = '?'
 export const POLAR_GLYPH = '⊕'
 
@@ -148,7 +149,7 @@ export interface GradeCellView {
   dim: boolean
 }
 
-/** The route's mark: ▸ short, ◂ long, ▸◂ either, ? outside the model. */
+/** The route's mark: S short, L long, S/L either, ? outside the model. */
 export function gradeGlyph(g: PathGrade): string {
   return g.verdict === 'short' ? ROUTE_GLYPH.short : g.verdict === 'long' ? ROUTE_GLYPH.long : g.verdict === 'either' ? EITHER_GLYPH : OUTSIDE_GLYPH
 }

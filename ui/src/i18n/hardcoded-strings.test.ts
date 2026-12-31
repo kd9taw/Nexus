@@ -461,6 +461,7 @@ const MIGRATED = [
   'features/pathRoute.ts',
   'features/pathRibbon.ts',
   'components/prop/PathDayStrip.tsx',
+  'components/prop/RouteSwitch.tsx',
   'features/pathDay.ts',
   // Every prediction and schedule time in both zones ("14:00 UTC · 08:00 local").
   'features/zoneTime.ts',

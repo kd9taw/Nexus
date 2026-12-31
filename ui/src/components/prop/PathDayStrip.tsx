@@ -2,8 +2,8 @@
 // strips (the `pathRegions` box), drawn from the shack's day grid (features/pathDay).
 //
 // One grid per box: the hour axis on top (its 24 buttons scrub the map to that hour), a row per
-// band coloured by the MODELLED reliability of the route shown, each cell marked with the route the
-// model favours (▸ short, ◂ long; nothing when it favours neither), a violet underline where that
+// band coloured by the MODELLED reliability of the route shown (the switch: Best, Short path or Long
+// path), an L in Best on each hour the model gives to the long path, a violet underline where that
 // route crosses the auroral zone or the polar cap at the hour's Kp, and the MUF ceiling as a line
 // over the highest band under it. Under the bands: the grey-line row (◐ when either end is on the
 // terminator) and the Kp ribbon, measured solid, forecast hollow, SWPC's latest reading carried
@@ -12,13 +12,14 @@
 // figures are a monthly median; wherever a long-path figure can show, so does the long-path label.
 //
 // Display only: a click scrubs the map's terminator and ribbon, and turns nothing.
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { NeedAlert, PathDay, PathDayCell, PathDayHour, PathPrediction, ZoneTally } from '../../types'
 import { t } from '../../i18n'
-import { heatColor } from '../../propViz'
+import { heatColor, heatInk } from '../../propViz'
 import { getLogStats } from '../../api'
 import { PATH_REGIONS, refreshFeed, useFeed } from '../../features/connectFeeds'
 import { ModelBasis } from './ModelBasis'
+import { RouteKeys, RouteSwitch } from './RouteSwitch'
 import {
   bestBand,
   cellView,
@@ -26,10 +27,8 @@ import {
   daySummary,
   kpCell,
   orderRegions,
-  ROUTE_GLYPH,
   type DayMode,
 } from '../../features/pathDay'
-import { ROUTE_LP, ROUTE_SP } from '../../features/pathRibbon'
 import { POLAR_CAP_DEG } from '../../features/pathWhy'
 import { localClock, utcHourUnix, zonePair, zoneRange } from '../../features/zoneTime'
 import { nowHit, nowHitKind } from '../../features/pathNow'
@@ -58,14 +57,6 @@ function kpSourceText(s: PathDayHour['kpSource']): string {
     case 'unknown':
       return t('pathWhy.kpSource.unknown')
   }
-}
-
-function modeTitle(m: DayMode): string {
-  return m === 'best'
-    ? t('pathDay.mode.title.best')
-    : m === 'short'
-      ? t('pathDay.mode.title.short')
-      : t('pathDay.mode.title.long')
 }
 
 /** A region's name, or null for an id this build does not know. */
@@ -245,13 +236,11 @@ function Grid({
             return (
               <span
                 key={h}
-                className={`pd-cell${col(h)}${v.polar ? ' polar' : ''}${ceil === r.index ? ' ceil' : ''}${v.pct == null ? ' none' : ''}${hit ? ` now-hit now-${hit.kind}` : ''}`}
-                style={v.pct == null ? undefined : ({ background: heatColor(v.pct / 100) } as CSSProperties)}
+                className={`pd-cell${col(h)}${v.polar ? ' polar' : ''}${ceil === r.index ? ' ceil' : ''}${v.mark ? ' lp' : ''}${v.pct == null ? ' none' : ''}${hit ? ` now-hit now-${hit.kind}` : ''}`}
+                style={v.pct == null ? undefined : { background: heatColor(v.pct / 100), color: heatInk(v.pct / 100) }}
                 title={hit ? `${title}\n${hit.title}` : title}
                 onClick={() => pick(h)}
-              >
-                {v.glyph}
-              </span>
+              />
             )
           })}
         </div>
@@ -297,28 +286,7 @@ function Grid({
   )
 }
 
-function ModeToggle({ mode, onMode, hasLong }: { mode: DayMode; onMode: (m: DayMode) => void; hasLong: boolean }) {
-  const label: Record<DayMode, string> = { best: t('pathDay.mode.best'), short: ROUTE_SP, long: ROUTE_LP }
-  return (
-    <span className="pd-modes" role="group" aria-label={t('pathDay.mode.aria')}>
-      {(['best', 'short', 'long'] as const).map((m) => (
-        <button
-          key={m}
-          type="button"
-          className={`pd-mode${m === mode ? ' on' : ''}`}
-          aria-pressed={m === mode}
-          disabled={m !== 'short' && !hasLong}
-          title={modeTitle(m)}
-          onClick={() => onMode(m)}
-        >
-          {label[m]}
-        </button>
-      ))}
-    </span>
-  )
-}
-
-function Legend({ hasLong, showLong, now }: { hasLong: boolean; showLong: boolean; now?: 'flare' | 'pca' | null }) {
+function Legend({ marks, showLong, now }: { marks: boolean; showLong: boolean; now?: 'flare' | 'pca' | null }) {
   return (
     <div className="pd-legend">
       {now && (
@@ -326,16 +294,7 @@ function Legend({ hasLong, showLong, now }: { hasLong: boolean; showLong: boolea
           <i className={`pd-swatch now-${now}`} /> {t('pathNow.legend')}
         </span>
       )}
-      {hasLong && (
-        <>
-          <span>
-            {ROUTE_GLYPH.short} {t('pathDay.legend.short')}
-          </span>
-          <span>
-            {ROUTE_GLYPH.long} {t('pathDay.legend.long')}
-          </span>
-        </>
-      )}
+      {marks && <RouteKeys />}
       <span>
         <i className="pd-swatch polar" /> {t('pathDay.legend.polar')}
       </span>
@@ -381,7 +340,7 @@ export function PathDayPane({
   const [mode, setMode] = useState<DayMode>('best')
   const day = pred?.day
   const hasLong = day?.mufLong != null
-  const shown: DayMode = hasLong ? mode : 'short'
+  const shown: DayMode = mode === 'long' && !hasLong ? 'best' : mode
   const rows = useMemo<Row[]>(() => {
     if (!day || !pred) return []
     const marks = nowMarks(pred, day, shown)
@@ -393,10 +352,10 @@ export function PathDayPane({
     <div className="path-day">
       <div className="pd-head">
         <span className="pd-summary">{daySummaryLine(day, shown)}</span>
-        <ModeToggle mode={shown} onMode={setMode} hasLong={hasLong} />
+        <RouteSwitch path={shown} onPath={setMode} hasLong={hasLong} label={t('pathDay.mode.aria')} />
       </div>
       <Grid rows={rows} hours={day.hours} nowHour={day.nowHour} mode={shown} scrub={scrub} onScrub={onScrub} />
-      <Legend hasLong={hasLong} showLong={hasLong && shown !== 'short'} now={nowKind} />
+      <Legend marks={hasLong && shown === 'best'} showLong={hasLong && shown !== 'short'} now={nowKind} />
     </div>
   )
 }
@@ -455,7 +414,7 @@ export function PathRegionsPane({
   }, [])
   const regions = useMemo(() => orderRegions(data?.regions ?? [], needs, logged), [data, needs, logged])
   const hasLong = regions.some((r) => r.day.mufLong != null)
-  const shown: DayMode = hasLong ? mode : 'short'
+  const shown: DayMode = mode === 'long' && !hasLong ? 'best' : mode
   const rows = useMemo<Row[]>(
     () =>
       regions.flatMap((r) => {
@@ -506,7 +465,7 @@ export function PathRegionsPane({
         <span className="pd-summary" title={t('pathDay.region.order')}>
           {t('connect.pane.pathRegions.basic')}
         </span>
-        <ModeToggle mode={shown} onMode={setMode} hasLong={hasLong} />
+        <RouteSwitch path={shown} onPath={setMode} hasLong={hasLong} label={t('pathDay.mode.aria')} />
       </div>
       <Grid
         rows={rows}
@@ -520,7 +479,7 @@ export function PathRegionsPane({
       />
       {data?.engineFallback && <div className="pd-modelled">{t('prop.engine.fallback')}</div>}
       <ModelBasis engine={data?.engine} power={data?.power} storm={data?.storm} className="pd-modelled" />
-      <Legend hasLong={hasLong} showLong={hasLong && shown !== 'short'} />
+      <Legend marks={hasLong && shown === 'best'} showLong={hasLong && shown !== 'short'} />
     </div>
   )
 }

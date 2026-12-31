@@ -225,6 +225,7 @@
 :root[data-touch] .filter-chip,
 :root[data-touch] .nb-chip,
 :root[data-touch] .cockpit-depth-chip,
+:root[data-touch] .pd-route,
 /* Classic's Stations panel compacts its filter chips at (0,4,0); Touch outranks that too. */
 :root[data-touch] .cockpit-lower.classic .cockpit-roster .filter-chip {
   min-height: 36px;
@@ -3664,10 +3665,6 @@ body.resizing-row {
   font-size: var(--fs-label);
   color: var(--text);
 }
-.pd-modes {
-  display: inline-flex;
-  gap: 1px;
-}
 .pd-mode {
   padding: 0 var(--space-1);
   border: 1px solid var(--border);
@@ -3682,7 +3679,33 @@ body.resizing-row {
   background: var(--sel-bg);
   box-shadow: var(--sel-mark);
 }
-.pd-mode:disabled {
+/* The switch over a path chart: Best / Short path / Long path, written out (RouteSwitch). It wraps in
+   a box narrower than its words, whole buttons at a time. */
+.pd-routes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.pd-route {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+  white-space: nowrap;
+}
+.pd-route:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.pd-route.on {
+  border-color: var(--sel-border);
+  color: var(--sel-ink);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
+}
+.pd-route:disabled {
   cursor: default;
   opacity: 0.5;
 }
@@ -3768,17 +3791,38 @@ body.resizing-row {
 .pd-hour:disabled {
   cursor: default;
 }
-.pd-cell {
-  height: 14px;
+/* A cell, and a legend's key drawn as one. Its ink (`color`, for the mark) comes with its colour, from
+   the chart: black or white, whichever reads there (propViz heatInk). */
+.pd-cell,
+.pd-key {
+  position: relative;
+  height: calc(16px * var(--text-scale));
   min-width: 0;
-  overflow: hidden;
   border-radius: 1px;
-  color: var(--raw-ffffff);
-  text-shadow: 0 0 2px var(--raw-000000);
-  font-size: calc(8px * var(--text-scale));
-  line-height: 14px;
-  text-align: center;
+}
+.pd-cell {
+  overflow: hidden;
   cursor: pointer;
+}
+.pd-key {
+  display: inline-block;
+  width: calc(16px * var(--text-scale));
+  vertical-align: middle;
+}
+/* The long-path mark: an L, drawn and not typed, because a cell can be 6px wide, where a letter big
+   enough to read from a chair is cut. It takes the width the cell has, up to a letter's own. */
+.pd-cell.lp::before,
+.pd-key.lp::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: clamp(4px, 60%, calc(8px * var(--text-scale)));
+  height: calc(11px * var(--text-scale));
+  border: 0 solid currentColor;
+  border-width: 0 0 calc(2.5px * var(--text-scale)) calc(2.5px * var(--text-scale));
+  transform: translate(-50%, -50%);
 }
 /* No figure in this mode (the long path where the engine models none): hatched, never black. */
 .pd-cell.none {
@@ -3852,7 +3896,7 @@ body.resizing-row {
   gap: 0 var(--space-2);
   margin-top: var(--space-1);
   color: var(--text-faint);
-  font-size: calc(9px * var(--text-scale));
+  font-size: var(--fs-micro);
 }
 .pd-swatch {
   display: inline-block;
@@ -3868,9 +3912,6 @@ body.resizing-row {
 }
 /* The current hour's cell hit NOW by a flare or a proton event (the shack's overlay, an estimate):
    hatched over the modelled colour, which stays as it is. */
-.pd-cell.now-hit {
-  position: relative;
-}
 .pd-cell.now-hit::after {
   content: '';
   position: absolute;

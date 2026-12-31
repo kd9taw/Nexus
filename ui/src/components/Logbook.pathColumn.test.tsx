@@ -98,7 +98,7 @@ describe('the Path column', () => {
   it('shows each row its grade, asked together, and the logged one brighter than the modelled', async () => {
     const { container } = await renderLog(['path'])
     await waitFor(() => expect(container.querySelectorAll('.log-path')).toHaveLength(3))
-    await waitFor(() => expect([...container.querySelectorAll('.log-path')].map((c) => c.textContent)).toEqual(['▸ likely', '◂ possible ⊕', '—']))
+    await waitFor(() => expect([...container.querySelectorAll('.log-path')].map((c) => c.textContent)).toEqual(['S likely', 'L possible ⊕', '—']))
     expect(api.logPathGrades).toHaveBeenCalledTimes(1)
     const [vk, ja] = [...container.querySelectorAll('.log-path')]
     expect(vk.classList.contains('modelled')).toBe(false)
@@ -112,7 +112,7 @@ describe('the Path column', () => {
     const head = screen.getAllByRole('columnheader').find((h) => h.textContent === 'Path') as HTMLElement
     expect(head.tagName).not.toBe('BUTTON')
     await waitFor(() => expect(head.getAttribute('title')).toMatch(/85%/))
-    expect(head.getAttribute('title')).toMatch(/▸ short, ◂ long/)
+    expect(head.getAttribute('title')).toMatch(/S short, L long/)
     expect(head.getAttribute('title')).toMatch(/75%/)
   })
 })
