@@ -1,10 +1,12 @@
 # Contest calendar
 
 **Events ▸ Calendar** shows which contests are on now and which come next, with the times in UTC and on
-your own clock. It knows about 65 contests: the ones Nexus logs, and the better-known others.
+your own clock. It knows almost 90 contests: the ones Nexus logs, and the better-known others.
 
-Nexus works out every date itself, from the rule the sponsor publishes, such as "the first full weekend of
-January". It reads no outside calendar for this and needs no internet. The **Contests** panel on
+Nexus works out most dates itself, from the rule the sponsor publishes, such as "the first full weekend of
+January". For the others it carries the dates the sponsor has named. A contest whose sponsor has not named its
+next date is not listed until a newer Nexus knows it. Nexus reads no outside calendar for this and needs no
+internet. The **Contests** panel on
 [Conditions](connect.md) is a different thing and stays as it was: it shows the WA7BNM calendar, which
 lists many more contests and is fetched once a day.
 
@@ -25,7 +27,7 @@ weekly CW tests, which would otherwise fill the list. A short test that is on th
 ## The month
 
 **Month** draws the same contests over the days they run. **‹** and **›** turn the month, and **today**
-comes back to this one. Days and weeks are UTC. Nexus remembers whether you last used the list or the month,
+comes back to this one. Days and weeks are UTC, as the month's title says. Nexus remembers whether you last used the list or the month,
 and whether the short tests were on.
 
 ## One contest
@@ -38,15 +40,17 @@ Click a contest to see when it starts and ends, and what Nexus does for it.
 - **Build your own…** is there for the others. It opens the contest builder with the name, date and modes
   filled in. You choose the exchange and the points from the sponsor's rules.
 - **Rules ↗** opens the sponsor's page in your browser.
-- **Where the date comes from** quotes the sponsor's rule and the day it was read. "The sponsor names this
-  date" means the sponsor's page gives this very date. Sponsors do change dates, so look at their page before
+- **Where the date comes from**: for a contest Nexus logs, the same contest rules it logs by. For the others
+  it quotes the sponsor's rule and gives the day it was read. "The sponsor names this date" means the
+  sponsor's page gives this very date. Sponsors do change dates, so look at their page before
   you plan a weekend around a contest.
 
 ## Reminders
 
 Tick **Remind me one hour before and at the start** and the contest gets a star. In the hour before it starts,
 a line in the top bar counts down to it, and for the first 15 minutes the line says it is on. Click the
-line to open the calendar on that contest, or **×** to put it away. No window opens and nothing sounds.
+line to open the calendar on that contest, or **×** to put it away. Starred contests that start at the same
+time share one line. No window opens and nothing sounds.
 The line shows in Nexus's main window only, while Nexus is running.
 
 ## Good to know
