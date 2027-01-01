@@ -78,7 +78,7 @@
 //
 //  18. MY STATION POWER WITH NO STATION POWER SAYS WHAT IS LOGGED, AND MOVES NOTHING. At 1366×768 in all nine languages, with
 //      Larger text too, and at 1920×1080 in English: My Station power picked with real keys shows one line right under the
-//      list, whole, in view and with nothing over it; picked or not, every card and control of the page stays where it is.
+//      list, whole, in view and with nothing over it; picked or not, every card and control stays where it is on the page.
 //      Its controls: the line held to 80 px must read as cut, and the line taken out of the page as a page that moved.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
@@ -885,8 +885,9 @@ try {
       const MENU = `[...document.querySelectorAll('#settings-amplifier select')].find((s) => s.querySelector('option[value=measured]'))`
       const LOOK = `(() => {
         const menu = ${MENU}; if (!menu) return null
-        const view = document.querySelector('.settings-scroll').getBoundingClientRect(), m = menu.getBoundingClientRect()
-        const places = [...document.querySelectorAll('.settings-scroll :is(.settings-section, .settings-field, input, select, button)')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join() })
+        const scroller = document.querySelector('.settings-scroll'), view = scroller.getBoundingClientRect(), m = menu.getBoundingClientRect()
+        // Within the page: the bar at the foot is 2 px lower once it says what was saved, in some languages, whatever was changed.
+        const places = [...document.querySelectorAll('.settings-scroll :is(.settings-section, .settings-field, input, select, button)')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y - view.top + scroller.scrollTop, r.width, r.height].map(Math.round).join() })
         const out = { choice: menu.value, places, line: null }
         const line = [...menu.parentElement.children].find((n) => n.textContent === ${JSON.stringify(words)})
         if (!line || getComputedStyle(line).visibility === 'hidden') return out
