@@ -5804,7 +5804,7 @@ export const EN = {
   'bestTimes.meteor.side.allDay': 'More of the trails are on the {{side}} side of the line all day.',
   'bestTimes.meteor.straight': 'Point straight at them: {{bearing}}°.',
   'bestTimes.meteor.turn': 'This hour it is worth turning both beams about {{deg}}° to the {{side}}: you to {{you}}°, they to {{they}}°. If they do not turn too, point straight at them: {{bearing}}°.',
-  'bestTimes.meteor.noShower': 'No shower is near its peak. These are the everyday meteors.',
+  'bestTimes.meteor.noShower': 'No big shower is near its peak. These are the everyday meteors.',
   'bestTimes.meteor.shower': 'The {{name}} are near their peak. Their hours on this path: {{hours}}.',
   'bestTimes.meteor.shower.overhead': 'Around {{time}} they come from overhead and give little.',
   'bestTimes.meteor.shower.peak': 'The peak itself can come hours early or late.',

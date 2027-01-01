@@ -6081,7 +6081,7 @@ export const FR: PartialCatalog = {
   "bestTimes.meteor.side.allDay": "Il y a plus de traînées du côté {{side}} de la ligne toute la journée.",
   "bestTimes.meteor.straight": "Pointez droit sur la station : {{bearing}}°.",
   "bestTimes.meteor.turn": "À cette heure, il vaut la peine de tourner les deux antennes d'environ {{deg}}° vers {{side}} : vous à {{you}}°, l'autre station à {{they}}°. Si elle ne tourne pas aussi, pointez droit sur elle : {{bearing}}°.",
-  "bestTimes.meteor.noShower": "Aucun essaim n'est proche de son maximum. Ce sont les météores de tous les jours.",
+  "bestTimes.meteor.noShower": "Aucun grand essaim n'est proche de son maximum. Ce sont les météores de tous les jours.",
   "bestTimes.meteor.shower": "{{name}} : proches de leur maximum. Leurs heures sur ce trajet : {{hours}}.",
   "bestTimes.meteor.shower.overhead": "Vers {{time}}, ils arrivent du zénith et donnent peu.",
   "bestTimes.meteor.shower.peak": "Le maximum lui-même peut arriver des heures plus tôt ou plus tard.",

@@ -9759,7 +9759,7 @@ export const IT: PartialCatalog = {
   "bestTimes.meteor.side.allDay": "Più scie sono sul lato {{side}} della linea per tutto il giorno.",
   "bestTimes.meteor.straight": "Punta dritto su di loro: {{bearing}}°.",
   "bestTimes.meteor.turn": "In quest'ora conviene girare entrambe le antenne di circa {{deg}}° verso {{side}}: tu a {{you}}°, loro a {{they}}°. Se non girano anche loro, punta dritto su di loro: {{bearing}}°.",
-  "bestTimes.meteor.noShower": "Nessuno sciame è vicino al suo massimo. Queste sono le meteore di tutti i giorni.",
+  "bestTimes.meteor.noShower": "Nessuno sciame importante è vicino al suo massimo. Queste sono le meteore di tutti i giorni.",
   "bestTimes.meteor.shower": "{{name}}: vicine al loro massimo. Le loro ore su questo percorso: {{hours}}.",
   "bestTimes.meteor.shower.overhead": "Intorno alle {{time}} arrivano dallo zenit e danno poco.",
   "bestTimes.meteor.shower.peak": "Il massimo stesso può arrivare ore prima o dopo.",

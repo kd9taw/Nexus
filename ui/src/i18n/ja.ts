@@ -3950,7 +3950,7 @@ export const JA: PartialCatalog = {
   "bestTimes.meteor.side.allDay": "一日を通して、直線の {{side}} 側に飛跡が多くあります。",
   "bestTimes.meteor.straight": "相手にまっすぐ向けてください：{{bearing}}°。",
   "bestTimes.meteor.turn": "この時間は両局のアンテナを {{side}} 側へ約 {{deg}}° 回す価値があります：あなたは {{you}}°、相手は {{they}}°。相手が回さない場合は、まっすぐ相手に向けてください：{{bearing}}°。",
-  "bestTimes.meteor.noShower": "極大に近い流星群はありません。普段の流星による予測です。",
+  "bestTimes.meteor.noShower": "極大に近い大きな流星群はありません。普段の流星による予測です。",
   "bestTimes.meteor.shower": "{{name}}：極大が近づいています。このパスで効く時間：{{hours}}。",
   "bestTimes.meteor.shower.overhead": "{{time}} 頃は真上から降るため、あまり効きません。",
   "bestTimes.meteor.shower.peak": "極大そのものは数時間早まることも遅れることもあります。",

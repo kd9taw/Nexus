@@ -6081,7 +6081,7 @@ export const ES: PartialCatalog = {
   "bestTimes.meteor.side.allDay": "Hay más estelas en el lado {{side}} de la línea todo el día.",
   "bestTimes.meteor.straight": "Apunte directamente a la estación: {{bearing}}°.",
   "bestTimes.meteor.turn": "A esta hora vale la pena girar ambas antenas unos {{deg}}° hacia {{side}}: usted a {{you}}°, la otra estación a {{they}}°. Si ella no gira también, apúntele directamente: {{bearing}}°.",
-  "bestTimes.meteor.noShower": "Ninguna lluvia de meteoros está cerca de su máximo. Estos son los meteoros de todos los días.",
+  "bestTimes.meteor.noShower": "Ninguna gran lluvia de meteoros está cerca de su máximo. Estos son los meteoros de todos los días.",
   "bestTimes.meteor.shower": "{{name}}: cerca de su máximo. Sus horas en este trayecto: {{hours}}.",
   "bestTimes.meteor.shower.overhead": "Hacia las {{time}} llegan desde el cenit y aportan poco.",
   "bestTimes.meteor.shower.peak": "El máximo en sí puede llegar horas antes o después.",

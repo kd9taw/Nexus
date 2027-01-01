@@ -295,7 +295,7 @@ describe('meteor scatter', () => {
   })
 
   it('names a shower with its own hours here, overhead and the doubt about its peak; says when there is none', () => {
-    expect(line(meteorView(), 'shower')).toBe('No shower is near its peak. These are the everyday meteors.')
+    expect(line(meteorView(), 'shower')).toBe('No big shower is near its peak. These are the everyday meteors.')
     const hours = meteorDay().hours.map((h, i) => ({ ...h, shower: (i >= 14 && i < 18) || i >= 23 }))
     const v = meteorView({ hours, shower: { name: 'Geminids', overheadUnix: NOW + 20 * 3600 } })
     expect(line(v, 'shower')).toBe(

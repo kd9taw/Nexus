@@ -5905,7 +5905,7 @@ export const RU: PartialCatalog = {
   "bestTimes.meteor.side.allDay": "Больше следов со стороны {{side}} от прямой линии весь день.",
   "bestTimes.meteor.straight": "Направьте антенну прямо на станцию: {{bearing}}°.",
   "bestTimes.meteor.turn": "В этот час стоит повернуть обе антенны примерно на {{deg}}° к {{side}}: вы на {{you}}°, корреспондент на {{they}}°. Если он не повернёт, направьте антенну прямо на него: {{bearing}}°.",
-  "bestTimes.meteor.noShower": "Ни один поток сейчас не близок к максимуму. Это обычные, повседневные метеоры.",
+  "bestTimes.meteor.noShower": "Ни один крупный поток сейчас не близок к максимуму. Это обычные, повседневные метеоры.",
   "bestTimes.meteor.shower": "{{name}}: поток близок к максимуму. Его часы на этой трассе: {{hours}}.",
   "bestTimes.meteor.shower.overhead": "Около {{time}} метеоры идут прямо сверху и дают мало.",
   "bestTimes.meteor.shower.peak": "Сам максимум может прийти на несколько часов раньше или позже.",

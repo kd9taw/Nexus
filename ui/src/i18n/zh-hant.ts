@@ -11458,7 +11458,7 @@ export const ZH_HANT: PartialCatalog = {
   "bestTimes.meteor.side.allDay": "全天都是直線的 {{side}} 側餘跡較多。",
   "bestTimes.meteor.straight": "直接指向對方：{{bearing}}°。",
   "bestTimes.meteor.turn": "這個小時值得雙方都把天線向 {{side}} 轉約 {{deg}}°：你轉到 {{you}}°，對方轉到 {{they}}°。如果對方不轉，請直接指向對方：{{bearing}}°。",
-  "bestTimes.meteor.noShower": "目前沒有流星雨接近極大。這些是平日的流星。",
+  "bestTimes.meteor.noShower": "目前沒有大型流星雨接近極大。這些是平日的流星。",
   "bestTimes.meteor.shower": "{{name}}：接近極大。在此路徑上的有效時段：{{hours}}。",
   "bestTimes.meteor.shower.overhead": "{{time}} 前後流星來自頭頂，作用很小。",
   "bestTimes.meteor.shower.peak": "極大本身可能提前或延後數小時。",

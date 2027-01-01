@@ -11456,7 +11456,7 @@ export const ZH: PartialCatalog = {
   "bestTimes.meteor.side.allDay": "全天都是直线的 {{side}} 侧余迹较多。",
   "bestTimes.meteor.straight": "直接指向对方：{{bearing}}°。",
   "bestTimes.meteor.turn": "这个小时值得双方都把天线向 {{side}} 转约 {{deg}}°：你转到 {{you}}°，对方转到 {{they}}°。如果对方不转，请直接指向对方：{{bearing}}°。",
-  "bestTimes.meteor.noShower": "目前没有流星雨接近极大。这些是平日的流星。",
+  "bestTimes.meteor.noShower": "目前没有大型流星雨接近极大。这些是平日的流星。",
   "bestTimes.meteor.shower": "{{name}}：接近极大。在此路径上的有效时段：{{hours}}。",
   "bestTimes.meteor.shower.overhead": "{{time}} 前后流星来自头顶，作用很小。",
   "bestTimes.meteor.shower.peak": "极大本身可能提前或推迟数小时。",

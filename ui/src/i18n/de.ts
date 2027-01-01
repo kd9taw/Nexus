@@ -6541,7 +6541,7 @@ export const DE: PartialCatalog = {
   "bestTimes.meteor.side.allDay": "Mehr der Spuren liegen den ganzen Tag auf der Seite {{side}} der direkten Linie.",
   "bestTimes.meteor.straight": "Richte die Antenne direkt auf die Station: {{bearing}}°.",
   "bestTimes.meteor.turn": "In dieser Stunde lohnt es sich, beide Antennen um etwa {{deg}}° nach {{side}} zu drehen: du auf {{you}}°, die Gegenstation auf {{they}}°. Dreht sie nicht mit, richte die Antenne direkt auf sie: {{bearing}}°.",
-  "bestTimes.meteor.noShower": "Kein Meteorstrom ist nahe seinem Maximum. Das sind die alltäglichen Meteore.",
+  "bestTimes.meteor.noShower": "Kein großer Meteorstrom ist nahe seinem Maximum. Das sind die alltäglichen Meteore.",
   "bestTimes.meteor.shower": "{{name}}: nahe ihrem Maximum. Ihre Stunden auf diesem Weg: {{hours}}.",
   "bestTimes.meteor.shower.overhead": "Gegen {{time}} kommen sie aus dem Zenit und bringen wenig.",
   "bestTimes.meteor.shower.peak": "Das Maximum selbst kann Stunden früher oder später kommen.",
