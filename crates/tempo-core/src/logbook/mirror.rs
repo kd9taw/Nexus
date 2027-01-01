@@ -338,6 +338,18 @@ pub fn is_generated(path: &Path) -> bool {
         .any(|w| w.eq_ignore_ascii_case(&needle))
 }
 
+/// Whether the whole text of a file still begins as the mirror wrote it: [`MIRROR_FIELD`] in its
+/// header. So it does when a program has added a contact to it, and no export does, of Nexus or
+/// another program. A text without a header is nobody's, whatever its contacts say.
+pub fn begins_as_written(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let header = &bytes[..super::import::header_end(bytes).unwrap_or(0)];
+    let needle = format!("<{MIRROR_FIELD}:").into_bytes();
+    header
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(&needle))
+}
+
 /// What the mirror has done, and anything a caller should surface.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {

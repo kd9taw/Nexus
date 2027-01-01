@@ -2561,6 +2561,9 @@ pub(crate) fn plan_mirror_take_in(
     text: &str,
     pictured: Option<i64>,
 ) -> Result<(MirrorCounts, Planned), String> {
+    // Only a file that still begins as Nexus wrote it, which a program adding a contact leaves: an
+    // export somebody put there never does, and may hold the log as it was on purpose.
+    let pictured = pictured.filter(|_| tempo_core::logbook::mirror::begins_as_written(text));
     let (calls, ids) = calls_and_ids(text);
     plan_on_candidates(plan, calls, &ids, OpClass::Upgrade, |log| {
         let crate::logstore::LogRows::Store(reads) = &plan.rows;

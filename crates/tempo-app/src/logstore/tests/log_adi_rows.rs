@@ -2,8 +2,8 @@
 //!
 //! A double contact can be deleted; a missing one is never noticed. So one row alone stays out: a
 //! contact of this log exactly as this window's last picture of `log.adi` showed it, which the
-//! window has corrected or deleted since. Every scene here but the first is a row that looks
-//! like that one and is not, and must come in.
+//! window has corrected or deleted since, in a file that still begins as Nexus wrote it. Every
+//! scene here but the first is a row that looks like that one and is not, and must come in.
 use super::*;
 use std::collections::HashMap;
 use tempo_core::logbook::history::{Kind, Note, Source};
@@ -14,9 +14,15 @@ const THEIRS: &str =
 
 /// A session on a log of K0ABC to K5ABC and W1ONE, and the `log.adi` Nexus last wrote.
 fn session(tag: &str) -> (Dir, Engine, String) {
+    session_writing(tag, fast())
+}
+
+/// [`session`], with the times of its writes of `log.adi` given.
+fn session_writing(tag: &str, times: MirrorOptions) -> (Dir, Engine, String) {
     let d = Dir::new(tag);
     std::fs::write(d.log(), legacy_log(6)).unwrap();
-    let mut e = engine_on_store(&d);
+    let mut e = Engine::new("K2DEF", "FN31", 0);
+    e.attach_log_store(open_with(&d.log(), no_resolve(), None, times).unwrap());
     e.log_qso(qso("W1ONE", 1_788_000_000));
     flush(&e);
     let picture = file(&d);
@@ -145,6 +151,14 @@ fn a_contact_corrected_or_deleted_here_does_not_come_back() {
                 delete(&mut e, "K5ABC");
                 None
             }
+            "their own header" => {
+                // A file the other program wrote anew, under a header of its own, looks the same
+                // as an export somebody put there to get a contact back, and that must come in
+                // whole. So here the old contact comes in beside the corrected one: a double can
+                // be deleted, a contact that stays out is never noticed.
+                correct(&mut e, "K5ABC", "K5ABD");
+                Some("K5ABD")
+            }
             "twice" => {
                 // Both before the file is taken in: a change made through the session has it
                 // taken in first, once the mirror has refused it.
@@ -160,6 +174,9 @@ fn a_contact_corrected_or_deleted_here_does_not_come_back() {
             }
         };
         let mut want = vec!["K0ABC", "K1ABC", "K2ABC", "K3ABC", "K4ABC"];
+        if what == "their own header" {
+            want.push("K5ABC");
+        }
         want.extend(now);
         want.push("W1ONE");
         if what == "twice" {
@@ -266,6 +283,145 @@ fn an_export_put_back_after_a_purge_brings_every_contact_back() {
     dated(&d, then);
     e.log_qso(qso("W1TWO", 1_788_000_700));
     assert_eq!(taken_in(&mut e, &d).len(), 8, "the export's 7, and W1TWO");
+}
+
+/// A session that writes `log.adi` only when it is asked to: what it has not written yet stays
+/// unwritten for as long as the test needs.
+fn session_that_has_not_written(tag: &str) -> (Dir, Engine, String) {
+    let held = MirrorOptions {
+        debounce: Duration::from_secs(600),
+        max_delay: Duration::from_secs(600),
+        accepted: None,
+    };
+    session_writing(tag, held)
+}
+
+/// The whole log as the Logbook's Export writes it.
+fn export(e: &Engine) -> String {
+    let rows = crate::logexport::Source::of(e);
+    let whole = crate::logexport::export_logbook(&rows, "adif", None, None, None, false);
+    whole.unwrap().text
+}
+
+/// The whole log purged, or one contact of it deleted.
+fn purge_or_delete(e: &mut Engine, what: &str) {
+    match what {
+        "purge" => assert_eq!(e.clear_logbook(), 7),
+        _ => delete(e, "K5ABC"),
+    }
+}
+
+/// `export` put over `log.adi`, which still holds `picture`: whether every contact of it is in the
+/// log.
+fn comes_in_whole(d: &Dir, e: &mut Engine, picture: &str, export: &str) -> bool {
+    assert_eq!(file(d), picture, "premise: log.adi is the old one");
+    save(d, export);
+    e.log_qso(qso("W1TWO", 1_788_000_700));
+    let calls = taken_in(e, d);
+    let want = "K0ABC K1ABC K2ABC K3ABC K4ABC K5ABC W1ONE W1TWO";
+    calls.join(" ") == want
+}
+
+/// ⛔ An export put back over `log.adi` at once after a purge or a delete, before Nexus has written
+/// its own file without those contacts: every contact of it is back.
+#[test]
+fn an_export_put_back_before_nexus_has_written_log_adi_comes_in_whole() {
+    let mut lost = Vec::new();
+    for what in ["purge", "delete"] {
+        let (d, mut e, p) = session_that_has_not_written("put-back-at-once");
+        let export = export(&e);
+        purge_or_delete(&mut e, what);
+        if !comes_in_whole(&d, &mut e, &p, &export) {
+            lost.push(what);
+        }
+    }
+    assert!(lost.is_empty(), "contacts are lost after: {lost:?}");
+}
+
+/// ⛔ The same where Nexus did try, and that one write of `log.adi` failed (a program held the file
+/// for a moment). It is not tried again before the next change to the log, so the export may be
+/// put back at any time later.
+#[cfg(unix)]
+#[test]
+fn an_export_put_back_after_a_failed_write_of_log_adi_comes_in_whole() {
+    let mut lost = Vec::new();
+    for what in ["purge", "delete"] {
+        let (d, mut e, p) = session_that_has_not_written("put-back-failed");
+        let export = export(&e);
+        folder_refuses_new_files(&d, true);
+        purge_or_delete(&mut e, what);
+        let _ = e.flush_log_store(Duration::from_secs(60));
+        folder_refuses_new_files(&d, false);
+        let status = e.log_mirror_status().unwrap();
+        assert!(status.last_error.is_some(), "premise, {what}: it failed");
+        assert!(!status.pending, "premise, {what}: and is not tried again");
+        if !comes_in_whole(&d, &mut e, &p, &export) {
+            lost.push(what);
+        }
+    }
+    assert!(lost.is_empty(), "contacts are lost after: {lost:?}");
+}
+
+/// Which file may leave a row out: one that still begins as Nexus wrote it, which a program adding
+/// a contact leaves as it is. Any other may be there to bring the contact back, and a file that
+/// only mentions Nexus's mark in a contact is another one.
+#[test]
+fn only_a_file_that_still_begins_as_nexus_wrote_it_leaves_a_row_out() {
+    use tempo_core::contest::ContestSession;
+    use tempo_core::fieldday::{FdEvent, FieldDayLog};
+    let (_d, mut e, p) = session("whose-file");
+    let pictured = e.log_mirror_status().unwrap().pictured;
+    let exported = export(&e);
+    correct(&mut e, "K5ABC", "K5ABD");
+    flush(&e);
+
+    let rows = &p[p.find("<EOH>").unwrap() + "<EOH>".len()..];
+    let note = "<APP_NEXUS_MIRROR:1>1 <EOH>";
+    let noted = THEIRS.replace("<EOR>", &format!("<COMMENT:{}>{note}<EOR>", note.len()));
+    let small = |t: &str| {
+        t.replace("<EOH>", "<eoh>")
+            .replace("APP_NEXUS_MIRROR", "app_nexus_mirror")
+    };
+    // The start of a log.adi of 1.26.4, and of one from before Nexus kept its log in a database.
+    let v1264 =
+        "Nexus logbook — GENERATED. This file is written from the Nexus logbook database.\n\
+                 Changes made here are replaced the next time Nexus saves; edit the log in Nexus.\n\
+                 <ADIF_VER:5>3.1.8\n<PROGRAMID:5>Nexus\n<APP_NEXUS_MIRROR:4>1234\n<EOH>";
+    let older = "Nexus logbook\n<ADIF_VER:5>3.1.8\n<PROGRAMID:5>Nexus\n<EOH>";
+    let contest = ContestSession::field_day(FdEvent::ArrlFd, "3A", "WI");
+    let club = FieldDayLog::new("W9XYZ", contest, "20m");
+    let [club, entry] = [club.adif(), club.submission_adif()];
+
+    let mut wrong = Vec::new();
+    for (what, text, left_out) in [
+        ("Nexus's own", format!("{p}{THEIRS}"), 1),
+        ("its marks in small letters", small(&p) + THEIRS, 1),
+        ("one of 1.26.4", format!("{v1264}{rows}{THEIRS}"), 1),
+        ("one from before the database", format!("{older}{rows}"), 0),
+        ("an export", exported, 0),
+        ("the club's export", format!("{club}{rows}"), 0),
+        ("the contest entry", format!("{entry}{rows}"), 0),
+        ("another program's", format!("Theirs\n<EOH>{rows}"), 0),
+        (
+            "the mark in a contact",
+            format!("Theirs\n<EOH>{noted}{rows}"),
+            0,
+        ),
+        (
+            "the same, small letters",
+            format!("Theirs\n<eoh>{noted}{rows}"),
+            0,
+        ),
+        ("no start at all", format!("{noted}{rows}"), 0),
+    ] {
+        let planned = crate::station::plan_mirror_take_in(&e.log_view(), &text, pictured);
+        let (added, _, _, out) = planned.unwrap().0;
+        let theirs = usize::from(text.contains("W9LIVE"));
+        if (added, out) != (theirs + 1 - left_out, left_out) {
+            wrong.push(format!("{what}: {added} added, {out} left out"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }
 
 fn dated(d: &Dir, at: std::time::SystemTime) {
