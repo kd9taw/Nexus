@@ -2631,6 +2631,16 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
     toggleSatAlarm(name)
     setAlarms(satAlarmMap())
   }
+  // Changed in another window: drawn here too, or the next press on a star drawn off would take it away.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key?.startsWith('nexus.sats.')) return
+      setFavs(satChasingSet())
+      setAlarms(satAlarmMap())
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   // Sortable schedule (sortable-everywhere principle, 2026-07-21): default = soonest
   // AOS, click a header to rank by elevation / duration / bird instead.

@@ -10,6 +10,7 @@ import { redockAllStalePopouts } from './features/panelState'
 import { followContestTableChanges, reloadContestTable } from './features/contestTable'
 import { migrateKeyerFold } from './features/keyerFold'
 import { loadDurable, setRemoteStation } from './features/durableStore'
+import { linkProgramWindows } from './programWindows'
 import { loadMailDev } from './features/mailDev'
 import { installStreamInput } from './remote-native/stream-input'
 import { initLocale, installCatalog } from './i18n'
@@ -43,6 +44,9 @@ const panel = new URLSearchParams(window.location.search).get('panel')
 // The question a start asks when the log's folder is gone. Nothing of the station runs behind it
 // (src-tauri/src/log_folder.rs), so this page asks the station for nothing else.
 const asksLogFolder = new URLSearchParams(window.location.search).get('ask') === 'log-folder'
+
+// Lists are heard from the windows of this program only, from the first moment (features/durableStore).
+linkProgramWindows()
 
 // Tag the document so per-panel CSS can target one torn-off window. No rule uses it
 // today (the Needed window's font bump was removed when pop-outs stopped being pinned to

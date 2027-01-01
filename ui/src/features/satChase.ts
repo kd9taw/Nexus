@@ -38,6 +38,13 @@ function notifyChanged(): void {
   }
 }
 
+// A star set in another window: every surface here draws it too.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === KEY || e.key === NORAD_KEY) notifyChanged()
+  })
+}
+
 /** The persisted chased-bird set (uppercase names). Empty when storage is blocked. */
 export function satChasingSet(): Set<string> {
   try {
