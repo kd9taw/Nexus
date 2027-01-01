@@ -34,8 +34,9 @@ and the live station list have only been tested in software.
   path line you can read, and your beam heading (tick **Beam heading (rotator)** in **Layers**).
 - **Flat, Globe and Beam maps:** the line your rotator points along is wider and near white, so you can find it.
 - **A logbook of its own for a profile:** for a club or event call that must not mix with your log. Start Nexus with a
-  named profile, then **Settings ▸ Logbook ▸ Data & log folder ▸ Its own logbook**. It starts empty, nothing is moved,
-  and an amber **LOG** tag shows which log is open (#738).
+  name of your choice, such as `--profile EVENT-2026`, pick **Settings ▸ Logbook ▸ Data & log folder ▸ Its own logbook**,
+  then close that window and start it the same way again: until then contacts still go into your station's log. The new
+  log starts empty, nothing is moved, and an amber **LOG** tag shows that it is open (#738).
 - **APRS map:** it opens fitted to the stations you hear, with distance rings and a scale bar. Pick a station to see its
   distance, its bearing and the way its packet reached you.
 - **Best times:** choose **Best**, **Short path** or **Long path**. A large **L** marks the hours when the long path is
@@ -88,10 +89,10 @@ and the live station list have only been tested in software.
 **Stop and safety**
 
 - **Stop TX** sends its unkey even when the radio does not answer, and no longer waits for a spot that is being posted.
-- **Icom on Nexus's own connection, such as the IC-9700:** Stop TX no longer waits for a meter reading. **Stop
-  transmitting when SWR is high** now also works while you talk through the computer's microphone. Both were tried on one
-  IC-9700, into a dummy load.
-- **IC-7600, IC-7800 and IC-746PRO:** a key pressed as you turn the knob is no longer reported as failed.
+- **Icoms with Native Icom CI-V on, such as the IC-9700:** Stop TX no longer waits for a meter reading that comes late.
+  **Stop transmitting when SWR is high** now also works while you talk through the computer's microphone. Both stops
+  worked on one IC-9700, into a dummy load. Late answers were only tried with simulated radios.
+- **IC-7600, IC-7800 and IC-746PRO:** a key pressed as you turn the knob is now rarely reported as failed.
 - **If Nexus crashes while it transmits** with PTT by CAT, it unkeys the radio first. This covers most crashes, not a
   hang or a power cut: keep your radio's time-out timer on.
 - **Two programs, two radios:** Nexus no longer keys a radio that belongs to another program's rigctld. The light shows
@@ -114,15 +115,18 @@ and the live station list have only been tested in software.
 
 **The rest**
 
-- **Computer microphone:** no more short gaps in your voice while Nexus reads the meters.
+- **Computer microphone:** no more short gaps in your voice while Nexus reads the meters. A radio that is very slow to
+  answer can still leave some, shorter than before.
 - **LoTW:** a big download is no longer cut off after 10 minutes, and your new confirmations come first (#791).
 - **Nexus with a second computer over Remote:** it should no longer close by itself after some minutes (#521, #797). This
   was found and tried on Linux, not yet on Windows.
-- **Remote:** a computer that signed in and that you removed on the web page now leaves your station's own network too.
+- **Remote:** when you remove a computer on the web page that joined by signing in, Nexus now takes it off your station's
+  own network before it does anything else. One you paired with a code is removed at the station, as before.
 - **WSJT-X as the source:** Nexus says when it could not open the port, and keeps your choice.
 - **FST4 and FST4W:** Nexus no longer closes after many hours of decoding.
 - **Open Spotting Network:** it is no longer told "nothing heard" when Nexus was not really listening.
-- **Beta updates on the .deb packages:** Nexus now tells you about a newer beta (#831).
+- **Beta updates on the .deb packages:** with **Receive beta (pre-release) updates** on, Nexus now tells you about a
+  newer beta (#831).
 
 ## Please try
 
@@ -145,10 +149,13 @@ Dummy load first, then the air. Tell us your radio, how it is connected, the UTC
 
 **New in this beta**
 
-- **Icoms through Hamlib:** SPLIT can go off by itself after an over, and the next one then goes out on your
-  receive frequency. Beta 2 does it too. Look at SPLIT before each over.
-- **RADEV2:** the voice keyer, other programs and Nexus Remote cannot send it. Your radio's own microphone key does not
-  send it either: use PTT or the Space bar in Nexus.
+- **Icoms through Hamlib,** the usual connection unless you turned on **Native Icom CI-V**: SPLIT can go off by itself
+  after an over, in CW and voice, and the next one then goes out on your receive frequency. 1.26.4 and beta 2 do it too.
+  Look at SPLIT before every over. If it is off, turn it on again and check your transmit frequency.
+- **RADEV2:** the voice keyer, other programs and Nexus Remote cannot send it. Your radio's own microphone key, foot
+  switch and VOX still key the radio, but what goes out is not RADEV2, and Nexus cannot stop it: use PTT or the Space bar
+  in Nexus.
+- **RADEV2 and SPLIT:** a split you set at the radio itself can stay on. Turn it off at the radio first.
 - **A FreeDV station clicked in Spots** on 160, 80 or 40 m gives LSB. For RADEV2, press **RADEV2** after the click.
 - **SPLIT through OmniRig:** set the mode of VFO B at the radio yourself.
 - **Remote with a second computer:** until this is proven on Windows, stay near the station and keep the radio's time-out
