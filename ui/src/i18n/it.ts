@@ -3984,7 +3984,7 @@ export const IT: PartialCatalog = {
   "rxAdvice.squelch": "Arriva poco suono o nessuno. In FM succede anche con lo squelch chiuso: aprilo, poi guarda di nuovo.",
   "rxAdvice.quiet": "Troppo basso. Alza il livello di ricezione sulla radio o sull'interfaccia.",
   "rxAdvice.quiet.named": "Troppo basso. Alza {{control}} sul tuo {{radio}}.",
-  "rxAdvice.good": "Bene. Lascia tutto così. Una banda tranquilla non è un guasto.",
+  "rxAdvice.good": "Livello buono. Una banda tranquilla non è un guasto.",
   "rxAdvice.loud": "Troppo alto. Abbassa il livello di ricezione sulla radio o sull'interfaccia.",
   "rxAdvice.loud.named": "Troppo alto. Abbassa {{control}} sul tuo {{radio}}.",
   "rxAdvice.loud.gain": "Troppo alto. Abbassa Guadagno RX in Nexus.",

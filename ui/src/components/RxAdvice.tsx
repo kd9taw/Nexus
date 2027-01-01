@@ -5,12 +5,12 @@
 //
 // The verdict is the station's (`get_rx_level_advice`, tempo-audio's `rxjudge`, which says where every
 // limit comes from and holds a verdict steady). It is worked out only while this line asks for it, so
-// with the line off screen it costs nothing. Silent during an over, which is no receive audio; the
-// first read after one starts the judging anew.
+// with the line off screen it costs nothing. Silent during an over, which is no receive audio, and
+// after one it asks again only when the station has forgotten what it heard.
 //
 // `RxAdvice` is the whole line for a page. The reading (`useRxLevelAdvice`) and the words
 // (`rxAdviceWords`) stand by themselves, for another place to use.
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { getRxLevelAdvice, openSoundSettings } from '../api'
 import { drivesAnotherStation } from '../features/durableStore'
 import { isFm, rxControl } from '../features/rxControl'
@@ -21,23 +21,26 @@ import { LiveMetersActive } from './LiveMeters'
 
 /** How often the verdict is asked for. It changes once a second at most. */
 const POLL_MS = 250
+/** Not asked for this long, the station judges anew: its `ADVICE_TTL` of 1.5 s, with room for a relay. */
+const FORGOTTEN_MS = 2000
 
 const CHECKING: RxLevelAdvice = { state: 'checking', byGain: false }
 
 /** The station's verdict while `on`; null where it does not answer (a station older than this). */
 export function useRxLevelAdvice(on: boolean): RxLevelAdvice | null {
   const [advice, setAdvice] = useState<RxLevelAdvice | null>(CHECKING)
+  const asked = useRef(-Infinity)
   useEffect(() => {
     if (!on) return
     let here = true
-    let fresh = true
+    const from = asked.current + FORGOTTEN_MS
     setAdvice(CHECKING)
     const read = () => {
-      if (document.visibilityState === 'hidden') return
-      getRxLevelAdvice(fresh)
+      if (document.visibilityState === 'hidden' || Date.now() < from) return
+      asked.current = Date.now()
+      getRxLevelAdvice()
         .then((a) => here && setAdvice(a))
         .catch(() => here && setAdvice(null))
-      fresh = false
     }
     read()
     const timer = window.setInterval(read, POLL_MS)

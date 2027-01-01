@@ -3966,7 +3966,7 @@ export const ZH_HANT: PartialCatalog = {
   "rxAdvice.squelch": "幾乎沒有或完全沒有聲音進來。FM 模式下靜噪關閉了聲音也會這樣：請打開靜噪後再看。",
   "rxAdvice.quiet": "聲音太小。請調高電台或介面的接收電平。",
   "rxAdvice.quiet.named": "聲音太小。請調高 {{radio}} 的 {{control}}。",
-  "rxAdvice.good": "良好。保持現狀即可。波段安靜不是故障。",
+  "rxAdvice.good": "電平良好。波段安靜不是故障。",
   "rxAdvice.loud": "聲音太大。請調低電台或介面的接收電平。",
   "rxAdvice.loud.named": "聲音太大。請調低 {{radio}} 的 {{control}}。",
   "rxAdvice.loud.gain": "聲音太大。請調低 Nexus 的 RX 增益。",

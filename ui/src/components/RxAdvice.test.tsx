@@ -51,8 +51,8 @@ describe('what it says', () => {
     ],
     [
       'good', false,
-      'Good. Leave it as it is. A quiet band is not a fault.',
-      'Good. Leave it as it is. A quiet band is not a fault.',
+      'Good level. A quiet band is not a fault.',
+      'Good level. A quiet band is not a fault.',
     ],
     [
       'loud', false,
@@ -81,12 +81,15 @@ describe('what it says', () => {
   })
 
   it('on FM, little or no sound may be a closed squelch', async () => {
-    for (const state of ['nothing', 'quiet'] as const) {
-      answer(state)
-      render(<RxAdvice radio={{ ...IDLE, rigMode: 'FM' }} model={1042} card={CODEC} />)
-      await advance(300)
-      expect(says()).toBe('Little or no sound arrives. On FM a closed squelch does that too: open it, then look again.')
-      cleanup()
+    // PKTFM: APRS and SSTV on a radio's FM data mode.
+    for (const rigMode of ['FM', 'PKTFM']) {
+      for (const state of ['nothing', 'quiet'] as const) {
+        answer(state)
+        render(<RxAdvice radio={{ ...IDLE, rigMode }} model={1042} card={CODEC} />)
+        await advance(300)
+        expect(says()).toBe('Little or no sound arrives. On FM a closed squelch does that too: open it, then look again.')
+        cleanup()
+      }
     }
   })
 
@@ -141,9 +144,26 @@ describe('when it asks', () => {
       rerender(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
       expect(says(), 'the verdict from before the over is gone').toBe('Listening…')
       await advance(600)
-      expect(ask.mock.calls.map(([fresh]) => fresh)).toEqual([true, false, false])
+      expect(ask.mock.calls.length).toBe(3)
     },
   )
+
+  // The station forgets what it heard once it is not asked for a second and a half (`ADVICE_TTL`), so after
+  // an over shorter than that the line waits it out: the over's own sound is never judged.
+  it('after a short over, only once the station has forgotten it', async () => {
+    answer('loud')
+    const { rerender } = render(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    await advance(0)
+    rerender(<RxAdvice radio={{ ...IDLE, transmitting: true }} model={1042} card={CODEC} />)
+    await advance(400)
+    ask.mockClear()
+    rerender(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    await advance(1500)
+    expect(ask, '1.9 s after the last question').not.toHaveBeenCalled()
+    expect(says()).toBe('Listening…')
+    await advance(400)
+    expect(ask).toHaveBeenCalled()
+  })
 })
 
 describe('its buttons', () => {

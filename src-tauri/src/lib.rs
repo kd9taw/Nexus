@@ -22228,14 +22228,12 @@ fn get_meters(meters: State<'_, tempo_app::engine::MeterFeed>) -> Result<MeterRe
 
 /// Whether the receive audio is too quiet, good, too loud or clipping, for the line under the level
 /// meter in the setup wizard and in Settings. Same meter bus, no engine mutex, no radio asked. The
-/// read is also what has it judged: nothing is while no screen polls. `fresh` forgets what was heard
-/// so far: the first read after an over sends it.
+/// read is also what has it judged: nothing is while no screen polls.
 #[tauri::command(async)]
 fn get_rx_level_advice(
-    fresh: bool,
     meters: State<'_, tempo_app::engine::MeterFeed>,
 ) -> tempo_app::dto::RxLevelAdvice {
-    meters.rx_advice(fresh)
+    meters.rx_advice()
 }
 
 /// Set the operating mode: "chat" | "qso-run" | "qso-monitor" | "fieldday-run"

@@ -6347,7 +6347,7 @@ export const JA: PartialCatalog = {
   "rxAdvice.squelch": "音がほとんど、またはまったく届いていません。FMではスケルチが閉じていても同じです。開いてからもう一度確認してください。",
   "rxAdvice.quiet": "小さすぎます。無線機またはインターフェースの受信レベルを上げてください。",
   "rxAdvice.quiet.named": "小さすぎます。{{radio}}の{{control}}を上げてください。",
-  "rxAdvice.good": "良好です。このままにしてください。バンドが静かなのは故障ではありません。",
+  "rxAdvice.good": "レベルは良好です。バンドが静かなのは故障ではありません。",
   "rxAdvice.loud": "大きすぎます。無線機またはインターフェースの受信レベルを下げてください。",
   "rxAdvice.loud.named": "大きすぎます。{{radio}}の{{control}}を下げてください。",
   "rxAdvice.loud.gain": "大きすぎます。NexusのRXゲインを下げてください。",

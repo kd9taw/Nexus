@@ -31,8 +31,7 @@ use std::time::Duration;
 
 use tempo_app::dto::Spectrum;
 use tempo_app::engine::{
-    MeterFeed, RxAdviceWanted, SpectrumFeed, FAST_SPEC_BINS, FAST_SPEC_HI_HZ, SPECTRUM_BINS,
-    SPECTRUM_HI_HZ,
+    MeterFeed, SpectrumFeed, FAST_SPEC_BINS, FAST_SPEC_HI_HZ, SPECTRUM_BINS, SPECTRUM_HI_HZ,
 };
 use tempo_core::spectrum::{HiDefZoom, ScopeAnalysis, WindowN};
 
@@ -202,18 +201,18 @@ impl RxDsp {
         }
     }
 
-    /// The judge at work while a screen asks for the verdict, and new where it asks for a fresh one
-    /// or the audio is another source's.
+    /// The judge at work while a screen asks for the verdict, and new where the audio is another
+    /// source's.
     fn ready_judge(&mut self, meters: &MeterFeed, src: Option<&RxSource>) {
         let wanted = meters.rx_advice_wanted();
         if let Some(raw) = src.and_then(|s| s.raw_peak.as_ref()) {
-            raw.want(wanted != RxAdviceWanted::No);
+            raw.want(wanted);
         }
         let other_source = src.is_some_and(|s| s.epoch != self.epoch);
-        match wanted {
-            RxAdviceWanted::No => self.judge = None,
-            RxAdviceWanted::Yes if self.judge.is_some() && !other_source => {}
-            _ => self.judge = Some(RxJudge::default()),
+        if !wanted {
+            self.judge = None;
+        } else if self.judge.is_none() || other_source {
+            self.judge = Some(RxJudge::default());
         }
     }
 
@@ -695,35 +694,37 @@ mod tests {
 
         run(&mut dsp, 200, 0.03);
         assert!(!raw.wanted() && dsp.judge.is_none(), "nobody asks: no work");
-        assert_eq!(meters.rx_advice(false).state, Checking, "the first read");
+        assert_eq!(meters.rx_advice().state, Checking, "the first read");
         run(&mut dsp, 200, 0.03);
         assert!(raw.wanted());
-        assert_eq!(meters.rx_advice(false).state, Good);
+        assert_eq!(meters.rx_advice().state, Good);
 
         // One channel of the card at full scale, folded away in what the ring carries.
         run(&mut dsp, 200, 1.0);
-        assert_eq!(meters.rx_advice(false).state, Clipping);
+        assert_eq!(meters.rx_advice().state, Clipping);
 
-        // After an over: what was heard during it does not count.
-        assert_eq!(meters.rx_advice(true).state, Checking);
+        // After an over, when nobody asked for a while: what was heard until then does not count.
+        meters.backdate_rx_advice_for_test(Duration::from_secs(5));
+        run(&mut dsp, 1, 1.0);
+        assert_eq!(meters.rx_advice().state, Checking);
         run(&mut dsp, 20, 0.03);
-        assert_eq!(meters.rx_advice(false).state, Checking, "0.4 s is too soon");
+        assert_eq!(meters.rx_advice().state, Checking, "0.4 s is too soon");
         run(&mut dsp, 200, 0.03);
-        assert_eq!(meters.rx_advice(false).state, Good);
+        assert_eq!(meters.rx_advice().state, Good);
 
         // The card stops, its stream still published.
         for _ in 0..100 {
             dsp.tick(&tap, &feed, &meters);
         }
-        assert_eq!(meters.rx_advice(false).state, Nothing);
+        assert_eq!(meters.rx_advice().state, Nothing);
         // It comes back, then is gone altogether.
         run(&mut dsp, 200, 0.03);
-        assert_eq!(meters.rx_advice(false).state, Good);
+        assert_eq!(meters.rx_advice().state, Good);
         tap.clear_card();
         for _ in 0..100 {
             dsp.tick(&tap, &feed, &meters);
         }
-        assert_eq!(meters.rx_advice(false).state, Nothing);
+        assert_eq!(meters.rx_advice().state, Nothing);
 
         // The screen is closed: the work stops, and a later screen starts from nothing heard.
         tap.publish_card(ring.clone(), 48_000);
@@ -732,7 +733,7 @@ mod tests {
         meters.backdate_rx_advice_for_test(Duration::from_secs(5));
         run(&mut dsp, 1, 0.03);
         assert!(!raw.wanted() && dsp.judge.is_none(), "nobody asks any more");
-        assert_eq!(meters.rx_advice(false).state, Checking);
+        assert_eq!(meters.rx_advice().state, Checking);
     }
 
     /// The picture is worked out only while a Fast Graph reads the feed: no screen draws it

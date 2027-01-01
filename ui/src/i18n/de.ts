@@ -1304,7 +1304,7 @@ export const DE: PartialCatalog = {
   "rxAdvice.squelch": "Es kommt kaum oder kein Ton an. Bei FM liegt das auch an einer geschlossenen Rauschsperre: öffnen Sie sie und sehen Sie noch einmal nach.",
   "rxAdvice.quiet": "Zu leise. Drehen Sie den Empfangspegel am Funkgerät oder Interface auf.",
   "rxAdvice.quiet.named": "Zu leise. Stellen Sie {{control}} an Ihrem {{radio}} höher.",
-  "rxAdvice.good": "Gut. Lassen Sie es so. Ein ruhiges Band ist kein Fehler.",
+  "rxAdvice.good": "Guter Pegel. Ein ruhiges Band ist kein Fehler.",
   "rxAdvice.loud": "Zu laut. Drehen Sie den Empfangspegel am Funkgerät oder Interface zurück.",
   "rxAdvice.loud.named": "Zu laut. Stellen Sie {{control}} an Ihrem {{radio}} niedriger.",
   "rxAdvice.loud.gain": "Zu laut. Stellen Sie die RX-Verstärkung in Nexus niedriger.",

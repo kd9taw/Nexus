@@ -3,10 +3,12 @@ import { isFm, rxControl } from './rxControl'
 
 const WINDOWS = 'Microphone (USB Audio CODEC)'
 const LINUX = 'plughw:CARD=CODEC,DEV=0 USB AUDIO CODEC'
+/** The same chip as some computers list it: in capitals, with two spaces. */
+const TWO_SPACES = 'Microphone (2- USB AUDIO  CODEC)'
 
 describe("the control that sets a radio's receive level", () => {
   it('has the name its manual gives it, on the card inside the radio', () => {
-    for (const card of [WINDOWS, LINUX]) {
+    for (const card of [WINDOWS, LINUX, TWO_SPACES]) {
       expect(rxControl(3073, card, 'USB')).toEqual({ radio: 'IC-7300', control: 'ACC/USB AF Output Level (SET > Connectors)' })
     }
     expect(rxControl(3085, 'Microphone (IC-705)', null)?.control).toBe('AF Output Level (SET > Connectors > USB AF/IF Output)')
@@ -34,7 +36,7 @@ describe("the control that sets a radio's receive level", () => {
     expect(rxControl(1042, ' ', 'USB')).toBeNull()
   })
 
-  it('FM is the radio\'s FM, where a closed squelch is silent', () => {
-    expect([isFm('FM'), isFm('FMN'), isFm('PKTFM'), isFm('USB'), isFm(null)]).toEqual([true, true, false, false, false])
+  it('FM is every FM, the data mode too, where a closed squelch is silent', () => {
+    expect(['FM', 'FMN', 'PKTFM', 'USB', 'PKTUSB', 'AM', null].map(isFm)).toEqual([true, true, true, false, false, false, false])
   })
 })

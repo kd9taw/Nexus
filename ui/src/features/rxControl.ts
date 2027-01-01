@@ -9,8 +9,8 @@
 //           (2508-C), FT-991 and FT-991A
 //   Kenwood PC command references: TS-590S, TS-590SG (rev. 3), TS-890S, TS-990S
 
-/** The sound card inside the radio, as the computer lists it. */
-const CODEC = /USB Audio CODEC|CARD=CODEC/i
+/** The sound card inside the radio, as the computer lists it (some list it with two spaces). */
+const CODEC = /USB Audio +CODEC|CARD=CODEC/i
 const DEVICE = /USB Audio Device/i
 
 interface RxControl {
@@ -62,4 +62,5 @@ export function rxControl(model: number, card: string, mode: string | null): { r
   return known?.card.test(card) ? { radio: known.radio, control: known.control(mode) } : null
 }
 
-export const isFm = (mode: string | null) => yaesuMode(mode) === 'FM'
+/** FM of any kind, its data mode (PKTFM) too: a closed squelch is silent in all of them. */
+export const isFm = (mode: string | null) => /FM/i.test(mode ?? '')

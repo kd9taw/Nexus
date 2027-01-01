@@ -7012,9 +7012,9 @@ export async function getMeters(): Promise<MeterReadout> {
 }
 
 /** Whether the receive audio is too quiet, good, too loud or clipping. Lock-free like `getMeters`, and
- *  judged only while it is asked for. `fresh`: forget what was heard so far (an over has just ended). */
-export async function getRxLevelAdvice(fresh: boolean): Promise<RxLevelAdvice> {
-  return invoke<RxLevelAdvice>('get_rx_level_advice', { fresh })
+ *  judged only while it is asked for. */
+export async function getRxLevelAdvice(): Promise<RxLevelAdvice> {
+  return invoke<RxLevelAdvice>('get_rx_level_advice')
 }
 
 /** Open this computer's own sound settings. Nexus changes nothing there. */

@@ -9879,7 +9879,7 @@ export const EN = {
   "rxAdvice.squelch": "Little or no sound arrives. On FM a closed squelch does that too: open it, then look again.",
   "rxAdvice.quiet": "Too quiet. Turn up the receive level on your radio or interface.",
   "rxAdvice.quiet.named": "Too quiet. Turn up {{control}} on your {{radio}}.",
-  "rxAdvice.good": "Good. Leave it as it is. A quiet band is not a fault.",
+  "rxAdvice.good": "Good level. A quiet band is not a fault.",
   "rxAdvice.loud": "Too loud. Turn down the receive level on your radio or interface.",
   "rxAdvice.loud.named": "Too loud. Turn down {{control}} on your {{radio}}.",
   "rxAdvice.loud.gain": "Too loud. Turn down RX Gain in Nexus.",

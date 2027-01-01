@@ -50,7 +50,7 @@ describe("the receive level on the wizard's rig step", () => {
   it('stands under the sound cards, and keeps what was set on the way to RX Gain', async () => {
     const calls: string[] = []
     await rigStep({}, { onApply: () => calls.push('kept'), onOpenRxGain: () => calls.push('opened') })
-    expect(words()).toBe('Good. Leave it as it is. A quiet band is not a fault.')
+    expect(words()).toBe('Good level. A quiet band is not a fault.')
     expect(document.querySelector('.wizard-rxlevel [role="meter"]')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'RX Gain' }))
     expect(calls).toEqual(['kept', 'opened'])
