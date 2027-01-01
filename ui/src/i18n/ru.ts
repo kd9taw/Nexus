@@ -5410,6 +5410,7 @@ export const RU: PartialCatalog = {
   "map.legend.zoneMode": "зона/режим",
   "map.legend.confirm": "подтвердить",
   "map.legend.worked": "сработан",
+  "map.legend.heard": "слышен",
   "map.legend.txPath": "слышали вас",
   "map.legend.reach": "досягаемость, модель: первый скачок",
   "map.legend.skip": "мёртвая зона",

@@ -188,6 +188,15 @@ What some of the layers draw:
   off the wedges, a little further out where spots take every side of your station. Where two
   kinds overlap you see both colors. **20m open**, with no kind, means Nexus cannot tell which
   kind of opening it is.
+- **Stations you decode** stand in the middle of their grid square. Colored by **Need**, the needed
+  ones are larger, in the color of the need, with a ring; the others are pale for **heard** and dim
+  for **worked**. One that only needs a **confirm**ation is an open ring with a dark middle. By
+  **Signal**, every dot has the color of its signal. Either way a larger dot is a stronger signal.
+  Where there are many, the dots and the calls make room for each other: the dots shrink toward the
+  size of a grid square, and a needed station's call is written only where it covers no other, the
+  strongest need first. Zoom in and they all come back. Of stations in one square the strongest need
+  is on top, and it is the one you click; once there is room, a number says how many are there, from
+  three up.
 - **Live spots** are placed by grid, fade with age, and are colored by what they are worth to
   your log, or by signal strength.
 - **Satellites (amateur)** move in real time, each with a fading trail behind and a dashed path
@@ -206,8 +215,8 @@ map it moves further out along a longer line, and it never covers a spot or gets
 click. With no grid set there is no mark. Zoomed in to **Street**, the map outlines your grid square
 instead: Nexus knows your grid, not your address.
 
-**The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (color the spots by
-what you still need, or by signal strength), **From** your call and grid (or **No grid set**), a chip saying whether the data is live,
+**The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (color the stations
+you decode by what you still need, or by signal strength), **From** your call and grid (or **No grid set**), a chip saying whether the data is live,
 **Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
 map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back.
 

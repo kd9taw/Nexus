@@ -72,7 +72,7 @@ describe('the keys under the map', () => {
   it('every sample is in a group of its own with its words, zone and mode as a pair', async () => {
     const c = await mount({ muf: { visible: true }, reach: { visible: true } })
     const samples = [...c.querySelectorAll('.map-legend-dot, .map-legend-line, .map-legend-bar')]
-    expect(samples).toHaveLength(11)
+    expect(samples).toHaveLength(12)
     for (const s of samples) {
       const group = s.closest('.map-key')
       expect(group, `${s.className} stands alone`).not.toBeNull()
@@ -121,12 +121,27 @@ describe('the need colors in the key are the map’s own', () => {
       }
     })
 
+  it('heard is in the key, in the ink the flat map fills it with', () => {
+    const { container } = render(<MapLegend />)
+    expect(samples(container, EN['map.legend.heard'])).toEqual(['var(--text-dim)'])
+  })
+
   it('confirm is an open ring on the flat maps, and no other sample is', () => {
     const { container } = render(<MapLegend />)
     const rings = [...container.querySelectorAll<HTMLElement>('.map-legend-dot')].filter((s) => s.style.boxShadow.includes('inset'))
     expect(rings.map((s) => s.closest('.map-key')!.textContent)).toEqual([EN['map.legend.confirm']])
     expect(rings[0].style.background).toBe('transparent')
   })
+})
+
+describe('the key says "heard" in every language, as a word of its own', () => {
+  const HEARD = { en: 'heard', de: 'gehört', es: 'oído', fr: 'entendu', it: 'ricevuto', ja: '受信済み', ru: 'слышен', zh: '已听到', 'zh-hant': '已聽到' }
+  const cats = { en: EN, de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT } as Record<string, Readonly<Record<string, unknown>>>
+  for (const [lang, word] of Object.entries(HEARD))
+    it(lang, () => {
+      expect(cats[lang]['map.legend.heard']).toBe(word)
+      for (const other of ['worked', 'confirm', 'txPath', 'rxPath']) expect(cats[lang][`map.legend.${other}`], other).not.toBe(word)
+    })
 })
 
 /** Each language's words for the two lines, as the rest of its catalogue says them. */

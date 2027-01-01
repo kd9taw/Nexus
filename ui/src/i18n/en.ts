@@ -4455,6 +4455,7 @@ export const EN = {
   'map.legend.zoneMode': 'zone/mode',
   'map.legend.confirm': 'confirm',
   'map.legend.worked': 'worked',
+  'map.legend.heard': 'heard',
   'map.legend.txPath': 'heard you',
   'map.legend.reach': 'reach, modeled: first hop',
   'map.legend.skip': 'skip zone',

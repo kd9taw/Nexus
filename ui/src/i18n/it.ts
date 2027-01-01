@@ -5102,6 +5102,7 @@ export const IT: PartialCatalog = {
   "map.legend.zoneMode": "zona/modo",
   "map.legend.confirm": "conferma",
   "map.legend.worked": "collegato",
+  "map.legend.heard": "ricevuto",
   "map.legend.txPath": "ti hanno ricevuto",
   "map.legend.reach": "portata, modellata: primo salto",
   "map.legend.skip": "zona di silenzio",

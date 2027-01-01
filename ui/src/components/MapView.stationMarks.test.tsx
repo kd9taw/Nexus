@@ -138,8 +138,8 @@ async function map(stations: Station[], { needs = {}, ...over }: { needs?: Recor
   }
 }
 const SIGNAL = [INK['--snr-strong'], INK['--snr-marginal'], INK['--snr-weak']]
-/** What a station neither needed nor worked is filled with. */
-const PLAIN = [...SIGNAL]
+/** What a station neither needed nor worked is filled with, by signal and by need. */
+const PLAIN = [...SIGNAL, INK['--text-dim']]
 const sizes = (c: Circle[], inks = PLAIN) => [...new Set(c.filter((d) => inks.includes(d.ink)).map((d) => +d.r.toFixed(3)))].sort()
 /** A degree on screen, off the marks themselves: two squares one above the other at the middle of the map. */
 const degree = (d: Drawn) => {
@@ -185,7 +185,7 @@ describe('a crowded map fits each mark to its grid square', () => {
     await m.zoomIn(11)
     const d = m.now()
     expect(degree(d)).toBeGreaterThan(20)
-    const shown = d.discs.filter((c) => c.x > 0 && c.x < W && c.y > 0 && c.y < H && SIGNAL.includes(c.ink))
+    const shown = d.discs.filter((c) => c.x > 0 && c.x < W && c.y > 0 && c.y < H && PLAIN.includes(c.ink))
     expect(shown.length, 'CONTROL: still a crowd').toBeGreaterThan(80)
     expect(sizes(d.discs)).toEqual([3, 4, 5])
     expect(ofNeed(d, 'NewBand')[0].r).toBe(7.5)
@@ -257,7 +257,7 @@ describe('a needed station’s call is written only where there is room, the str
 
   it('in a crowd each stands on a plate in its halo’s ink, over every mark; a quiet map has no plates', async () => {
     const d = (await map(round(450), { needs: MANY })).now()
-    const last = Math.max(...d.discs.filter((c) => SIGNAL.includes(c.ink)).map((c) => c.n))
+    const last = Math.max(...d.discs.filter((c) => PLAIN.includes(c.ink)).map((c) => c.n))
     for (const w of calls(d)) {
       const plate = d.plates.find((p) => p.x0 <= w.x && p.x1 >= w.x + LETTER * w.text.length && p.y0 <= w.y - 5 && p.y1 >= w.y + 5)
       expect(plate, `${w.text} has no plate`).toBeDefined()
@@ -286,7 +286,7 @@ describe('stations that share one point (every station of a square stands on its
       const m = await map(stations, { needs })
       const p = point(m.now())
       const here = m.now().discs.filter((c) => Math.hypot(c.x - p.x, c.y - p.y) < 1).sort((a, b) => a.n - b.n)
-      expect(here.map((c) => c.ink)).toEqual([INK['--text-faint'], ...here.slice(1, -2).map(() => INK['--snr-strong']), needColor('NewMode'), needColor('NewEntity')])
+      expect(here.map((c) => c.ink)).toEqual([INK['--text-faint'], ...here.slice(1, -2).map(() => INK['--text-dim']), needColor('NewMode'), needColor('NewEntity')])
       await m.hover(p.x + 1, p.y)
       expect(m.card()).toContain('K1ATNO')
       await m.click(p.x + 1, p.y)
@@ -297,7 +297,7 @@ describe('stations that share one point (every station of a square stands on its
   it('with nothing needed there, the one a click takes is still the one drawn last', async () => {
     for (const snrs of [[-10, -20, -30], [-30, -20, -10]]) {
       const m = await map(snrs.map((snr, i) => at(`K${i}`, 'EM48', { snr })))
-      const top = m.now().discs.filter((c) => SIGNAL.includes(c.ink)).sort((a, b) => b.n - a.n)[0]
+      const top = m.now().discs.filter((c) => PLAIN.includes(c.ink)).sort((a, b) => b.n - a.n)[0]
       await m.click(top.x, top.y)
       const call = m.picked.mock.lastCall![0] as string
       expect({ 5: -10, 4: -20, 3: -30 }[top.r]).toBe(snrs[Number(call.slice(1))])
@@ -307,7 +307,7 @@ describe('stations that share one point (every station of a square stands on its
 
   it('a click nearer to another point still takes that one, needed or not', async () => {
     const m = await map([at('K1ATNO', 'EM48'), at('K1PLAIN', 'EM47')], { needs })
-    const plain = m.now().discs.find((c) => SIGNAL.includes(c.ink))!
+    const plain = m.now().discs.find((c) => PLAIN.includes(c.ink))!
     await m.click(plain.x, plain.y + 1)
     expect(m.picked.mock.lastCall).toEqual(['K1PLAIN'])
   })
@@ -370,5 +370,23 @@ describe('"confirm" is gray, as heard and worked are: its shape tells it', () =>
     const m = await map(trio(-10), { needs })
     await act(async () => void fireEvent.click(m.r.getByRole('button', { name: 'Signal' })))
     expect(shapes(m.now())).toEqual([5, 5, 5].map((r) => ({ r, open: false })))
+  })
+})
+
+describe('by need, a station neither needed nor worked is one pale ink, "heard"', () => {
+  const ALL = [at('K1A', 'EM48', { snr: -5 }), at('K1B', 'EN61', { snr: -15 }), at('K1C', 'EM59', { snr: -25 }), at('K1D', 'EN31', { worked: true }), at('K1E', 'EM29')]
+  const needs: Record<string, NeedTag> = { K1E: 'NewBand' }
+  const inks = (d: Drawn) => d.discs.filter((c) => [...PLAIN, INK['--text-faint'], needColor('NewBand')].includes(c.ink) && Math.hypot(c.x - W / 2, c.y - H / 2) > 8).map((c) => [c.ink, c.r, c.alpha])
+
+  it('at every signal, its size still the signal; the needed and the worked as they were', async () => {
+    const pale = INK['--text-dim']
+    expect(inks((await map(ALL, { needs })).now()).sort()).toEqual([[INK['--text-faint'], 5, 0.5], [pale, 3, 1], [pale, 4, 1], [pale, 5, 1], [needColor('NewBand'), 7.5, 1]].sort())
+  })
+
+  it('by signal nothing changes: every station in its signal’s color, needed and worked too', async () => {
+    const m = await map(ALL, { needs })
+    await act(async () => void fireEvent.click(m.r.getByRole('button', { name: 'Signal' })))
+    const [strong, marginal, weak] = SIGNAL
+    expect(inks(m.now()).sort()).toEqual([[strong, 5, 1], [strong, 5, 1], [strong, 5, 1], [marginal, 4, 1], [weak, 3, 1]].sort())
   })
 })

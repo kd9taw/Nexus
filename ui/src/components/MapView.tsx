@@ -3289,7 +3289,7 @@ export function MapView({
     }
 
     // Station dots. COLOR-BY (toolbar): "Need" = award need (new DXCC / band /
-    // confirm — same palette as roster & decodes), else worked=dim/unworked=neutral;
+    // confirm — same palette as roster & decodes), else worked=dim/unworked=one pale "heard";
     // "Signal" = SNR strength heatmap. SIZE always = SNR (redundant CVD-safe
     // channel). AGE-FADE: active=full, idle/stale fade out, so the map shows LIVE
     // activity, not a flat field of identical dots. Needed/selected get a callsign
@@ -3315,7 +3315,7 @@ export function MapView({
         // Needed stations are drawn larger so they pop out of the field.
         const r = byNeed && nc ? fit.r((baseR + 2.5) * ms, true) : fit.r(baseR * ms)
         const gap = 2.5 * ms * Math.max(0.6, fit.k)
-        const fill = byNeed ? (nc ?? (s.worked ? cssVar('--text-faint') : cssVar(v))) : cssVar(v)
+        const fill = byNeed ? (nc ?? cssVar(s.worked ? '--text-faint' : '--text-dim')) : cssVar(v)
         // In Need mode, dim worked-and-not-needed so the ones worth working pop.
         const dim = byNeed && s.worked && !nc ? 0.5 : 1
         ctx.globalAlpha = layers.stations.opacity * ageF * dim

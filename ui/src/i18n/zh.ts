@@ -4985,6 +4985,7 @@ export const ZH: PartialCatalog = {
   "map.legend.zoneMode": "分区/模式",
   "map.legend.confirm": "已确认",
   "map.legend.worked": "已通联",
+  "map.legend.heard": "已听到",
   "map.legend.txPath": "对方听到你",
   "map.legend.reach": "可达范围（模型）：第一跳",
   "map.legend.skip": "跳越区",

@@ -423,6 +423,22 @@ describe('the night side shows on a dark map, and everything over it still reads
     expect(faults).toEqual([])
   })
 
+  it('the pale "heard" ink reads on Atlas by day under every light theme, and on Dusk and Night by day and by night in every mode', () => {
+    const faults: string[] = []
+    const reads = (name: string, p: Readonly<Record<MapToken, string>>, m: Mode, tokens: Map<string, string>, shaded: boolean) => {
+      for (const [g, bg] of GROUNDS(p)) {
+        const r = contrast(inkOf(tokens, '--text-dim')!, shaded ? night(bg, p) : bg)
+        if (r < 3) faults.push(`${m}: heard on ${name} ${shaded ? 'night ' : ''}${g} = ${r.toFixed(2)}:1`)
+      }
+    }
+    for (const m of ALL_MODES) {
+      if (baseTheme(m) === 'light') reads('Atlas', STANDARD_MAP, m, rootTokensFrom(RULES, m), false)
+      const well = tokensAt(RULES, m, WELL)
+      for (const s of ['dusk', 'night'] as const) for (const shaded of [false, true]) reads(s, mapPaletteFor(s)!, m, well, shaded)
+    }
+    expect(faults).toEqual([])
+  })
+
   it('every marker and label ink reads on the night side: the dark palette on Dusk in every mode, each dark theme’s own in its modes', () => {
     const faults = ALL_MODES.flatMap((m) => markerFaults(DUSK_MAP, m, tokensAt(RULES, m, WELL), true))
     for (const s of SKINS.filter((x) => x.map)) {

@@ -85,6 +85,7 @@ import Globe3D from './Globe3D'
 import * as ReactGlobe from 'react-globe.gl'
 import * as THREE from 'three'
 import { needColor } from '../features/mapMarks'
+import { t } from '../i18n'
 import { bandColor } from '../bandColors'
 import { auroraCurtainInks } from '../alertColors'
 import { AMBIENT_RATES, CURTAIN_TALL } from '../features/globeLight'
@@ -357,9 +358,15 @@ describe('the key under the globe', () => {
   it('shows each station color as a small glow, the mark the globe draws, not as a dot', async () => {
     const r = await mount({ stations: ROSTER })
     const samples = [...r.container.querySelectorAll('.globe3d-keys .map-legend-dot')]
-    expect(samples).toHaveLength(6) // zone and mode are a pair
+    expect(samples).toHaveLength(7) // zone and mode are a pair
     for (const s of samples) expect(s.classList.contains('glow')).toBe(true)
     expect((samples[0] as HTMLElement).style.background).toContain('radial-gradient')
+    // "Heard" glows in the globe's own light for it, not in the flat maps' gray.
+    const heard = [...r.container.querySelectorAll('.globe3d-keys .map-key')].find((k) => k.textContent === t('map.legend.heard'))!
+    const rgb = /rgb\((\d+), (\d+), (\d+)\)/.exec((heard.querySelector('.map-legend-dot') as HTMLElement).style.background)!.slice(1).map(Number)
+    const glow = new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace).toArray()
+    // EN52, where nobody is worked: 42.5° N, 89° W.
+    tintAt(shown('light:heard')!, 42.5, -89)!.forEach((v, i) => expect(glow[i]).toBeCloseTo(v, 2))
   })
 })
 
