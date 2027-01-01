@@ -76034,6 +76034,110 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// ⭐ **The club's Winter Field Day file names the club's class at its top**, whichever laptop
+    /// logged first: the host's own, as Settings have it at the export, with Contest mode on or
+    /// off, and with a laptop's contacts synced or imported. Every contact line stays as sent. A
+    /// class no contact was sent with (next year's, ARRL Field Day's, none) is not this contest's,
+    /// and the first contact's heads the file. ARRL Field Day's file names no class.
+    #[test]
+    fn the_club_file_names_the_clubs_class_whoever_logged_first() {
+        let dir = import_dir("club-class");
+        let station = |event: &str, class: &str, posid: &str| {
+            let mut e = Engine::new("W9XYZ", "EN52", 0);
+            e.set_fd_log_path(dir.join(format!("fieldday_backup_{event}_{posid}.adi")));
+            let mut s = e.settings().clone();
+            s.fd_active = true;
+            s.fd_event = event.into();
+            s.fd_class = class.into();
+            s.fd_section = "WI".into();
+            s.fd_position_id = posid.into();
+            e.apply_settings(s);
+            e.set_mode("fieldday-run").unwrap();
+            e
+        };
+        let head = |cab: &str| {
+            cab.lines()
+                .find_map(|l| l.strip_prefix("X-EXCHANGE: "))
+                .map(str::to_string)
+        };
+        let sent = |cab: &str| -> Vec<String> {
+            cab.lines()
+                .filter(|l| l.starts_with("QSO:"))
+                .map(|l| l.split_whitespace().skip(5).take(3).collect::<Vec<_>>())
+                .map(|w| w.join(" "))
+                .collect()
+        };
+        for (event, wrong, right) in [("wfd", "2O", "3O"), ("arrlfd", "2A", "3A")] {
+            // The laptop logs first under the wrong class, is put right, and logs again.
+            let mut laptop = station(event, wrong, "bbbb0002");
+            assert!(laptop.fd_log_manual("K1ABC", "1D", "CT", "CW").unwrap());
+            laptop
+                .contest_i_moved(vec![("CLASS".into(), right.into())])
+                .unwrap();
+            assert!(laptop.fd_log_manual("N0XYZ", "1D", "MN", "CW").unwrap());
+            let file = laptop.field_day_log_adif().expect("the laptop logged");
+            {
+                let m = laptop.fd_mirror_mut();
+                m.on_link(true, now_unix_secs());
+                m.on_welcome(0, "FD", "W9XYZ", 0);
+                m.link_call = "W9XYZ".into();
+            }
+            let rows = laptop.fd_sync_outbox(0);
+            assert_eq!(rows.len(), 2, "CONTROL: the laptop sends both");
+
+            for imported in [false, true] {
+                let case = format!("{event}, imported {imported}");
+                let mut host = station(event, right, "aaaa0001");
+                host.fd_host_start(dir.join(format!("fd_event_{event}_{imported}.jsonl")))
+                    .unwrap();
+                if imported {
+                    let got = host.fd_club_import(&file, "bbbb0002").unwrap();
+                    assert_eq!(got.added, 2, "{case}: {got:?}");
+                } else {
+                    let role = host.fd_position_role();
+                    let hold = host
+                        .fd_club_join(
+                            tempo_net::fdsync::PROTO_VERSION,
+                            "bbbb0002",
+                            "CW tent",
+                            "W9XYZ",
+                            event,
+                            &role,
+                            &club_key_hash("bbbb0002"),
+                        )
+                        .expect("the laptop joins")
+                        .hold;
+                    for row in &rows {
+                        host.fd_club_merge(hold, row).unwrap();
+                    }
+                }
+                let want = |class: &str| (event == "wfd").then(|| class.to_string());
+                let lines = [format!("W9XYZ {wrong} WI"), format!("W9XYZ {right} WI")];
+                let mut check = |class: &str, active: bool, head_is: &str, why: &str| {
+                    let mut s = host.settings().clone();
+                    s.fd_class = class.into();
+                    s.fd_active = active;
+                    host.apply_settings(s);
+                    let cab = host.fd_club_export(true).expect("the club file");
+                    assert_eq!(head(&cab), want(head_is), "{case}, {why}:\n{cab}");
+                    assert_eq!(sent(&cab), lines, "{case}, {why}: lines as sent");
+                };
+                check(right, true, right, "the club's own class");
+                check(right, false, right, "Contest mode off since");
+                check("4O", false, wrong, "next year's class");
+                check("4A", false, wrong, "another contest's class");
+                check("", false, wrong, "no class set");
+                check(
+                    wrong,
+                    false,
+                    wrong,
+                    "the club's class is the first one after all",
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// ⭐ **A satellite contact counts for nothing in a Winter Field Day club** — not in the
     /// club line, not on the spectator board, not in the club's file — and is no club dupe of
     /// the same station worked without the bird (2027 rules p.5: *"Cross-band, repeated,

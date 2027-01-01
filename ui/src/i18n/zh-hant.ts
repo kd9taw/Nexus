@@ -5641,7 +5641,7 @@ export const ZH_HANT: PartialCatalog = {
   "fieldDay.role.sp": "S&P",
   "fieldDay.export.busy": "正在匯出…",
   "fieldDay.export.cabrillo.label": "匯出 Cabrillo",
-  "fieldDay.export.cabrillo.title": "將 {{contest}} 日誌匯出為 Cabrillo（.cbr），用於提交給主辦方",
+  "fieldDay.export.cabrillo.title": "將 {{contest}} 日誌匯出為 Cabrillo（.{{ext}}），用於提交給主辦方",
   "fieldDay.export.adif.label": "匯出 ADIF",
   "fieldDay.export.adif.title": "將 {{contest}} 日誌匯出為 ADIF（.adi）",
   "fieldDay.export.summary.label": "彙總",

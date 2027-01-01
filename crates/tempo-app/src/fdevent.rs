@@ -6637,6 +6637,22 @@ mod tests {
         }
     }
 
+    /// The club's Winter Field Day file ends in the `END-OF-LOG: ` its sponsor asks for, space
+    /// and all, under the club's call. An ARRL Field Day club's ends in the bare tag.
+    #[test]
+    fn a_winter_field_day_clubs_file_ends_in_the_line_its_sponsor_asks_for() {
+        let file = |event: FdEvent, class: &str| {
+            let mut club = ClubLog::new(event, "TEST FD");
+            club.merge(&wq("aaaa", 1, "K1ABC", "20m", "CW", "CT", 1_000), 1);
+            club.export_cabrillo("W9XYZ", class, "WI").unwrap()
+        };
+        let winter = file(FdEvent::WinterFd, "2O");
+        assert!(winter.contains("\nCALLSIGN: W9XYZ\n"), "{winter}");
+        assert!(winter.ends_with("\nEND-OF-LOG: \n"), "{winter:?}");
+        let summer = file(FdEvent::ArrlFd, "2A");
+        assert!(summer.ends_with("\nEND-OF-LOG:\n"), "{summer:?}");
+    }
+
     /// ⭐ **Field Day through the any-ruleset constructor is the Field Day club it always
     /// was** — the 1.x journal replayed into a club built by `for_ruleset` exports the
     /// bytes 1.x exported, and the generic score is the shipped one.

@@ -281,6 +281,13 @@ monitor; it opens there again next time, fitted to the monitors you have then.
 Exports are submittable: **Cabrillo 3.0** with real per-QSO UTC timestamps and
 per-row mode tokens, plus **ADIF** with `CONTEST_ID`.
 
+Winter Field Day's sponsor wants the log file named for the call used in the event, so there
+**Export Cabrillo** writes `K4SCO.log`, and on a club's host **Club Cabrillo** writes the same under
+the club's call. A stroke becomes a dash: K4SCO/4 is `K4SCO-4.log`. Nexus never writes over a file
+already in Downloads. If the name is taken, the new file is `K4SCO (2).log`, and the message on
+the screen names it. Rename the one you send in to the call alone. Every other contest's file keeps
+the contest's name and the date.
+
 The club story is native:
 
 - Every FD contact pushes in real time to **N3FJP** over its official TCP API
@@ -522,7 +529,8 @@ a club sync worked.*
 - Every position gets a **club dupe warning while typing** — if another tent
   already worked that call on this band and mode (and, at a QSO party, from
   the county you have typed), you're told before you call. It's a warning, not
-  a lock; your own log's dupes still refuse.
+  a lock. A repeat of a contact in your own log is no lock either: if you log
+  it, it stays in the log marked **DUPE** and scores 0 points.
 - Every laptop's **county or sections board** shows what the whole club has
   worked, so everyone sees what the club still needs: a county, state or
   section another position logs turns green with a ✓ on the host's board and

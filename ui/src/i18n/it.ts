@@ -5779,7 +5779,7 @@ export const IT: PartialCatalog = {
   "fieldDay.role.sp": "S&P",
   "fieldDay.export.busy": "Esportazione…",
   "fieldDay.export.cabrillo.label": "Esporta Cabrillo",
-  "fieldDay.export.cabrillo.title": "Esporta il log di {{contest}} in Cabrillo (.cbr), da inviare all'organizzatore",
+  "fieldDay.export.cabrillo.title": "Esporta il log di {{contest}} in Cabrillo (.{{ext}}), da inviare all'organizzatore",
   "fieldDay.export.adif.label": "Esporta ADIF",
   "fieldDay.export.adif.title": "Esporta il log di {{contest}} in ADIF (.adi)",
   "fieldDay.export.summary.label": "Riepilogo",

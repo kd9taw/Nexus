@@ -28913,6 +28913,20 @@ mod file_in_dir_tests {
         );
     }
 
+    /// Winter Field Day names its file for the call alone, so the day's second export, or the
+    /// club's file after the station's own, asks for a name that is taken: the first file stays as
+    /// it is, and the path given back, which the screen shows, is the second's own.
+    #[test]
+    fn a_second_file_of_the_same_name_leaves_the_first_alone_and_says_its_own_name() {
+        let f = Folder::with_file("twice", "other.log");
+        let save = |text: &str| super::save_beside(&f.0, "K4SCO-4.log", text.as_bytes());
+        let (first, second) = (save("own").unwrap(), save("club").unwrap());
+        assert_eq!(first, f.0.join("K4SCO-4.log").display().to_string());
+        assert_eq!(second, f.0.join("K4SCO-4 (2).log").display().to_string());
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "own");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "club");
+    }
+
     #[test]
     fn a_file_moved_away_is_none_and_not_an_error() {
         let f = Folder::with_file("moved", "other.adi");

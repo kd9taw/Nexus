@@ -5,10 +5,15 @@
 // its club log as `fd-club-log-<date>.cbr`, its summary and dupe sheet as `fd-summary-<date>.txt`
 // and `fd-dupesheet-<date>.txt`. Each name now starts with the contest's rules-file id, the id
 // the picker and the rules data share, so an ARRL Field Day log is `arrlfd-log-<date>.cbr`.
+//
+// WINTER FIELD DAY'S IS NAMED FOR THE CALL, as its sponsor asks ("If your event call is K4SCO, make
+// sure your file name is K4SCO.log or K4SCO.txt"), and so is its club's merged log.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, act, fireEvent } from '@testing-library/react'
 import { ContestView } from './ContestView'
-import { saveTextToDownloads } from '../api'
+import { exportLog, fdClubExport, saveTextToDownloads } from '../api'
+import { contestEntries } from '../features/contestTable'
+import { pushToast } from '../toast'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import type { FdClubStatus, FieldDayStatus } from '../types'
 
@@ -31,6 +36,8 @@ vi.mock('../api', () => ({
   openPanelWindow: vi.fn(async () => {}),
   saveTextToDownloads: vi.fn(async () => '/tmp/x'),
 }))
+
+vi.mock('../toast', () => ({ pushToast: vi.fn() }))
 
 // Hosting, so the club's two exports are on the screen beside the station log's four.
 const CLUB: FdClubStatus = {
@@ -106,7 +113,6 @@ describe('the export files are named for the contest', () => {
     // A session with no contest id is ARRL Field Day, as it is everywhere else on the screen.
     ['a session with no contest id', '', 'arrlfd-log-2026-10-18.cbr'],
     ['a session with no contest id', undefined, 'arrlfd-log-2026-10-18.cbr'],
-    ['Winter Field Day', 'wfd', 'wfd-log-2026-10-18.cbr'],
     ['CQ WW CW', 'cqww_cw', 'cqww_cw-log-2026-10-18.cbr'],
     // A contest a downloaded rules file added, under an id with characters a file name cannot
     // carry: the slash would make the name a path, and Downloads keeps only its last part.
@@ -115,5 +121,82 @@ describe('the export files are named for the contest', () => {
     render(<ContestView fieldDay={session(event)} onSetMode={() => {}} />)
     await settle()
     expect(await savedAs('Export Cabrillo')).toEqual([file])
+  })
+})
+
+/** A Cabrillo file as the station writes it, entered under `call`. */
+const fileOf = (call: string) =>
+  `START-OF-LOG: 3.0\nCONTEST: WFD\nCALLSIGN: ${call}\nCREATED-BY: Nexus\nEND-OF-LOG: \n`
+
+describe("Winter Field Day's log file is named for the call used in the event", () => {
+  beforeEach(() => {
+    vi.mocked(exportLog).mockResolvedValue(fileOf('K4SCO'))
+    vi.mocked(fdClubExport).mockResolvedValue(fileOf('W9ABC'))
+  })
+  afterEach(() => {
+    vi.mocked(exportLog).mockResolvedValue('')
+    vi.mocked(fdClubExport).mockResolvedValue('')
+  })
+
+  it.each([
+    // The station's own, and the club's under the call the club is hosted on.
+    ['Export Cabrillo', 'K4SCO.log'],
+    ['Club Cabrillo', 'W9ABC.log'],
+    // Only the log file: the sponsor names nothing else, and these keep the contest and the date.
+    ['Export ADIF', 'wfd-log-2026-10-18.adi'],
+    ['Summary', 'wfd-summary-2026-10-18.txt'],
+    ['Dupe sheet', 'wfd-dupesheet-2026-10-18.txt'],
+    ['Club ADIF', 'wfd-club-log-2026-10-18.adi'],
+  ])('%s writes %s', async (label, file) => {
+    render(<ContestView fieldDay={session('wfd')} onSetMode={() => {}} />)
+    await settle()
+    expect(await savedAs(label)).toEqual([file])
+  })
+
+  it.each([
+    // Windows takes no stroke in a file name, and Downloads would keep only what follows it.
+    ['K4SCO/4', 'K4SCO-4.log'],
+    ['VE3/K4SCO/P', 'VE3-K4SCO-P.log'],
+    // A file that names no call keeps the contest's own name.
+    ['', 'wfd-log-2026-10-18.cbr'],
+  ])('a file entered under "%s" is %s', async (call, file) => {
+    vi.mocked(exportLog).mockResolvedValue(fileOf(call))
+    render(<ContestView fieldDay={session('wfd')} onSetMode={() => {}} />)
+    await settle()
+    expect(await savedAs('Export Cabrillo')).toEqual([file])
+  })
+
+  it('a name already taken is saved beside it, and the message names the file it became', async () => {
+    vi.mocked(saveTextToDownloads).mockResolvedValueOnce('/home/op/Downloads/K4SCO (2).log')
+    render(<ContestView fieldDay={session('wfd')} onSetMode={() => {}} />)
+    await settle()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Export Cabrillo' }))
+    })
+    await settle()
+    expect(pushToast).toHaveBeenLastCalledWith(
+      expect.stringContaining('/home/op/Downloads/K4SCO (2).log'),
+      'success',
+    )
+  })
+
+  it('the button says what it writes', async () => {
+    render(<ContestView fieldDay={session('wfd')} onSetMode={() => {}} />)
+    await settle()
+    expect(screen.getByRole('button', { name: 'Export Cabrillo' }).title).toBe(
+      'Export the Winter Field Day log as Cabrillo (.log), for submission to the sponsor',
+    )
+  })
+
+  it("every other contest's log files keep the names they had, whatever call is in them", async () => {
+    const others = contestEntries().map((c) => c.id).filter((id) => id !== 'wfd')
+    expect(others).toContain('arrlfd')
+    for (const id of others) {
+      render(<ContestView fieldDay={session(id)} onSetMode={() => {}} />)
+      await settle()
+      expect(await savedAs('Export Cabrillo')).toEqual([`${id}-log-2026-10-18.cbr`])
+      expect(await savedAs('Club Cabrillo')).toEqual([`${id}-club-log-2026-10-18.cbr`])
+      cleanup()
+    }
   })
 })

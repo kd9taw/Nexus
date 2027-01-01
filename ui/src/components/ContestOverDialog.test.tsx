@@ -212,6 +212,20 @@ describe('the checklist', () => {
     expect(turnOff).toHaveBeenCalledWith({ mycall: 'K9ABC' })
   })
 
+  it("names Winter Field Day's file for the call in it, as the Contest screen does", async () => {
+    api.exportLog.mockResolvedValueOnce('START-OF-LOG: 3.0\nCONTEST: WFD\nCALLSIGN: W9CLB/9\nEND-OF-LOG: \n')
+    render(
+      <ContestOverDialog
+        offer={contestOverOffer(clubNow(), 212, 'wfd')}
+        onNotNow={vi.fn()}
+        onTurnOff={vi.fn(async () => {})}
+      />,
+    )
+    fireEvent.click(box(/Export the Cabrillo log/))
+    await press(/Turn off/)
+    expect(calls).toEqual(['save:W9CLB-9.log'])
+  })
+
   it('puts back each ticked setting to its before, blank included', async () => {
     const { turnOff } = open()
     fireEvent.click(box(/Operator at the key/))

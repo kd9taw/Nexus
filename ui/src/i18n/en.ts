@@ -6559,7 +6559,7 @@ export const EN = {
   // The exports. Cabrillo and ADIF are the file formats' own names and stay in the sentence.
   'fieldDay.export.busy': 'Exporting…',
   'fieldDay.export.cabrillo.label': 'Export Cabrillo',
-  'fieldDay.export.cabrillo.title': 'Export the {{contest}} log as Cabrillo (.cbr), for submission to the sponsor',
+  'fieldDay.export.cabrillo.title': 'Export the {{contest}} log as Cabrillo (.{{ext}}), for submission to the sponsor',
   'fieldDay.export.adif.label': 'Export ADIF',
   'fieldDay.export.adif.title': 'Export the {{contest}} log as ADIF (.adi)',
   'fieldDay.export.summary.label': 'Summary',

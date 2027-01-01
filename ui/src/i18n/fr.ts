@@ -2453,7 +2453,7 @@ export const FR: PartialCatalog = {
   "fieldDay.export.adif.title": "Exporter le journal de {{contest}} en ADIF (.adi)",
   "fieldDay.export.busy": "Export en cours…",
   "fieldDay.export.cabrillo.label": "Exporter Cabrillo",
-  "fieldDay.export.cabrillo.title": "Exporter le journal de {{contest}} en Cabrillo (.cbr) pour le dépôt auprès de l'organisateur",
+  "fieldDay.export.cabrillo.title": "Exporter le journal de {{contest}} en Cabrillo (.{{ext}}) pour le dépôt auprès de l'organisateur",
   "fieldDay.export.done": "Exporté → {{path}}",
   "fieldDay.export.dupeSheet.label": "Feuille des doubles",
   "fieldDay.export.dupeSheet.title": "Télécharger une feuille de contrôle doubles / multiplicateurs (sections et indicatifs contactés)",

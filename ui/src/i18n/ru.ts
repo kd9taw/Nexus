@@ -6196,7 +6196,7 @@ export const RU: PartialCatalog = {
   "fieldDay.role.sp": "S&P",
   "fieldDay.export.busy": "Экспорт…",
   "fieldDay.export.cabrillo.label": "Экспорт Cabrillo",
-  "fieldDay.export.cabrillo.title": "Экспорт журнала {{contest}} в Cabrillo (.cbr) для отправки организатору",
+  "fieldDay.export.cabrillo.title": "Экспорт журнала {{contest}} в Cabrillo (.{{ext}}) для отправки организатору",
   "fieldDay.export.adif.label": "Экспорт ADIF",
   "fieldDay.export.adif.title": "Экспорт журнала {{contest}} в ADIF (.adi)",
   "fieldDay.export.summary.label": "Итоги",
