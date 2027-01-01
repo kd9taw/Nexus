@@ -23946,6 +23946,114 @@ mod contest_session_tests {
         }
     }
 
+    /// A backup restored on a computer, each of them as (beta versions on, the question about them
+    /// answered): the switch there afterwards, and whether the UI state it saves holds the answer.
+    /// `edit` is done to the backup first.
+    fn betas_after_a_restore(
+        tag: &str,
+        backup: (bool, bool),
+        here: (bool, bool),
+        afar: Option<&crate::command_dispatch::Afar>,
+        edit: impl Fn(&mut serde_json::Value),
+    ) -> (bool, Option<bool>) {
+        let (dir, engine) = super::durable_command_tests::engine_on_store(tag, 0);
+        let ui = |answered: bool| {
+            let mut ui = std::collections::BTreeMap::new();
+            ui.insert("nexus.watchlist".to_string(), "[]".to_string());
+            if answered {
+                ui.insert(super::BETAS_ANSWERED.to_string(), "1".to_string());
+            }
+            ui
+        };
+        engine_lock(&engine).set_beta_updates(backup.0);
+        let text = settings_bundle(&engine, ui(backup.1), afar).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["settings"]["mycall"] = serde_json::json!("W9REST");
+        edit(&mut v);
+        engine_lock(&engine).set_beta_updates(here.0);
+        let mut saved = None;
+        restore_settings_bundle(
+            &engine,
+            v.to_string(),
+            || ui(here.1),
+            |ui| {
+                saved = Some(ui);
+                true
+            },
+            no_key_change,
+        )
+        .unwrap();
+        let s = engine_lock(&engine).settings().clone();
+        assert_eq!(s.mycall, "W9REST", "CONTROL: {tag} was restored");
+        let _ = std::fs::remove_dir_all(&dir);
+        (
+            s.beta_updates,
+            saved.map(|ui| ui.contains_key(super::BETAS_ANSWERED)),
+        )
+    }
+
+    /// What a computer can be when a backup is restored on it, as (betas on, answered): a new one,
+    /// one that said No, one that said Yes, and one with betas on from before the question.
+    const BETAS_HERE: [(bool, bool); 4] =
+        [(false, false), (false, true), (true, true), (true, false)];
+
+    /// ⛔ A BACKUP THAT HOLDS NO ANSWER TO THE QUESTION ABOUT BETA VERSIONS LEAVES THE SWITCH AS IT
+    /// IS, either way: one of a version before the question, or of this one before it was answered.
+    #[test]
+    fn a_backup_without_the_beta_answer_leaves_the_switch() {
+        for app in ["1.26.4", "1.27.0-beta.3", env!("CARGO_PKG_VERSION")] {
+            for on in [false, true] {
+                for here in BETAS_HERE {
+                    let (now, answer) =
+                        betas_after_a_restore("betas-unanswered", (on, false), here, None, |v| {
+                            v["app"] = serde_json::json!(app)
+                        });
+                    assert_eq!(now, here.0, "{app}, betas {on}, restored on {here:?}");
+                    assert_eq!(answer, Some(false), "it brings no answer");
+                }
+            }
+        }
+    }
+
+    /// ★ A BACKUP THAT HOLDS THE ANSWER BRINGS THE ANSWER AND THE SWITCH: a tester's new computer
+    /// has betas on, a No stays a No there, and neither is asked again.
+    #[test]
+    fn a_backup_with_the_beta_answer_brings_answer_and_switch() {
+        for on in [false, true] {
+            for here in BETAS_HERE {
+                assert_eq!(
+                    betas_after_a_restore("betas-answered", (on, true), here, None, |_| {}),
+                    (on, Some(true)),
+                    "betas {on}, restored on {here:?}"
+                );
+            }
+        }
+    }
+
+    /// A backup made from afar holds the station's half of the UI state alone, so no answer: this
+    /// computer keeps its own, and its switch. So does one with no UI state at all.
+    #[test]
+    fn a_backup_from_afar_or_of_the_settings_alone_leaves_the_betas() {
+        for on in [false, true] {
+            for here in BETAS_HERE {
+                let afar = Some(&FROM_AFAR);
+                assert_eq!(
+                    betas_after_a_restore("betas-afar", (on, true), here, afar, |_| {}),
+                    (here.0, Some(here.1)),
+                    "from afar, betas {on}, restored on {here:?}"
+                );
+                let alone = |v: &mut serde_json::Value| {
+                    v.as_object_mut().unwrap().remove("uiState");
+                };
+                assert_eq!(
+                    betas_after_a_restore("betas-alone", (on, true), here, None, alone),
+                    (here.0, None),
+                    "settings alone, betas {on}, restored on {here:?}"
+                );
+            }
+        }
+    }
+
     /// ★ A BACKUP THAT CARRIES NO PATHS AT ALL leaves the station's as they are: a missing TQSL
     /// program or sound-file list is not an empty one.
     #[test]
@@ -27206,6 +27314,10 @@ const STATION_TX_SAFETY: [&str; 17] = [
 /// ([`keep_the_stations_paths`]).
 const STATION_PATHS_LEFT_OUT: &str = "stationPathsLeftOut";
 
+/// The UI state's key that says the question about beta versions was answered on this computer
+/// (`ui/src/shell/betaRule.ts`).
+const BETAS_ANSWERED: &str = "nexus.shell.betasAnswered";
+
 /// One settings object (the bundle's own, or a saved profile's) without the station's paths: each
 /// of [`STATION_PATHS`] left out, which a restore and a profile load read as "keep this station's",
 /// and each voice-keyer slot's recording blanked, as a slot is before one is recorded. A slot that
@@ -27674,6 +27786,11 @@ fn restore_settings_bundle(
     keep_the_stations_power_caps(&mut settings, &own);
     keep_the_stations_power_switches(&mut settings, &own);
     own_logbook::hold_back(&mut settings, &own);
+    // ⛔ The beta switch comes with the answer to the question about it, never alone: a backup that
+    // holds none leaves this computer's switch and answer as they are.
+    if v["uiState"].get(BETAS_ANSWERED).is_none() {
+        settings.beta_updates = own.beta_updates;
+    }
     // ⛔ Nothing of the Open Spotting Network that is off at this station is started by the backup
     // (`apply_restored_settings`).
     // Where uploads start is kept beside the log, never in the settings, so a restore leaves it as

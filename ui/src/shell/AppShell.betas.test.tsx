@@ -429,4 +429,24 @@ describe('7. a restored settings backup', () => {
     await startOnFile()
     expect(ask()).not.toBeNull()
   })
+
+  it('made with betas on, restored on a new computer: not asked there, nor once they are turned off', async () => {
+    // What the station's restore leaves there: the switch on, and the answer in the settings folder.
+    file = { [ANSWERED]: '1' }
+    betas = { setUp: true, on: true, held: false }
+    await startOnFile()
+    expect(ask()).toBeNull()
+    betas = { setUp: true, on: false, held: false }
+    await startOnFile()
+    expect(ask()).toBeNull()
+  })
+
+  it('made before the question, with betas on, restored on a new computer: asked there, with betas off', async () => {
+    // Such a backup brings neither the switch nor an answer. The third start of that new install.
+    betas = { setUp: false, on: false, held: false }
+    localStorage.setItem(STARTS, '2')
+    await startOnFile()
+    expect(ask()).not.toBeNull()
+    expect(onYes).not.toHaveBeenCalled()
+  })
 })

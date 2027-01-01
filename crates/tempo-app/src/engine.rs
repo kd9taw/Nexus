@@ -10605,8 +10605,7 @@ impl Engine {
     /// So the restore keeps nothing. `ensure_radio_profiles` / `ensure_routing_targets` still run,
     /// so a bundle with an empty or inconsistent roster lands in a state the loop can drive.
     ///
-    /// Two exceptions. The Open Spotting Network: what is off here stays off. And the beta versions:
-    /// which versions this computer is offered is its own choice, so a backup does not switch them.
+    /// The one exception is the Open Spotting Network: what is off here stays off.
     pub fn apply_restored_settings(&mut self, s: Settings) {
         let mut s = s;
         // ⛔ A restore starts nothing of the Open Spotting Network that is off at this station (an
@@ -10624,7 +10623,6 @@ impl Engine {
         s.osn.notices &= own.notices;
         s.osn.figures = own.figures && (s.osn.take_part || s.osn.show_scores);
         s.osn.send_heard = own.send_heard && s.osn.take_part;
-        s.beta_updates = self.settings.beta_updates;
         self.apply_replacement_settings(s);
     }
 
@@ -11022,8 +11020,7 @@ impl Engine {
         // Scoped to the FORM path, deliberately. A restore/reset is the opposite contract (see
         // `apply_restored_settings`): the bundle — or `Settings::default()` for a factory reset —
         // is the whole truth, so a reset really does return the operator to the stable channel,
-        // as it does with every other setting it promises to clear. (A restore keeps the beta
-        // channel: `apply_restored_settings` has put this computer's own into the bundle.)
+        // as it does with every other setting it promises to clear.
         if keep_live_roster {
             self.settings.beta_updates = live_beta_updates;
             self.settings.log_prop_mode = live_log_prop_mode;
@@ -58302,22 +58299,6 @@ mod tests {
         );
     }
 
-    /// ⛔ A restored backup does not switch betas, either way: which versions this computer is offered
-    /// is this computer's choice.
-    #[test]
-    fn a_restored_backup_does_not_switch_betas() {
-        for (here, backup) in [(true, false), (false, true)] {
-            let mut e = Engine::new("KD9TAW", "EN52", 0);
-            e.set_beta_updates(here);
-            let mut bundle = e.settings().clone();
-            bundle.beta_updates = backup;
-            bundle.units = "metric".into();
-            e.apply_restored_settings(bundle);
-            assert_eq!(e.settings().units, "metric", "CONTROL: it was restored");
-            assert_eq!(e.settings().beta_updates, here);
-        }
-    }
-
     /// The same property against the OTHER shape a payload can take: no `betaUpdates` key at
     /// all. Struct-level `#[serde(default)]` turns an absent key into `false` — the position
     /// nobody chose — so a form built before the field existed, or any partial writer, is the
@@ -59159,18 +59140,18 @@ mod tests {
         );
     }
 
-    /// A FACTORY RESET has the opposite contract from a form save: `Settings::default()` is the
-    /// whole truth. So the capture above is deliberately scoped to the form path: a reset really
-    /// does put the operator back on the stable channel, exactly as it does with every other
-    /// setting it promises to clear. A restored backup does not
-    /// (`a_restored_backup_does_not_switch_betas`).
+    /// A RESTORE has the opposite contract from a form save (see `apply_restored_settings`):
+    /// the bundle — or, for a factory reset, `Settings::default()` — is the whole truth. So the
+    /// capture above is deliberately scoped to the form path: a reset really does put the
+    /// operator back on the stable channel, exactly as it does with every other setting it
+    /// promises to clear.
     #[test]
-    fn a_factory_reset_puts_the_station_back_on_the_stable_channel() {
+    fn a_restore_takes_the_bundles_beta_channel_rather_than_the_live_one() {
         let mut e = Engine::new("KD9TAW", "EN52", 0);
         e.set_beta_updates(true);
         assert!(e.settings().beta_updates, "baseline: opted in");
 
-        e.apply_replacement_settings(Settings::default()); // what reset_settings sends
+        e.apply_restored_settings(Settings::default()); // what reset_settings sends
         assert!(
             !e.settings().beta_updates,
             "a factory reset returns the operator to the stable channel"

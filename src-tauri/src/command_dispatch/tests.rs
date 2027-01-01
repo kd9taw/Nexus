@@ -3456,7 +3456,7 @@ const OWN_KEYS: &[&str] = &[
     "nexus.connect.switch.main",
     "nexus.boards.library",
     "nexus.freedv.listAsked",
-    "nexus.shell.betasAnswered",
+    crate::BETAS_ANSWERED,
 ];
 
 #[test]
