@@ -61,6 +61,7 @@ import {
 } from '../api'
 import { bandLabelForMhz } from '../band'
 import { pushToast } from '../toast'
+import { refusalWords, txOtherDialWords } from '../features/txOtherDial'
 import { pollSingleFlight } from '../singleFlight'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { t } from '../i18n'
@@ -443,11 +444,14 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     setDraft(draftRef.current)
     if (r.sent) setCommitted((c) => c + r.sent)
   }
+  const lockWords = snap ? txOtherDialWords(snap.radio) : undefined
+  const lockWordsRef = useRef(lockWords)
+  lockWordsRef.current = lockWords
   const sendWith = (f: () => Promise<JttySent | null>, fromBox: boolean) => {
     chain.current = chain.current
       .then(f)
       .then((r) => applySent(r, fromBox))
-      .catch((e) => pushToast(String(e), 'error'))
+      .catch((e) => pushToast(refusalWords(e, lockWordsRef.current), 'error'))
   }
   // A live commit of each kind waits in the chain at most once: typing faster than the engine
   // answers queues one look at the box, not one per keystroke.
@@ -682,7 +686,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // The line under the dock: the transmitter's notice, else why a send would be refused right now
   // (the engine's words), else how to send. The first two stand in the keep row, because the operator
   // must be able to see why a send was refused while the dock is folded and its other rows scroll away.
-  const dockReason = tx?.notice ?? tx?.refusal ?? null
+  const dockReason = tx?.notice ?? (tx?.refusal ? refusalWords(tx.refusal, lockWords) : null)
 
   const lines = jtty?.lines ?? []
   const allLines = useMemo(() => jttyAllPane(lines), [lines])

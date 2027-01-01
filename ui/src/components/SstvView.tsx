@@ -90,6 +90,7 @@ import {
 } from '../api'
 import { bandLabelForMhz, sidebandForQsy } from '../band'
 import { announce } from '../announce'
+import { refusalWords, txOtherDialWords } from '../features/txOtherDial'
 import { pushToast, withErrorToast } from '../toast'
 import { drivesAnotherStation } from '../features/durableStore'
 import { showWhenDriving } from '../features/drivingRefusal'
@@ -1892,7 +1893,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
         packed.slug,
         idCarried,
         overlayCalls,
-      )
+      ).catch((e) => {
+        const radio = snapRef.current?.radio
+        throw new Error(refusalWords(e, radio && txOtherDialWords(radio)))
+      })
     }, t('sstv.tx.send.failed')).then((s) => {
       if (s) {
         ownStop.current = false // a new picture: its end is said afresh

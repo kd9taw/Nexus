@@ -586,12 +586,12 @@ describe('right-click, Ctrl+Shift+F-key and Send once', () => {
   })
 
   it('a lock with a reason says the reason', async () => {
-    const why = { why: 'wrongMode', mode: 'digital', here: ['cw', 'phone'], class: 'extra', needs: null, way: 'endsAt', wayMhz: 14.15 }
+    const why = { why: 'wrongMode', mode: 'digital', here: ['cw', 'phone'], hereForClass: false, class: 'extra', needs: null, way: 'endsAt', wayMhz: 14.15, wayForClass: false, also: null }
     await renderCockpit({ snap: { ...snap, radio: { ...snap.radio, txAllowed: false, txLockReason: why } } as unknown as AppSnapshot })
     press('F1')
     await act(async () => {})
     expect(pskSend).not.toHaveBeenCalled()
-    expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('CW and phone only on this frequency. Digital ends at 14.150.'), 'info', 3500)
+    expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('CW and phone only on this frequency. Digital ends at 14.150.'), 'info', 8000)
   })
 
   it('Send once is refused exactly where the key is — outside the licence, nothing reaches psk_send, and the draft stays', async () => {
@@ -599,14 +599,14 @@ describe('right-click, Ctrl+Shift+F-key and Send once', () => {
     press('F1')
     await act(async () => {})
     expect(pskSend, 'fixture: the key itself is refused').not.toHaveBeenCalled()
-    expect(pushToast).toHaveBeenLastCalledWith('Outside your privileges here', 'info', 3500)
+    expect(pushToast).toHaveBeenLastCalledWith('Outside your privileges here', 'info', 8000)
     pushToast.mockClear()
     fireEvent.contextMenu(key('F1'))
     fireEvent.change(field(/^message$/i), { target: { value: 'CQ de {MYCALL} k' } })
     fireEvent.click(sendOnce())
     await act(async () => {})
     expect(pskSend, 'Send once went round the licence gate').not.toHaveBeenCalled()
-    expect(pushToast).toHaveBeenCalledWith('Outside your privileges here', 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith('Outside your privileges here', 'info', 8000)
     expect(field(/^message$/i).value, 'a refused Send once keeps the draft').toBe('CQ de {MYCALL} k')
     // …and a {CALL} with no call in the box is refused as the key's is.
     cleanup()

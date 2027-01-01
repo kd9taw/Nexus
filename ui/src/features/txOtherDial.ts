@@ -23,11 +23,15 @@ function classWords(c: LicenseClass): string {
   }
 }
 
-/** What is wrong: nothing to add where the way out says it (`pastAnEdge`). */
-function whyWords(r: TxLockReason, mode: string): string | undefined {
+/** How long a refused send's pop-up stays: the longest reason is about 25 words. */
+export const TX_LOCK_TOAST_MS = 8000
+
+/** What is wrong. */
+function whyWords(r: TxLockReason, mode: string): string {
   switch (r.why) {
     case 'pastAnEdge':
-      return undefined
+      if (!r.also) return t('txLock.why.pastEdge')
+      return r.also === 'dial' ? t('txLock.why.alsoDial') : t('txLock.why.alsoSide', { side: r.also.toUpperCase() })
     case 'outsideBands':
       return t('txLock.why.outside')
     case 'classTooLow': {
@@ -37,7 +41,7 @@ function whyWords(r: TxLockReason, mode: string): string | undefined {
     }
     case 'wrongMode':
       switch (r.here.join()) {
-        case 'cw': return t('txLock.why.cwOnly')
+        case 'cw': return r.hereForClass ? t('txLock.why.cwOnlyFor', { class: classWords(r.class) }) : t('txLock.why.cwOnly')
         case 'cw,digital': return t('txLock.why.cwDigitalOnly')
         case 'cw,phone': return t('txLock.why.cwPhoneOnly')
         default: return t('txLock.why.notHere', { mode })
@@ -45,17 +49,24 @@ function whyWords(r: TxLockReason, mode: string): string | undefined {
   }
 }
 
-function wayWords(r: TxLockReason, mode: string): string {
+/** The way out, and where an edge is only the class's own, that it is. */
+function wayWords(r: TxLockReason, mode: string): string[] {
   const mhz = mhzWords(r.wayMhz ?? 0)
   const own = classWords(r.class)
+  const starts = () => (r.wayForClass ? t('txLock.way.startsAtFor', { class: own, mode, mhz }) : t('txLock.way.startsAt', { mode, mhz }))
+  const ends = () => (r.wayForClass ? t('txLock.way.endsAtFor', { class: own, mode, mhz }) : t('txLock.way.endsAt', { mode, mhz }))
   switch (r.way) {
-    case 'startsAt': return r.why === 'classTooLow' ? t('txLock.way.startsAtFor', { class: own, mode, mhz }) : t('txLock.way.startsAt', { mode, mhz })
-    case 'endsAt': return r.why === 'classTooLow' ? t('txLock.way.endsAtFor', { class: own, mode, mhz }) : t('txLock.way.endsAt', { mode, mhz })
-    case 'tuneUp': return t('txLock.way.tuneUp', { mode, mhz })
-    case 'tuneDown': return t('txLock.way.tuneDown', { mode, mhz })
-    case 'sixtyMeters': return t('txLock.way.sixtyMeters')
-    case 'otherBand': return t('txLock.way.otherBand', { mode })
-    case 'pickABand': return t('txLock.way.pickABand')
+    case 'startsAt': return [starts()]
+    case 'endsAt': return [ends()]
+    case 'tuneUp': return [starts(), t('txLock.way.tuneUp')]
+    case 'tuneDown': return [ends(), t('txLock.way.tuneDown')]
+    case 'sixtyMeters': return [t('txLock.way.sixtyMeters')]
+    case 'sixtyPhone': return [t('txLock.way.sixtyPhone')]
+    case 'sixtyCw': return [t('txLock.way.sixtyCw')]
+    case 'sixtySoundcardCw': return [t('txLock.way.sixtySoundcardCw')]
+    case 'tenMeterSsb': return [t('txLock.way.tenMeterSsb', { class: own })]
+    case 'otherBand': return [t('txLock.way.otherBand', { mode })]
+    case 'pickABand': return [t('txLock.way.pickABand')]
   }
 }
 
@@ -69,7 +80,7 @@ function licenseLockWords(radio: AppSnapshot['radio'], r: TxLockReason): string 
     t('txLock.locked'),
     elsewhere ? t('txLock.transmitsOn', { mhz: mhzWords(on) }) : undefined,
     whyWords(r, mode),
-    wayWords(r, mode),
+    ...wayWords(r, mode),
   ]
     .filter((s) => s !== undefined)
     .map((s) => s.charAt(0).toUpperCase() + s.slice(1) + (s.endsWith('。') ? '' : ' '))
@@ -101,4 +112,11 @@ export function txOtherDialWords(radio: AppSnapshot['radio']): string | undefine
   if (!dial) return radio.txLockReason ? licenseLockWords(radio, radio.txLockReason) : undefined
   if (dial.mhz == null) return t('txLock.mainUnread')
   return t('txLock.otherDial', { receiver: dial.receiver.toUpperCase(), mhz: dial.mhz.toFixed(4) })
+}
+
+/** What the engine said of a send it refused. SSTV, JTTY, APRS and the voice keyer send first and show that: its one
+ *  English sentence for the license lock becomes the words every screen shows (`lockWords`), any other stays as it is. */
+export function refusalWords(err: unknown, lockWords: string | undefined): string {
+  const said = err instanceof Error ? err.message : String(err)
+  return lockWords && /^TX locked — .*outside your license privileges/.test(said) ? lockWords : said
 }

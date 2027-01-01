@@ -3022,15 +3022,37 @@ pub struct TxLockReason {
     /// What their class may send on this frequency instead.
     #[serde(default)]
     pub here: Vec<TxLockMode>,
+    /// A higher class may send more here than `here` names, so the sentence names the class.
+    #[serde(default)]
+    pub here_for_class: bool,
     /// The class set in Settings.
     pub class: crate::settings::LicenseClass,
-    /// The lowest class that may send this here. `None` = no class may.
+    /// The lowest class that may send this mode on this frequency. `None` = no class may.
     #[serde(default)]
     pub needs: Option<crate::settings::LicenseClass>,
     pub way: TxLockWay,
     /// The edge `way` names, MHz.
     #[serde(default)]
     pub way_mhz: Option<f64>,
+    /// That edge is the class's own: for an Extra the mode goes on past it.
+    #[serde(default)]
+    pub way_for_class: bool,
+    /// The signal that goes out is inside the class's segment, and the gate refuses it for this,
+    /// which it judges beside the signal. `None` = the signal itself is the reason.
+    #[serde(default)]
+    pub also: Option<TxLockAlso>,
+}
+
+/// What the gate judges beside the signal that goes out ([`TxLockReason::also`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockAlso {
+    /// The same signal on the upper side of the dial.
+    Usb,
+    /// …or on the lower one: RADEV2 is always USB, and below 10 MHz the gate checks LSB too.
+    Lsb,
+    /// The dial itself, where the soundcard keyer's tone stands beside it.
+    Dial,
 }
 
 /// What stands in the way ([`TxLockReason`]).
@@ -3041,9 +3063,9 @@ pub enum TxLockWhy {
     WrongMode,
     /// No class may send anything here.
     OutsideBands,
-    /// A higher class may send exactly this here.
+    /// A higher class may send this mode here.
     ClassTooLow,
-    /// The signal reaches past an edge of the class's own segment, and no class may send it here.
+    /// The signal, or what the gate judges beside it, reaches past an edge of the class's own segment.
     PastAnEdge,
 }
 
@@ -3068,8 +3090,16 @@ pub enum TxLockWay {
     TuneUp,
     /// …or above it, where the segment ends.
     TuneDown,
-    /// 60 m: its channels and its one segment.
+    /// 60 m, digital: the whole signal on a channel or in the one segment.
     SixtyMeters,
+    /// …phone: a channel's USB dial, or the segment.
+    SixtyPhone,
+    /// …CW: a channel's center, or the segment.
+    SixtyCw,
+    /// …CW by the soundcard keyer: the segment alone.
+    SixtySoundcardCw,
+    /// A Novice's or Technician's phone on 10 m: one sideband, 28.3 to 28.5 MHz.
+    TenMeterSsb,
     /// The class has no segment for the mode on this band.
     OtherBand,
     /// This is no band.

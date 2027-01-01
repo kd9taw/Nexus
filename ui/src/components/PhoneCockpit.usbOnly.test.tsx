@@ -172,7 +172,7 @@ describe('the lock names the rule when the mode is the whole reason', () => {
     expect(ptt().textContent).toMatch(/TX LOCKED/)
     expect(ptt().getAttribute('title')).toBe(LOCK_TITLE)
     fireEvent.keyDown(window, { code: 'Space' })
-    expect(pushToast).toHaveBeenCalledWith(LOCK_TOAST, 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith(LOCK_TOAST, 'info', 8000)
     expect(setPtt).not.toHaveBeenCalledWith(true)
   })
 
@@ -180,7 +180,7 @@ describe('the lock names the rule when the mode is the whole reason', () => {
     renderPhone({ txAllowed: false, phoneUsbOnly: true, dialMhz: 5.34, sidebandOverride: 'AM' })
     expect(ptt().getAttribute('title')).toBe(FREQUENCY_TITLE)
     fireEvent.keyDown(window, { code: 'Space' })
-    expect(pushToast).toHaveBeenCalledWith(FREQUENCY_TOAST, 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith(FREQUENCY_TOAST, 'info', 8000)
   })
 
   it('a lock that is the other receiver’s dial names that dial, on the button and in the toast', () => {
@@ -189,17 +189,17 @@ describe('the lock names the rule when the mode is the whole reason', () => {
       'TX locked — the radio may transmit on MAIN, 14.2000 MHz, and that is outside your license privileges.'
     expect(ptt().getAttribute('title')).toBe(why)
     fireEvent.keyDown(window, { code: 'Space' })
-    expect(pushToast).toHaveBeenCalledWith(why, 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith(why, 'info', 8000)
     expect(setPtt).not.toHaveBeenCalledWith(true)
   })
 
   it('a lock with a reason says the reason, on the button and in the toast', () => {
-    const txLockReason = { why: 'wrongMode', mode: 'phone', here: ['cw', 'digital'], class: 'extra', needs: null, way: 'startsAt', wayMhz: 7.125 }
+    const txLockReason = { why: 'wrongMode', mode: 'phone', here: ['cw', 'digital'], hereForClass: false, class: 'extra', needs: null, way: 'startsAt', wayMhz: 7.125, wayForClass: false, also: null }
     renderPhone({ dialMhz: 7.1136, band: '40m', txAllowed: false, txLockReason })
     const why = 'TX locked. CW and digital only on this frequency. Phone starts at 7.125.'
     expect(ptt().getAttribute('title')).toBe(why)
     fireEvent.keyDown(window, { code: 'Space' })
-    expect(pushToast).toHaveBeenCalledWith(why, 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith(why, 'info', 8000)
     expect(setPtt).not.toHaveBeenCalledWith(true)
   })
 
@@ -208,6 +208,6 @@ describe('the lock names the rule when the mode is the whole reason', () => {
     renderPhone({ txAllowed: false, txRefusal: why, phoneUsbOnly: true, phoneModeRefused: true })
     expect(ptt().getAttribute('title')).toBe(why)
     fireEvent.keyDown(window, { code: 'Space' })
-    expect(pushToast).toHaveBeenCalledWith(why, 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith(why, 'info', 8000)
   })
 })

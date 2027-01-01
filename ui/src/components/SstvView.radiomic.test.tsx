@@ -187,6 +187,20 @@ describe('SSTV while the radio has the mic', () => {
     expect(toasts.map((t) => t.message)).toEqual([DE['sstv.tx.send.radioHasMic']])
   })
 
+  it('says why the license locks transmit when the engine refuses the picture for it', async () => {
+    sstvSend.mockRejectedValue('TX locked — this frequency is outside your license privileges')
+    const snap = snapWith(false)
+    const txLockReason = { why: 'wrongMode', mode: 'phone', here: ['cw', 'digital'], hereForClass: false, class: 'extra', needs: null, way: 'startsAt', wayMhz: 7.125, wayForClass: false, also: null }
+    Object.assign(snap.radio, { dialMhz: 7.1136, band: '40m', txAllowed: false, txLockReason })
+    render(<SstvView snap={snap} />)
+    const send = await loadPicture()
+    await act(async () => {
+      fireEvent.click(send)
+    })
+    await waitFor(() => expect(toasts.length).toBe(1))
+    expect(toasts[0].message).toContain('TX locked. CW and digital only on this frequency. Phone starts at 7.125.')
+  })
+
   it('sends as before when the radio does not have the mic', async () => {
     render(<SstvView snap={snapWith(false)} />)
     const send = await loadPicture()

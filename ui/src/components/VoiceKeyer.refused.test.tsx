@@ -48,8 +48,8 @@ afterEach(() => {
 })
 
 /** Render the keyer with TX on, let its slot list load, and press F1's slot. */
-async function playF1() {
-  const { container } = render(<VoiceKeyer txEnabled keyed={false} voicePlaying={false} />)
+async function playF1(lockWords?: string) {
+  const { container } = render(<VoiceKeyer txEnabled lockWords={lockWords} keyed={false} voicePlaying={false} />)
   await act(async () => {})
   const slot = container.querySelector<HTMLButtonElement>('.vk-play')
   expect(slot, 'precondition: F1 holds a message').not.toBeNull()
@@ -66,6 +66,13 @@ describe('a voice-keyer message the engine refuses', () => {
     expect(toasts.map((t) => [t.kind, t.message])).toEqual([
       ['error', `Could not play F1: ${REFUSAL}`],
     ])
+  })
+
+  it('says why the license locks transmit, in the words of the lock beside the band', async () => {
+    const why = 'TX locked. CW and digital only on this frequency. Phone starts at 7.125.'
+    playVoiceMessage.mockRejectedValue(REFUSAL)
+    await playF1(why)
+    expect(toasts.map((t) => t.message)).toEqual([`Could not play F1: ${why}`])
   })
 
   it('raises nothing when the engine takes the message', async () => {

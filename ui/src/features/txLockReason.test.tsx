@@ -4,14 +4,16 @@
 // mode was what was wrong there. The engine decides which it is (`txLockReason`, lock_reason.rs); here are the words,
 // one source for every screen (`txOtherDialWords`), and the screens that say them.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import type { AppSnapshot, TxLockReason } from '../types'
 import { BandMap } from '../components/BandMap'
 import { BandPicker } from '../components/BandPicker'
+import { Toasts } from '../components/Toasts'
 import { CockpitTxStrip } from '../components/CockpitTxStrip'
 import { esmRefusalText } from './esmWords'
 import { esmTxRefusal } from './esm'
-import { txOtherDialWords } from './txOtherDial'
+import { TX_LOCK_TOAST_MS, refusalWords, txOtherDialWords } from './txOtherDial'
+import { pushToast } from '../toast'
 import { EN } from '../i18n/en'
 import { DE } from '../i18n/de'
 import { ES } from '../i18n/es'
@@ -30,7 +32,7 @@ vi.mock('../api', async (importOriginal) => ({
 afterEach(cleanup)
 
 const REPORTED: TxLockReason = {
-  why: 'wrongMode', mode: 'phone', here: ['cw', 'digital'], class: 'extra', needs: null, way: 'startsAt', wayMhz: 7.125,
+  why: 'wrongMode', mode: 'phone', here: ['cw', 'digital'], hereForClass: false, class: 'extra', needs: null, way: 'startsAt', wayMhz: 7.125, wayForClass: false, also: null,
 }
 const radio = (r: Partial<TxLockReason>, more: Partial<AppSnapshot['radio']> = {}) =>
   ({ dialMhz: 7.1136, txEmissionMhz: 7.1136, band: '40m', txAllowed: false, txLockReason: { ...REPORTED, ...r }, ...more }) as AppSnapshot['radio']
@@ -41,14 +43,15 @@ const WORDS = 'TX locked. CW and digital only on this frequency. Phone starts at
 describe('the words of a license lock', () => {
   it('say it is the mode, and never the license, where an Extra is blocked too', () => {
     expect(said({})).toBe(WORDS)
-    expect(said({ here: ['cw'], class: 'technician', way: 'otherBand', wayMhz: null })).toBe(
-      'TX locked. CW only on this frequency. You have no phone segment on this band. Pick another band.',
+    expect(said({ here: ['cw'] })).toBe('TX locked. CW only on this frequency. Phone starts at 7.125.')
+    expect(said({ here: ['cw'], hereForClass: true, class: 'technician', way: 'otherBand', wayMhz: null })).toBe(
+      'TX locked. For Technician, CW only on this frequency. You have no phone segment on this band. Pick another band.',
     )
     expect(said({ mode: 'digital', here: ['cw', 'phone'], way: 'endsAt', wayMhz: 14.15 })).toBe(
       'TX locked. CW and phone only on this frequency. Digital ends at 14.150.',
     )
-    expect(said({ here: [], class: 'general', wayMhz: 7.175 })).toBe(
-      'TX locked. Phone is not allowed on this frequency. Phone starts at 7.175.',
+    expect(said({ here: [], hereForClass: true, class: 'general', wayMhz: 7.175, wayForClass: true })).toBe(
+      'TX locked. Phone is not allowed on this frequency. For General, phone starts at 7.175.',
     )
   })
 
@@ -56,13 +59,27 @@ describe('the words of a license lock', () => {
     expect(said({ why: 'outsideBands', here: [], way: 'pickABand', wayMhz: null })).toBe(
       'TX locked. This frequency is outside the US ham bands. Pick a band.',
     )
-    expect(said({ why: 'outsideBands', here: [], way: 'sixtyMeters', wayMhz: null })).toBe(
-      'TX locked. This frequency is outside the US ham bands. On 60 m, keep your whole signal on a channel or between 5.3515 and 5.3665.',
+  })
+
+  it('name the frequencies of 60 m, each mode its own', () => {
+    const on60: Partial<TxLockReason> = { why: 'pastAnEdge', here: [], wayMhz: null }
+    const past = 'TX locked. Your signal would reach past the edge. '
+    expect(said({ ...on60, mode: 'digital', way: 'sixtyMeters' })).toBe(
+      `${past}On 60 m, keep your whole signal on a channel or between 5.3515 and 5.3665.`,
+    )
+    expect(said({ ...on60, way: 'sixtyPhone' })).toBe(
+      `${past}On 60 m, pick USB and set the dial to 5.3305, 5.3465, 5.3715 or 5.4035, or keep your whole signal between 5.3515 and 5.3665.`,
+    )
+    expect(said({ ...on60, why: 'wrongMode', mode: 'cw', way: 'sixtyCw' })).toBe(
+      'TX locked. CW is not allowed on this frequency. On 60 m, send CW on the center of a channel (5.332, 5.348, 5.373 or 5.405) or between 5.3515 and 5.3665.',
+    )
+    expect(said({ ...on60, mode: 'cw', way: 'sixtySoundcardCw' })).toBe(
+      `${past}On 60 m, the Soundcard keyer can send CW only between 5.3515 and 5.3665.`,
     )
   })
 
   it('name the lowest class that may, the class set, and where that one starts', () => {
-    const low: Partial<TxLockReason> = { why: 'classTooLow', here: [], class: 'general' }
+    const low: Partial<TxLockReason> = { why: 'classTooLow', here: [], hereForClass: true, class: 'general', wayForClass: true }
     expect(said({ ...low, needs: 'advanced', wayMhz: 14.225 })).toBe(
       'TX locked. Phone on this frequency needs Advanced class or higher, and Settings has yours as General. For General, phone starts at 14.225.',
     )
@@ -72,14 +89,33 @@ describe('the words of a license lock', () => {
     expect(said({ ...low, class: 'technician', needs: 'general', way: 'endsAt', wayMhz: 28.5 })).toBe(
       'TX locked. Phone on this frequency needs General class or higher, and Settings has yours as Technician. For Technician, phone ends at 28.500.',
     )
+    expect(said({ ...low, class: 'technician', needs: 'general', way: 'tenMeterSsb', wayMhz: null, wayForClass: false })).toBe(
+      'TX locked. Phone on this frequency needs General class or higher, and Settings has yours as Technician. For Technician, phone on 10 m is SSB only, from 28.300 to 28.500.',
+    )
   })
 
   it('say which way to tune when the signal reaches past an edge', () => {
     expect(said({ why: 'pastAnEdge', way: 'tuneUp' })).toBe(
-      'TX locked. Your signal would reach below 7.125, where phone starts. Tune up a little.',
+      'TX locked. Your signal would reach past the edge. Phone starts at 7.125. Tune up a little.',
     )
     expect(said({ why: 'pastAnEdge', way: 'tuneDown', wayMhz: 7.3 })).toBe(
-      'TX locked. Your signal would reach above 7.300, where phone ends. Tune down a little.',
+      'TX locked. Your signal would reach past the edge. Phone ends at 7.300. Tune down a little.',
+    )
+  })
+
+  it('at an edge of the class say it is the class’s, and never that another class is needed', () => {
+    expect(said({ why: 'pastAnEdge', class: 'general', way: 'tuneUp', wayMhz: 7.175, wayForClass: true })).toBe(
+      'TX locked. Your signal would reach past the edge. For General, phone starts at 7.175. Tune up a little.',
+    )
+  })
+
+  it('where the signal is inside, name what Nexus checks beside it', () => {
+    const inside = { why: 'pastAnEdge', class: 'general', way: 'tuneUp', wayForClass: true } as const
+    expect(said({ ...inside, wayMhz: 3.8, also: 'lsb' })).toBe(
+      'TX locked. Your signal is inside, but Nexus also checks LSB here, and that reaches past the edge. For General, phone starts at 3.800. Tune up a little.',
+    )
+    expect(said({ ...inside, mode: 'cw', wayMhz: 14.025, also: 'dial' })).toBe(
+      'TX locked. Your signal is inside, but Nexus also checks the dial, and the dial is past the edge. For General, CW starts at 14.025. Tune up a little.',
     )
   })
 
@@ -100,7 +136,7 @@ describe('the words of a license lock', () => {
     const license = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
     expect(EN['txLock.otherDial'], 'control').toMatch(license)
     const keys = Object.keys(EN).filter((k) => /^txLock\.(locked|transmitsOn|mode\.|why\.|way\.)/.test(k))
-    expect(keys.length).toBe(21)
+    expect(keys.length).toBe(29)
     for (const key of keys) for (const words of all) expect(words[key], key).toBeTruthy()
     for (const key of keys.filter((k) => /\.why\.(cw|notHere|outside)|\.way\.(starts|ends|tune|other)/.test(k)))
       for (const words of all) expect(words[key], key).not.toMatch(license)
@@ -124,5 +160,41 @@ describe('the screens that say it', () => {
     expect(screen.getByRole('button', { name: 'ATU' }).title).toContain(WORDS)
     const enter = esmTxRefusal({ cockpit: 'cw', txEnabled: true, txAllowed: false, lockWords: txOtherDialWords(r), clockRepair: false })
     expect(enter && esmRefusalText(enter)).toBe(WORDS)
+  })
+})
+
+describe('a send the engine refused', () => {
+  const ENGINE = 'TX locked — this frequency is outside your license privileges'
+  const JTTY = 'TX locked — the Tx frequency is outside your license privileges'
+
+  it('says the words of the lock for the license sentence, and every other refusal as it came', () => {
+    for (const said of [ENGINE, JTTY, new Error(ENGINE)]) expect(refusalWords(said, WORDS)).toBe(WORDS)
+    expect(refusalWords(ENGINE, undefined), 'no reason to name').toBe(ENGINE)
+    expect(refusalWords('TX is off — turn TX on first', WORDS)).toBe('TX is off — turn TX on first')
+  })
+})
+
+describe('the pop-up of a refused send', () => {
+  it('stays 8 seconds, and a screen reader hears it once', () => {
+    vi.useFakeTimers()
+    try {
+      render(<Toasts />)
+      act(() => void pushToast(WORDS, 'info', TX_LOCK_TOAST_MS))
+      const shown = () => document.querySelector('.ui-toast-msg') !== null
+      // Radix reads a toast through a live region of its own beside the pop-up, and takes it away again.
+      const read = () => [...document.querySelectorAll('[role="status"]')].some((e) => e.textContent?.includes(WORDS))
+      let heard = 0
+      for (let ms = 0, before = false; ms < 7900; ms += 100) {
+        act(() => void vi.advanceTimersByTime(100))
+        if (read() && !before) heard++
+        before = read()
+        expect(shown(), `${ms} ms`).toBe(true)
+      }
+      expect(heard).toBe(1)
+      act(() => void vi.advanceTimersByTime(300))
+      expect(shown()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

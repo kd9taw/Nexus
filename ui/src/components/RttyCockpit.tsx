@@ -113,7 +113,7 @@ import { usePinnedScroll } from '../usePinnedScroll'
 import { t } from '../i18n'
 import { showWhenDriving } from '../features/drivingRefusal'
 import { useEscStop } from '../useEscStop'
-import { txOtherDialWords } from '../features/txOtherDial'
+import { TX_LOCK_TOAST_MS, txOtherDialWords } from '../features/txOtherDial'
 
 interface Props {
   /** Open the Logbook filtered to a callsign (#192) — handed to the log strip's recall card,
@@ -595,7 +595,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     // The engine blocks keying outside privileges anyway; surface why up front.
     if (snapRef.current && !snapRef.current.radio.txAllowed) {
       const radio = snapRef.current.radio
-      return { refusal: radio.txRefusal ?? txOtherDialWords(radio) ?? t('rtty.send.txLocked'), ms: 3500 }
+      return { refusal: radio.txRefusal ?? txOtherDialWords(radio) ?? t('rtty.send.txLocked'), ms: TX_LOCK_TOAST_MS }
     }
     return { onAir: macro ? frameForAir(expanded.text) : expanded.text }
   }

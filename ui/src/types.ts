@@ -2097,13 +2097,21 @@ export interface TxLockReason {
   mode: TxLockMode
   /** What the operator's class may send on this frequency instead. */
   here: TxLockMode[]
+  /** A higher class may send more here than that. */
+  hereForClass: boolean
   /** The class set in Settings. */
   class: LicenseClass
-  /** The lowest class that may send this here; null = none. */
+  /** The lowest class that may send this mode on this frequency; null = none. */
   needs: LicenseClass | null
-  way: 'startsAt' | 'endsAt' | 'tuneUp' | 'tuneDown' | 'sixtyMeters' | 'otherBand' | 'pickABand'
+  way:
+    | 'startsAt' | 'endsAt' | 'tuneUp' | 'tuneDown' | 'otherBand' | 'pickABand'
+    | 'sixtyMeters' | 'sixtyPhone' | 'sixtyCw' | 'sixtySoundcardCw' | 'tenMeterSsb'
   /** The edge `way` names. */
   wayMhz: number | null
+  /** That edge is the class's own: the mode goes on past it for an Extra. */
+  wayForClass: boolean
+  /** The signal that goes out is inside, and this, which the gate checks beside it, is not; null = the signal is the reason. */
+  also: 'usb' | 'lsb' | 'dial' | null
 }
 export type TxLockMode = 'cw' | 'digital' | 'phone'
 export type LicenseClass = 'novice' | 'technician' | 'general' | 'advanced' | 'extra' | 'open'

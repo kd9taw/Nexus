@@ -336,6 +336,23 @@ describe('the JTTY cockpit drives the engine’s receive controls, and nothing t
     expect(m('jttySend')).toHaveBeenCalledWith('CQ TEST', '', null)
     expect(vi.mocked(pushToast)).toHaveBeenLastCalledWith('TX is off — enable TX first', 'error')
     expect(compose().value, 'the refused text stays in the box').toBe('CQ TEST')
+    cleanup()
+    // The license: the words of the lock beside the band, in the dock and in the toast.
+    const refusal = 'TX locked — the Tx frequency is outside your license privileges'
+    const why = 'TX locked. CW and phone only on this frequency. Digital ends at 14.150.'
+    const txLockReason = { why: 'wrongMode', mode: 'digital', here: ['cw', 'phone'], hereForClass: false, class: 'extra', needs: null, way: 'endsAt', wayMhz: 14.15, wayForClass: false, also: null }
+    Object.assign(snap.radio, { txAllowed: false, txLockReason })
+    try {
+      await mount(state({ tx: txState({ refusal }) }))
+      expect(document.querySelector('.cockpit-txdock [role="status"]')?.textContent).toBe(why)
+      m('jttySend').mockRejectedValue(refusal)
+      fireEvent.change(compose(), { target: { value: 'CQ TEST' } })
+      fireEvent.keyDown(compose(), { key: 'Enter' })
+      await flush()
+      expect(vi.mocked(pushToast)).toHaveBeenLastCalledWith(why, 'error')
+    } finally {
+      Object.assign(snap.radio, { txAllowed: true, txLockReason: undefined })
+    }
   })
 })
 
