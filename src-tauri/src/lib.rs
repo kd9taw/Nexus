@@ -62736,6 +62736,7 @@ const LAUNCHER_PROBE: std::time::Duration = std::time::Duration::from_millis(400
 /// what the detached spawn was avoiding in the first place.
 #[cfg(target_os = "linux")]
 fn spawn_launcher(program: &str, args: &[&str], url: &str) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     let mut child = tempo_core::process::command(program)
         .args(args)
@@ -62743,6 +62744,8 @@ fn spawn_launcher(program: &str, args: &[&str], url: &str) -> Result<(), String>
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        // A signal meant for Nexus's terminal does not reach the browser.
+        .process_group(0)
         .spawn()
         .map_err(|e| format!("{program}: {e}"))?;
     let deadline = std::time::Instant::now() + LAUNCHER_PROBE;
@@ -62752,6 +62755,8 @@ fn spawn_launcher(program: &str, args: &[&str], url: &str) -> Result<(), String>
             Ok(Some(status)) => return Err(format!("{program} exited with {status}")),
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
+                    // Reaped when it does exit.
+                    std::thread::spawn(move || child.wait());
                     return Ok(());
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -62870,6 +62875,23 @@ fn open_url_checked(url: &str) -> Result<(), String> {
         }
     }
     Err(format!("no launcher opened it ({})", refusals.join("; ")))
+}
+
+/// Open a web page in the operator's browser, and say so when it did not open. On Linux the
+/// launcher's own verdict is read ([`open_url_checked`]), which takes up to [`LAUNCHER_PROBE`]:
+/// call it from an `async` command. Windows and macOS report a real error through the plugin.
+fn open_web_page(app: &tauri::AppHandle, url: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let result = {
+        let _ = app;
+        open_url_checked(&url)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let result = open_on_host(app, url);
+    if let Err(e) = &result {
+        tempo_core::applog::warn("browser", &format!("a web page did not open: {e}"));
+    }
+    result
 }
 
 /// Open the download page (GitHub Releases) in the operator's default browser: with the `version`
@@ -63055,10 +63077,10 @@ fn qrz_url(call: &str) -> Option<String> {
 
 /// Open a station's QRZ.com profile in the operator's default browser (the roster /
 /// logbook "who is this?" affordance).
-#[tauri::command]
+#[tauri::command(async)]
 fn open_qrz_page(app: tauri::AppHandle, call: String) -> Result<(), String> {
     let url = qrz_url(&call).ok_or("no callsign")?;
-    open_on_host(&app, url)
+    open_web_page(&app, url)
 }
 
 /// The native title bar's theme, from the operator's theme pick: `"light"`, `"dark"`, or
@@ -63103,10 +63125,10 @@ fn dxped_page_url(call: &str, url: Option<&str>) -> Option<String> {
 
 /// Open a DXpedition's webpage — the calendar's "tell me more about this
 /// operation" affordance.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_dxped_page(app: tauri::AppHandle, call: String, url: Option<String>) -> Result<(), String> {
     let target = dxped_page_url(&call, url.as_deref()).ok_or("no page to open")?;
-    open_on_host(&app, target)
+    open_web_page(&app, target)
 }
 
 /// Fire an OS notification (Pounce's "new one" alert). Routed through Rust — the
@@ -63148,7 +63170,7 @@ fn os_notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), S
 /// Rust commands, like [`open_qrz_page`], rather than widen the webview's ACL). The scheme
 /// is validated HERE, same principle as [`dxped_page_url`]: this is the trust boundary that
 /// hands a UI-supplied string (some of it third-party feed data) to the operator's browser.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
     if !(lower.starts_with("http://") || lower.starts_with("https://"))
@@ -63156,7 +63178,7 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     {
         return Err("not an http(s) URL".to_string());
     }
-    open_on_host(&app, url)
+    open_web_page(&app, url)
 }
 
 /// Open the system's own sound settings, for the button under the receive level: Nexus opens the
@@ -71995,6 +72017,33 @@ mod tests {
             super::spawn_launcher("nexus-no-such-launcher-exists", &[], url).is_err(),
             "a launcher that is not installed is not a success either"
         );
+    }
+
+    /// #835: a click on QRZ opened nothing and said nothing, because on Linux the launcher's
+    /// refusal was never read. Every command that opens a web page reads it. Source-scanned:
+    /// under test is which opener the commands call, and a real call would start a browser.
+    #[test]
+    fn every_command_that_opens_a_web_page_says_when_it_did_not() {
+        let src = include_str!("lib.rs");
+        for sig in [
+            "fn open_qrz_page(",
+            "fn open_dxped_page(",
+            "fn open_external_url(",
+        ] {
+            let at = src
+                .find(&format!("\n{sig}"))
+                .unwrap_or_else(|| panic!("{sig} is defined"));
+            let body = &src[at..at + src[at..].find("\n}\n").expect("its end")];
+            assert!(body.contains("open_web_page(&app, "), "{sig}");
+            // The verdict takes up to LAUNCHER_PROBE, which the window's own thread must not wait.
+            assert!(
+                src[..at].ends_with("#[tauri::command(async)]"),
+                "{sig} runs off the UI thread"
+            );
+        }
+        let at = src.find("\nfn open_web_page").expect("the opener");
+        let body = &src[at..at + src[at..].find("\n}\n").expect("its end")];
+        assert!(body.contains("open_url_checked("));
     }
 
     /// The roster's State-or-Province column and the log record's ADIF `STATE` both come from
