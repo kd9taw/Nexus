@@ -4309,6 +4309,10 @@ export interface SpotRow {
   spotterConts?: string[]
   /** #174: the DXCC entity names of those voices, same order and rules. */
   spotterEntities?: string[]
+  /** #811: a voice for this spot is in the operator's own CQ zone, and in their own ITU zone. Optional and true
+   *  when it cannot be judged, as `spotterLocal`. */
+  spotterInMyCqZone?: boolean
+  spotterInMyItuZone?: boolean
   /** Set when this spot is a ONE-WAY transmission and so not workable: an NCDXF/IARU beacon
    * slot or a W1AW bulletin. Still displayed (an audible beacon is real propagation evidence)
    * but badged, and never painted with a need colour. Score suppression happens in the

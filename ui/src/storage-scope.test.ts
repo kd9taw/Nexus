@@ -643,6 +643,9 @@ const SESSION_SCOPED = [
   'nexus.spots.hideWorked',
   'nexus.spots.licensedOnly',
   'nexus.spots.localOnly',
+  // Heard in my CQ zone / my ITU zone: beside Heard on my continent, kept the same way.
+  'nexus.spots.cqZoneOnly',
+  'nexus.spots.ituZoneOnly',
   'nexus.spots.query',
   'nexus.spots.sort',
   // Spotted-from filter (#174): the reporting voices' continents and countries.

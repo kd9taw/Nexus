@@ -5066,6 +5066,9 @@ export const EN = {
   'spots.filter.local.hidden': 'Heard on my continent · {{count}} hidden',
   'spots.filter.local.title':
     'Show only spots someone on your continent actually heard. A station reported solely from another continent says nothing about a path from your station — the same test the Needed board uses. Turn it off for the worldwide cluster feed.',
+  'spots.filter.zone.label': 'Heard in my {{zone}} zone',
+  'spots.filter.zone.hidden': 'Heard in my {{zone}} zone · {{count}} hidden',
+  'spots.filter.zone.title': "Show only spots someone in your own {{zone}} zone heard. Your zone is the one set in Settings ▸ Contests, or the one your callsign gives. A spotter's zone comes from its callsign, so one away from home can be placed wrong.",
   'spots.filter.privileges.label': 'My privileges',
   'spots.filter.privileges.title':
     'Show only spots you may transmit to under your license class (Settings ▸ You). Open class sees everything either way.',
