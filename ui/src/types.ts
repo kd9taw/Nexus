@@ -5732,6 +5732,10 @@ export interface ClubLink {
    *  another call than the club's: each stays in this laptop's own log, never sent, and the club
    *  chip does not count it. Absent when there are none. */
   otherCall?: number
+  /** In a Field Day club this laptop is set to another class or section than the host: the club's
+   *  and this laptop's ("3O WI", "1H WI"), and how many contacts here were sent with another than
+   *  the club's. Absent when they agree, and with a host too old to say its own. */
+  otherExchange?: { club: string; mine: string; logged: number }
 }
 
 /** The host's line: whether the club is open, where a position joins it, and who is in. */
@@ -5833,7 +5837,8 @@ export interface FdClubStatus {
   keptOut?: { total: number; latest: { posName: string; call: string; reason: string }[] }
   /** The HOST's alone: each position whose newest contact sent another county (or state,
    *  province or section) than the club sends, named as its line on the board names it (its
-   *  name, else who is at it), with what it sent and what the club sends. A warning: its
+   *  name, else who is at it), with what it sent and what the club sends; in a Field Day club,
+   *  each position whose class or section differs, as it reports them. A warning: its
    *  contacts are still taken. Absent when there is none, and never on Remote. */
   otherLocation?: { posName: string; operator: string; sent: string; club: string }[]
   /** This laptop's own club code, for its club line: what the host compares with the code on

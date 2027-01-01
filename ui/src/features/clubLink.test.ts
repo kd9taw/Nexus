@@ -265,6 +265,35 @@ describe("contacts logged on another call than the club's", () => {
   })
 })
 
+// ⭐ A LAPTOP ON ANOTHER CLASS OR SECTION sends it on the air under the club's call, and its contacts go into
+// the club's file that way. Its own club line names both, offers the club's, and says how many contacts
+// already went.
+describe('another class or section than the club', () => {
+  const IN: ClubLink = { ...JOINER, state: 'joined', event: 'W9ABC Field Day', hostCall: 'W9ABC', status: 'connected', heardSecs: 3 }
+  const other = (logged: number) => ({ otherExchange: { club: '3O WI', mine: '1H WI', logged } })
+  const LINE = 'The club is 3O WI, this computer is set to 1H WI.'
+
+  it('names both, as an alert, and carries the exchange its button takes', () => {
+    expect(said({ ...IN, ...other(0) }, true)).toEqual([...said(IN, true), [LINE, true]])
+    expect(clubLinkLines({ ...IN, ...other(0) }, true).map((l) => l.take)).toEqual([undefined, undefined, '3O WI'])
+  })
+
+  it('says how many contacts already went in with another one, and that they stay', () => {
+    expect(said({ ...IN, ...other(1) }).slice(-2)).toEqual([
+      [LINE, true],
+      ['1 contact logged on this computer was sent with another class or section. It stays as it was sent.', false],
+    ])
+    expect(said({ ...IN, ...other(12) }).slice(-1)[0]).toEqual([
+      '12 contacts logged on this computer were sent with another class or section. They stay as they were sent.',
+      false,
+    ])
+  })
+
+  it('CONTROL: nothing said when they agree, and no other line has a button', () => {
+    expect(clubLinkLines(IN).every((l) => l.take === undefined)).toBe(true)
+  })
+})
+
 describe('Find club events', () => {
   it('says the time the search listens for', () => {
     const fdsync = readFileSync(

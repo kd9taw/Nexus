@@ -6823,6 +6823,14 @@ export const EN = {
     one: "{{count}} contact was logged on another call than the club's, so it stays in this laptop's own log and is not sent to the club.",
     other: "{{count}} contacts were logged on another call than the club's, so they stay in this laptop's own log and are not sent to the club.",
   },
+  // A laptop in a Field Day club set to another class or section than its host: "3O WI" and "1H WI"
+  // are what goes on the air. Then how many contacts here were sent with another one, and the button.
+  'fieldDay.club.link.otherExchange': 'The club is {{club}}, this computer is set to {{mine}}.',
+  'fieldDay.club.link.otherExchange.logged': {
+    one: '{{count}} contact logged on this computer was sent with another class or section. It stays as it was sent.',
+    other: '{{count}} contacts logged on this computer were sent with another class or section. They stay as they were sent.',
+  },
+  'fieldDay.club.link.otherExchange.take': 'Use {{club}}',
   // A joined laptop's link in the host board's words, with when it last heard the host
   // (`fieldDay.club.heard.*`); Reconnecting and Lost name the address it is trying.
   'fieldDay.club.link.heard': 'Connected to the host, heard {{ago}}.',

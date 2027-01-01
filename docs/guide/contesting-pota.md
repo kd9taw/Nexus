@@ -494,6 +494,17 @@ address (or types the host's address into **Join event at** and saves).
   position and its club code; turned away, in the host's own words; cannot
   reach the host, because nothing listens there or nothing answers, with what
   to check; or the host lost, and Nexus trying again.
+- **In a Field Day club, a laptop on another class or section is told.** When
+  its class or section is not the host's, in ARRL Field Day or Winter Field
+  Day, the same two places say **The club is 3O WI, this computer is set to
+  1H WI.** with a button, **Use 3O WI**, that sets this laptop to the club's.
+  Nothing changes until you press it, logging and syncing go on either way, and
+  the line goes away once the two agree. Contacts already logged stay as they
+  were sent; the line under it says how many were sent with another class or
+  section. The host's Contest screen names the laptop too. If it is the host
+  that is wrong, correct it there. If **RTTY Auto** is on, turn it off and on
+  again after the press: until then it sends the class it was turned on with. A
+  laptop or host on an earlier release says nothing of it.
 - **Find club events** listens for 5 seconds. The host announces itself once a
   second on every network it is on, so a laptop with Wi-Fi and a cable, or with
   the virtual adapters WSL, Hyper-V or a VPN add, is found on each of them.

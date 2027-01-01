@@ -35,6 +35,7 @@ import {
   clubFirewallRefusalLine,
 } from '../features/clubFirewall'
 import { AssistanceNote } from './AssistanceNote'
+import { ClubTakeExchange } from './ClubTakeExchange'
 import { CONTEST_LISTS_CHANGED } from '../features/contestLists'
 import { fmtUtc } from '../features/logQuery'
 import { EsmRolePicker } from './EsmRolePicker'
@@ -1978,6 +1979,18 @@ export function SettingsContestingTab({
                     <>
                       {' '}
                       <span className="mono">{t('fieldDay.club.code', { code: l.code })}</span>
+                    </>
+                  )}
+                  {l.take && (
+                    <>
+                      {' '}
+                      <ClubTakeExchange
+                        take={l.take}
+                        onTaken={(fdClass, fdSection) => {
+                          adoptSaved({ fdClass, fdSection })
+                          onSaved?.()
+                        }}
+                      />
                     </>
                   )}
                 </p>

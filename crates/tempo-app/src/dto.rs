@@ -4379,7 +4379,7 @@ pub struct FdClubDto {
     /// section than the club's own session sends (`fdevent::ClubLog::other_location`), named as
     /// its line on the board names it, with both values. A warning, never a refusal: its
     /// contacts are taken as sent. Read off the contacts, so a position is named once it has
-    /// logged one.
+    /// logged one; in a Field Day club off the class and section each position reports, so before.
     ///
     /// ⚠️ **Never sent to Remote**: the hosted page refuses a key it does not list, so
     /// `leave_out_the_hosts_own` empties it and an empty one is not serialised.
@@ -4446,6 +4446,22 @@ pub struct ClubLinkDto {
     /// `None` when there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other_call: Option<u64>,
+    /// ⭐ This laptop is set to another class or section than its Field Day club
+    /// (`Engine::fd_other_exchange`). `None` while they agree, and with an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_exchange: Option<ClubOtherExchangeDto>,
+}
+
+/// [`ClubLinkDto::other_exchange`]: the class and section the club sends and this laptop's, as
+/// they go on the air ("3O WI", "1H WI").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClubOtherExchangeDto {
+    pub club: String,
+    pub mine: String,
+    /// How many contacts in this laptop's log were sent with another than the club's. They stay as
+    /// they were sent.
+    pub logged: u64,
 }
 
 /// [`ClubLinkDto::hosting`]: whether the club is open, where a position joins it, and who is in.
@@ -4506,7 +4522,7 @@ pub struct FdClubOtherLocationDto {
     pub pos_name: String,
     /// Who is at it, as its line on the board says: what an unnamed position reads as.
     pub operator: String,
-    /// What its newest contact sent.
+    /// What its newest contact sent, or in a Field Day club the class and section it reports.
     pub sent: String,
     /// What the club sends there.
     pub club: String,
