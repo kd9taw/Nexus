@@ -183,7 +183,8 @@ async function meteors(size) {
   const red = (why) => { console.error(`besttimes-probe: RED at ${size.name} — ${why}`); code = code || 1 }
   const load = async (query) => {
     await call('Page.navigate', { url: `${origin}/probe/besttimes.html?paths=1&${query}` })
-    for (let i = 0; i < 250; i++) {
+    // By the clock: on a page that hangs, every look waits out its own 10 s.
+    for (const end = Date.now() + 40_000; Date.now() < end; ) {
       await sleep(150)
       if (await evaluate(`document.fonts.status === 'loaded' && document.documentElement.dataset.answered === 'yes' && document.querySelectorAll('.bt-meteor').length === 4`).catch(() => false)) return true
     }
