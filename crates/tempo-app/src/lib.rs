@@ -1144,6 +1144,7 @@ impl AppState {
             field_day: None,
             // The engine's club link (fills in snapshot()).
             club_link: None,
+            contest_exchange: None,
             // Filled by the engine from its last decodes; empty at the AppState layer.
             recent_decodes: Vec::new(),
             earlier_decodes: Vec::new(),

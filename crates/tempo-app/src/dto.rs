@@ -6255,6 +6255,11 @@ pub struct AppSnapshot {
     /// Absent while club sync does not run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub club_link: Option<ClubLinkDto>,
+    /// ⭐ Your contest exchange, for a screen whose text is typed (JS8, Tempo, SSTV) to put in it
+    /// ([`crate::engine::Engine::contest_exchange_to_fill`]). Outside `field_day` because Tempo
+    /// runs outside the contest. Absent with no contest on, and where there is none to fill in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contest_exchange: Option<String>,
     /// Signals decoded in the most recent RX slot (live decode feed).
     pub recent_decodes: Vec<DecodeRow>,
     /// What the earlier passes over the period of `recent_decodes` found, which its latest pass

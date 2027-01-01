@@ -7101,6 +7101,8 @@ export const ZH_HANT: PartialCatalog = {
   "tempo.messages.empty": "還沒有訊息 — 打個招呼吧。",
   "tempo.composer.quickReplies.aria": "快捷回覆",
   "tempo.composer.fdExchange.title": "傳送你的冬季野外日交換資訊（等級 + 分區）",
+  "contest.exchange.fillMessage": "把你的競賽交換資訊 {{exchange}} 填入訊息。不會傳送任何內容。",
+  "contest.exchange.fillPicture": "把你的競賽交換資訊 {{exchange}} 作為文字放到圖片上。不會傳送任何內容。",
   "tempo.composer.placeholder.broadcast": "廣播給所有人（DE {{call}}…）",
   "tempo.composer.placeholder.direct": "給 {{peer}} 發訊息…",
   "tempo.composer.aria.broadcast": "向頻率上所有人廣播",

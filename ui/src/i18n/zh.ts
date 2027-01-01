@@ -7099,6 +7099,8 @@ export const ZH: PartialCatalog = {
   "tempo.messages.empty": "还没有消息 — 打个招呼吧。",
   "tempo.composer.quickReplies.aria": "快捷回复",
   "tempo.composer.fdExchange.title": "发送你的冬季野外日交换信息（等级 + 分区）",
+  "contest.exchange.fillMessage": "把你的竞赛交换信息 {{exchange}} 填入消息。不会发送任何内容。",
+  "contest.exchange.fillPicture": "把你的竞赛交换信息 {{exchange}} 作为文字放到图片上。不会发送任何内容。",
   "tempo.composer.placeholder.broadcast": "广播给所有人（DE {{call}}…）",
   "tempo.composer.placeholder.direct": "给 {{peer}} 发消息…",
   "tempo.composer.aria.broadcast": "向频率上所有人广播",

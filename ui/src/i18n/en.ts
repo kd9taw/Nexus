@@ -13334,6 +13334,8 @@ export const EN = {
   'tempo.messages.empty': 'No messages yet — say hello.',
   'tempo.composer.quickReplies.aria': 'Quick replies',
   'tempo.composer.fdExchange.title': 'Send your Winter Field Day exchange (class + section)',
+  'contest.exchange.fillMessage': 'Put your contest exchange, {{exchange}}, in the message. Nothing is sent.',
+  'contest.exchange.fillPicture': 'Put your contest exchange, {{exchange}}, on the picture as text. Nothing is sent.',
   'tempo.composer.placeholder.broadcast': 'Broadcast to all (DE {{call}}…)',
   'tempo.composer.placeholder.direct': 'Message {{peer}}…',
   'tempo.composer.aria.broadcast': 'Broadcast to all on frequency',

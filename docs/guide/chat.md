@@ -175,12 +175,22 @@ the schedule are public, and anyone with a wideband receiver can follow you. Wha
 a way to walk off interference together and to shake a casual listener parked on the old
 frequency. It is not legal advice: your own regulator's rules apply.
 
-### Winter Field Day
+### Your contest exchange
 
-A Tempo contact counts in Winter Field Day, as a digital one. This screen has no button for your
-exchange and no contest log line, because opening Tempo takes the radio out of the contest. So type
-your class and section yourself, `1H WI` for example, and press **Send**. When the contact is
-complete, open the **Contest** screen, which puts the radio back in the contest, and log it there.
+With [Contest mode](contesting-pota.md) on, a button beside the message box carries your
+exchange: **+ 1H WI** in Winter Field Day, **+ 599 WI** in a state QSO party. Press it and the
+exchange goes into the message where the cursor is, and what you have typed stays. It sends
+nothing: **Send** does, when you press it. The button is off while no conversation is picked, and
+when the message has no room left for the exchange.
+
+It works the same in [JS8](js8.md#composing), among the keys above the compose box, and on the
+picture in [SSTV](sstv.md).
+
+- **Contests with serial numbers have no button.** A number belongs to one contact, and a message
+  waiting in the box could go out with a number your log has given to another station since.
+- **Tempo still leaves the contest when you open it**, as it always has: a contact you make here
+  is not logged as a contest contact by itself. When it is complete, open the **Contest** screen,
+  which puts the radio back in the contest, and log it there.
 
 ## Honest limits
 

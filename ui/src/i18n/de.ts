@@ -9030,6 +9030,8 @@ export const DE: PartialCatalog = {
   "tempo.messages.empty": "Noch keine Nachrichten — einfach Hallo sagen.",
   "tempo.composer.quickReplies.aria": "Schnellantworten",
   "tempo.composer.fdExchange.title": "Den Winter-Field-Day-Kontrollaustausch senden (Class + Section)",
+  "contest.exchange.fillMessage": "Deinen Contest-Austausch {{exchange}} in die Nachricht setzen. Gesendet wird nichts.",
+  "contest.exchange.fillPicture": "Deinen Contest-Austausch {{exchange}} als Text auf das Bild setzen. Gesendet wird nichts.",
   "tempo.composer.placeholder.broadcast": "An alle senden (DE {{call}}…)",
   "tempo.composer.placeholder.direct": "Nachricht an {{peer}}…",
   "tempo.composer.aria.broadcast": "An alle auf der Frequenz senden",

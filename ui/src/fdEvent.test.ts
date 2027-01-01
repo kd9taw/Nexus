@@ -5,8 +5,9 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { clubSyncRefusal, clubSyncRefusalText, contestClubRefusal, contestFileStem, contestRoleWords, FD_CLASS_LETTERS, fdEventFromWindow, fdCountdownLabel, fdHeaderSubtitle } from './fdEvent'
+import { clubSyncRefusal, clubSyncRefusalText, contestClubRefusal, contestFileStem, contestRoleWords, fdEventFromWindow, fdCountdownLabel, fdHeaderSubtitle } from './fdEvent'
 import { contestEntries } from './features/contestTable'
+import { CLASS_LETTERS } from './features/fieldDayExchange'
 
 // The real 2026 windows, as the Rust side computes them (pinned there in
 // crates/tempo-core/src/fd_rules.rs::event_windows_are_algorithmic_and_dodge_the_feb_spill).
@@ -183,7 +184,7 @@ describe('the class letters of the two Field Days', () => {
     for (const event of ['arrlfd', 'wfd'] as const) {
       const years = seed.rulesets.filter((r) => r.event === event)
       const patterns = JSON.stringify(years).match(/\^\[0-9\]\{1,2\}\[[A-Z]+\]\$/g)
-      expect(new Set(patterns), event).toEqual(new Set([`^[0-9]{1,2}[${FD_CLASS_LETTERS[event]}]$`]))
+      expect(new Set(patterns), event).toEqual(new Set([`^[0-9]{1,2}[${CLASS_LETTERS[event]}]$`]))
     }
   })
 })

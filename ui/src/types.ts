@@ -7836,6 +7836,10 @@ export interface AppSnapshot {
   /** This laptop's club link, whatever the Field Day mode switch says; absent while club sync
    *  does not run. */
   clubLink?: ClubLink | null
+  /** Your contest exchange, for a screen whose text is typed (JS8, Tempo, SSTV) to put in it: what
+   *  RTTY's F2 sends for it. Here and not in `fieldDay` because Tempo runs outside the contest.
+   *  Absent with no contest on, no exchange, or a serial number in it, and on Remote. */
+  contestExchange?: string
   /** The most-recent RX slot's decoded signals (drives the live decode feed). */
   recentDecodes: DecodeRow[]
   /** What the earlier decode passes over `recentDecodes`' period found: with it, every station of the

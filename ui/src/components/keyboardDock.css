@@ -388,6 +388,10 @@
 .js8-keys > .js8-quick-group {
   display: contents;
 }
+/* "+ 1H WI", the last key: it takes its cell's width, and "+ 599 MCHE", the longest, is whole in it at 1366 and 1920. */
+.js8-keys > .exch-fill {
+  padding: 0 2px;
+}
 .js8-reply-pair {
   display: inline-flex;
   align-items: center;

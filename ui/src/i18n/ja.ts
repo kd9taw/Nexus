@@ -8599,6 +8599,8 @@ export const JA: PartialCatalog = {
   "tempo.messages.empty": "まだメッセージはありません — 挨拶してみましょう。",
   "tempo.composer.quickReplies.aria": "クイック返信",
   "tempo.composer.fdExchange.title": "Winter Field Dayのナンバー（クラス＋セクション）を送信",
+  "contest.exchange.fillMessage": "コンテストのナンバー {{exchange}} をメッセージに入れます。送信はしません。",
+  "contest.exchange.fillPicture": "コンテストのナンバー {{exchange}} を文字として画像に載せます。送信はしません。",
   "tempo.composer.placeholder.broadcast": "全局へ一斉送信（DE {{call}}…）",
   "tempo.composer.placeholder.direct": "{{peer}}へメッセージ…",
   "tempo.composer.aria.broadcast": "周波数上の全局へ一斉送信",

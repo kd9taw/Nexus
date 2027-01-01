@@ -11583,6 +11583,8 @@ export const ES: PartialCatalog = {
   "tempo.composer.aria.broadcast": "Emitir a todos en frecuencia",
   "tempo.composer.aria.direct": "Mensaje a {{peer}}",
   "tempo.composer.fdExchange.title": "Enviar tu intercambio de Winter Field Day (clase + sección)",
+  "contest.exchange.fillMessage": "Poner tu intercambio de concurso, {{exchange}}, en el mensaje. No se envía nada.",
+  "contest.exchange.fillPicture": "Poner tu intercambio de concurso, {{exchange}}, en la imagen como texto. No se envía nada.",
   "tempo.composer.placeholder.broadcast": "Emitir a todos (DE {{call}}…)",
   "tempo.composer.placeholder.direct": "Mensaje a {{peer}}…",
   "tempo.composer.quickReplies.aria": "Respuestas rápidas",

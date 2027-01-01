@@ -7776,6 +7776,8 @@ export const RU: PartialCatalog = {
   "tempo.messages.empty": "Сообщений пока нет — поздоровайтесь.",
   "tempo.composer.quickReplies.aria": "Быстрые ответы",
   "tempo.composer.fdExchange.title": "Отправить ваш контрольный номер Winter Field Day (класс + секция)",
+  "contest.exchange.fillMessage": "Вставить ваш контрольный номер {{exchange}} в сообщение. Ничего не передаётся.",
+  "contest.exchange.fillPicture": "Поместить ваш контрольный номер {{exchange}} на картинку как текст. Ничего не передаётся.",
   "tempo.composer.placeholder.broadcast": "Всем (DE {{call}}…)",
   "tempo.composer.placeholder.direct": "Сообщение {{peer}}…",
   "tempo.composer.aria.broadcast": "Общее сообщение всем на частоте",

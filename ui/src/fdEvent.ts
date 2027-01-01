@@ -14,6 +14,7 @@
 import { t } from './i18n'
 import { customContest, isCustomId } from './features/customContests'
 import { contestEntry } from './features/contestTable'
+import { CLASS_LETTERS } from './features/fieldDayExchange'
 
 export type FdKind = 'arrlfd' | 'wfd'
 
@@ -62,14 +63,10 @@ export function contestSubmit(id: string | undefined): string | null {
 export const isFieldDay = (id: string | undefined): boolean =>
   !id || id === 'arrlfd' || id === 'wfd'
 
-/** The letter a class ends in, for each Field Day: what its rules file's pattern has
- *  (`fdEvent.test.ts` holds the two together). */
-export const FD_CLASS_LETTERS: Record<FdKind, string> = { arrlfd: 'ABCDEF', wfd: 'HIOM' }
-
 /** Is `value` a class as sent in Field Day event `id` (`2A` in June, `1H` in winter)? Never in any
  *  other contest. Upper case, and a number of transmitters that is not 0. */
 export const isFdClass = (id: string | undefined, value: string): boolean =>
-  isFieldDay(id) && new RegExp(`^[1-9][0-9]?[${FD_CLASS_LETTERS[(id || 'arrlfd') as FdKind]}]$`).test(value)
+  isFieldDay(id) && new RegExp(`^[1-9][0-9]?[${CLASS_LETTERS[id || 'arrlfd']}]$`).test(value)
 
 /**
  * ⭐ **A contest whose screen is its contact count alone**: not Field Day, and no multiplier declared
