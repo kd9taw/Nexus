@@ -32,6 +32,8 @@ import { startApp, sleep, UI } from './realapp.mjs'
 import { FLOOR } from './sizes.mjs'
 
 const THRESHOLD = Number(/GLOBE_BLOOM_THRESHOLD = ([\d.]+)/.exec(await readFile(join(UI, 'src/features/globeBasemap.ts'), 'utf8'))[1])
+/** Under this many radii up the globe takes its finer lines, and has none until they are read. */
+const FINE_BELOW = Number(/GLOBE_TEN_BELOW = ([\d.]+)/.exec(await readFile(join(UI, 'src/features/globeBasemap.ts'), 'utf8'))[1])
 const CAP = 0.45
 /** The aurora with its curtains, where they stand over each other: more than the ground's layers, and still well under the bloom's threshold. */
 const CURTAIN_CAP = 0.6
@@ -160,7 +162,8 @@ const HOOK = `(() => {
     if (!r.render) return
     const was = r.render
     r.render = function (scene, camera) {
-      if (camera.isPerspectiveCamera && !window.__own) { window.__drawnFrom = performance.now(); window.__frames++; window.__globe = { r, scene, camera, target: r.getRenderTarget() } }
+      // The points of the coast in the last frame the globe drew by itself: the finer lines have more, and while they are read there are none.
+      if (camera.isPerspectiveCamera && !window.__own) { window.__coast = scene.getObjectByName('coast')?.geometry.attributes.position.count ?? 0; window.__drawnFrom = performance.now(); window.__frames++; window.__globe = { r, scene, camera, target: r.getRenderTarget() } }
       return was.call(this, scene, camera)
     }
   })
@@ -453,12 +456,19 @@ try {
   for (const [k, [sky, scale, theme]] of [['watch', 1, 'dark'], ['watch', 2, 'light'], ['storm', 1, 'light'], ['storm', 2, 'dark'], ['quiet', 1, 'dark'], ['flare', 1, 'dark'], ['proton', 1, 'light']].entries()) {
     if (!runs(k)) continue
     const p = await open(sky, { scale, theme })
+    const far = await p.evaluate('__glow.named(/^coast$/)[0].geometry.attributes.position.count')
     for (const alt of VIEWS) {
       const at = await p.evaluate(`(() => { __glow.place(${alt}, ${JSON.stringify(SKIES[sky].from)}); const b = __globe.r.domElement.getBoundingClientRect(); return [b.left + 60, b.top + b.height * .8] })()`)
       // A still globe draws nothing: a press on the empty sky beside it wakes it, so the screen has this view too.
       const wake = async () => { for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: 1 }); await sleep(2300) }
       const stands = async () => p.evaluate(`__glow.read(${JSON.stringify((await p.call('Page.captureScreenshot', { format: 'png' })).data)})`)
-      await wake()
+      // Judged with this height's own lines in the picture: they come when they are read, which takes a slow machine longer than one wake.
+      for (const t0 = Date.now(); ;) {
+        await wake()
+        const coast = await p.evaluate('__coast')
+        if (coast > 0 && (coast > far) === (alt < FINE_BELOW)) break
+        if (Date.now() - t0 > 120_000) { await shot(p, 'no-lines'); throw new Error(`the coast, borders and states for ${alt} radii up never came into the picture (${sky}, ${scale}x: ${coast} points of coast, ${far} from afar)`) }
+      }
       const m = await p.evaluate('__glow.judge()')
       m.stands = await stands()
       await shot(p, `${sky}-${scale}x-${alt}`)
