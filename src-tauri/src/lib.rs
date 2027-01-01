@@ -29825,8 +29825,9 @@ fn rotctld_tick(
     want.then(|| reconcile_rotctld(owner, st, spawn))
 }
 
-/// Answers in a row of `RPRT -6` from the integrated rotctld that make its network link stuck
-/// ([`StuckLink`]): three polls, about six seconds with a Rotor box open. `RPRT -5` never counts
+/// Commands in a row that the integrated rotctld answered `RPRT -6`, or hung up on, that make its
+/// network link stuck ([`StuckLink`]): three polls, about six seconds with a Rotor box open.
+/// `RPRT -5` never counts
 /// (`tempo_audio::rotator::controller_streak` says why).
 const STUCK_AFTER: u32 = 3;
 /// The wait after a restart of a stuck rotctld before the next one, doubling each time it is still
@@ -29840,8 +29841,9 @@ const STUCK_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(300)
 /// With `a.b.c.d:port` in the Port box (a serial server, or a controller's own network port)
 /// rotctld opens that TCP connection once, when it opens the rotator. When a NAT, the ISP or the
 /// serial server drops it, rotctld stays up and answers every command `RPRT -6` (measured on
-/// rotctld 4.6.5), and the supervisor, which restarted only a rotctld that had EXITED, left it
-/// there until Nexus was restarted. A new rotctld opens a new connection.
+/// rotctld 4.5.5 and 4.6.5) or hangs up on it (4.7.1, the one Nexus ships), and the supervisor,
+/// which restarted only a rotctld that had EXITED, left it there until Nexus was restarted. A new
+/// rotctld opens a new connection.
 ///
 /// The rules, pure with the clock passed in: the first restart after [`STUCK_AFTER`] answers in a
 /// row; another one only after [`STUCK_RETRY_FIRST`], doubling to [`STUCK_RETRY_MAX`], so a far end
@@ -29970,8 +29972,8 @@ fn rotctld_reconnect_lines(port: &str, restarts: Option<u32>) -> (String, String
     let screen = match restarts {
         None => format!(
             "rotctld lost its network connection to the rotator at {port}: it answered {} \
-             commands in a row with an I/O error, and Hamlib does not connect again on its own, \
-             so Nexus is restarting rotctld. If the new rotctld connects and the connection \
+             commands in a row with an I/O error or closed the connection, and Hamlib does not \
+             connect again on its own, so Nexus is restarting rotctld. If the new rotctld connects and the connection \
              fails again, Nexus restarts it after {} s, then at longer and longer intervals, up \
              to {} minutes apart. If it cannot connect at all, it stops, and Nexus starts it \
              again as it does any rotctld that stops (it checks every {} s).",
@@ -30141,7 +30143,7 @@ fn reconcile_rotctld(
     // the only route back. It cannot run away, either: a save, a radio switch and startup call
     // this, and the supervisor calls it every ROTCTLD_RETRY while the daemon is down. The one
     // time the supervisor calls it with a daemon that was LIVE is [`restart_if_stuck`], which has
-    // already killed it: a rotctld whose network link answers only `RPRT -6`, so nothing it was
+    // already killed it: a rotctld whose network link is gone, so nothing it was
     // sent could reach the controller anyway, and that restart is backed off ([`StuckLink`]). A
     // `P` the controller took before the link dropped is a go-to that ends at its target; the
     // kill sends the controller nothing.
@@ -31010,9 +31012,10 @@ mod rotctld_supervisor_tests {
     /// A GS-232B controller on the network, as a serial server or the controller's own network
     /// port gives one: it answers `C2` with its position on every connection it accepts, and
     /// `drop_link` hangs up on every connection it holds (a NAT, the ISP or the serial server
-    /// dropping it) while it goes on listening.
+    /// dropping it) while it goes on listening. `heard` is every other command it was sent.
     struct NetworkController {
         port: u16,
+        heard: std::sync::Arc<Mutex<Vec<String>>>,
         accepted: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         held: std::sync::Arc<Mutex<Vec<std::net::TcpStream>>>,
     }
@@ -31025,7 +31028,8 @@ mod rotctld_supervisor_tests {
             let port = l.local_addr().expect("its port").port();
             let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let held = std::sync::Arc::new(Mutex::new(Vec::<std::net::TcpStream>::new()));
-            let (count, keep) = (accepted.clone(), held.clone());
+            let heard = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+            let (count, keep, hears) = (accepted.clone(), held.clone(), heard.clone());
             std::thread::spawn(move || {
                 for sock in l.incoming() {
                     let Ok(mut sock) = sock else { return };
@@ -31033,6 +31037,7 @@ mod rotctld_supervisor_tests {
                     if let Ok(copy) = sock.try_clone() {
                         keep.lock().expect("the held list").push(copy);
                     }
+                    let hears = hears.clone();
                     std::thread::spawn(move || {
                         let mut pending = Vec::new();
                         let mut buf = [0u8; 256];
@@ -31045,8 +31050,13 @@ mod rotctld_supervisor_tests {
                                 let cmd =
                                     String::from_utf8_lossy(&pending[..end]).trim().to_string();
                                 pending.drain(..=end);
-                                if cmd == "C2" && sock.write_all(b"AZ=123  EL=045\r\n").is_err() {
-                                    return;
+                                if cmd == "C2" {
+                                    if sock.write_all(b"AZ=123  EL=045\r\n").is_err() {
+                                        return;
+                                    }
+                                } else if !cmd.is_empty() {
+                                    // Hamlib sends an empty line behind each of these.
+                                    hears.lock().expect("the commands").push(cmd);
                                 }
                             }
                         }
@@ -31055,6 +31065,7 @@ mod rotctld_supervisor_tests {
             });
             NetworkController {
                 port,
+                heard,
                 accepted,
                 held,
             }
@@ -31183,6 +31194,11 @@ mod rotctld_supervisor_tests {
             // A string literal broken across lines without its `\` keeps the indentation.
             assert!(!screen.contains("  "), "a run of spaces: {screen:?}");
         }
+        let lost = rotctld_reconnect_lines("203.0.113.9:4001", None).0;
+        assert!(
+            lost.contains("3 commands in a row with an I/O error or closed the connection"),
+            "{lost}"
+        );
         assert!(rotctld_reconnect_lines("203.0.113.9:4001", Some(1))
             .0
             .ends_with("after 1 restart."));
@@ -31274,8 +31290,9 @@ mod rotctld_supervisor_tests {
         if !rotctld_here() {
             return;
         }
-        // Measured on rotctld 4.6.5: once the TCP connection under it is gone, rotctld stays up
-        // and answers every command `RPRT -6`, and never connects again. Only a new rotctld does.
+        // Measured on rotctld 4.5.5, 4.6.5 and 4.7.1: once the TCP connection under it is gone,
+        // rotctld stays up and never connects again. Only a new rotctld does. Up to 4.6.5 it answers
+        // every command `RPRT -6`; 4.7.1 closes the connection the command came on without a word.
         let controller = NetworkController::start();
         let port = daemon_port();
         let mut st = station(port, 603);
@@ -31299,7 +31316,9 @@ mod rotctld_supervisor_tests {
         controller.drop_link();
         for _ in 0..3 {
             let e = tempo_audio::rotator::read_position(&addr).expect_err("the link is down");
-            assert!(e.to_string().contains("RPRT -6"), "{e}");
+            use std::io::ErrorKind::{ConnectionReset, UnexpectedEof};
+            let closed = matches!(e.kind(), UnexpectedEof | ConnectionReset);
+            assert!(closed || e.to_string().contains("RPRT -6"), "{e}");
         }
         // The process is alive and stuck. The supervisor starts a new one, which connects again.
         assert_eq!(
@@ -31337,6 +31356,103 @@ mod rotctld_supervisor_tests {
         );
         assert!(tempo_audio::rotator::read_position(&addr).is_ok());
         assert_eq!(controller.accepted(), 3);
+    }
+
+    #[test]
+    fn after_the_restart_no_move_goes_out_by_itself_and_stop_works() {
+        use tempo_audio::rotator::{asked_now, read_position, stop_twice, turn_by_hand};
+        if !rotctld_here() {
+            return;
+        }
+        let controller = NetworkController::start();
+        let port = daemon_port();
+        let mut st = station(port, 603);
+        st.rotator_port = format!("127.0.0.1:{}", controller.port);
+        st.rotator_baud = 9600;
+        let addr = format!("127.0.0.1:{port}");
+        let heard = || controller.heard.lock().expect("the commands").clone();
+        let moves = || heard().iter().filter(|c| c.starts_with('W')).count();
+        let mut owner = owner();
+        assert_eq!(sync_rotctld_owned(&mut owner, &st), RotctldSync::Started);
+        listening(port);
+        turn_by_hand(&addr, asked_now(), false, Some(200.0), None).expect("the link is up");
+        within_10_s("the turn never reached the rotator", || moves() == 1);
+
+        // The link goes with that turn under way, and the operator presses another one.
+        controller.drop_link();
+        turn_by_hand(&addr, asked_now(), false, Some(300.0), None).expect_err("the link is down");
+        for _ in 0..3 {
+            read_position(&addr).expect_err("the link is down");
+        }
+        assert_eq!(
+            rotctld_tick(&mut owner, &st, spawn_settled),
+            Some(RotctldSync::Started)
+        );
+        for _ in 0..3 {
+            read_position(&addr).expect("answering again");
+            assert_eq!(rotctld_tick(&mut owner, &st, spawn_settled), None);
+        }
+        assert_eq!(moves(), 1, "neither turn is sent again: {:?}", heard());
+        assert!(!heard().iter().any(|c| c == "S"), "{:?}", heard());
+        stop_twice(&addr, asked_now()).expect("STOP works again");
+        within_10_s("STOP never reached the rotator", || {
+            heard().last().is_some_and(|c| c == "S")
+        });
+        assert_eq!(moves(), 1, "{:?}", heard());
+    }
+
+    /// A rotctld that takes every connection and hangs up on its command, as 4.7.1 does once its
+    /// network link is gone, after three position reads from it. Its TCP port.
+    fn hangs_up_on_three_reads() -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let port = l.local_addr().expect("its port").port();
+        let addr = format!("127.0.0.1:{port}");
+        tempo_audio::rotator::forget_controller(&addr);
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for s in l.incoming().take(6).flatten() {
+                let _ = std::io::BufReader::new(s).read_line(&mut String::new());
+            }
+        });
+        for _ in 0..3 {
+            tempo_audio::rotator::read_position(&addr).expect_err("no position");
+        }
+        port
+    }
+
+    #[test]
+    fn a_rotctld_that_hangs_up_on_every_command_is_restarted_whatever_hamlib_is_here() {
+        if !rotctld_here() {
+            return;
+        }
+        // The process is Hamlib's dummy; what answers on the port it is recorded with hangs up.
+        let hamlib = tempo_audio::rigctld_proc::spawn_rotctld(1, "", 9600, daemon_port());
+        let mut owner = owner();
+        let params = |tcp| (603, "192.168.1.50:4001".to_string(), 9600, tcp);
+        let tcp = hangs_up_on_three_reads();
+        owner.daemon = Some((RotDaemon::Hamlib(hamlib.expect("rotctld")), params(tcp)));
+        let st = station(daemon_port(), 1);
+        assert_eq!(
+            rotctld_tick(&mut owner, &st, spawn_settled),
+            Some(RotctldSync::Started)
+        );
+    }
+
+    #[test]
+    fn the_operators_own_rotctld_is_never_restarted() {
+        // The same three hang-ups from a rotctld Nexus did not start: External rotctld in Settings.
+        let addr = format!("127.0.0.1:{}", hangs_up_on_three_reads());
+        let mut st = station(daemon_port(), 603);
+        st.rotator_port = "192.168.1.50:4001".to_string();
+        st.rotator_host = addr.clone();
+        let mut owner = owner();
+        owner.external = Some(addr.clone());
+        let none = |_: u32, _: &str, _: u32, _: u16| -> std::io::Result<RotDaemon> {
+            panic!("nothing is started")
+        };
+        assert_eq!(tempo_audio::rotator::controller_streak(&addr), Some(3));
+        assert_eq!(rotctld_tick(&mut owner, &st, none), None);
+        assert!(owner.daemon.is_none());
     }
 
     /// A rotctld-compatible server, one command per connection as Nexus sends them: `p` and every
