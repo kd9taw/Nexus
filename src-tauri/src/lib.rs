@@ -39172,14 +39172,30 @@ fn set_logbook_filters(
 /// its own writes). Silently returning a beta tester to the stable channel produces no error,
 /// no toast and no log line — the betas simply stop arriving. `Engine::apply_settings` now
 /// keeps the live value, so this is the only thing that can change it.
+///
+/// A failed save is an error, not a log line: the station is back on the channel it was on, and the
+/// question about beta versions at startup is not counted as answered.
 #[tauri::command(async)]
 fn set_beta_updates(state: State<'_, SharedEngine>, on: bool) -> Result<AppSnapshot, String> {
-    let mut eng = engine_lock(&state);
-    let s = eng.set_beta_updates(on);
-    persist_settings(s.clone(), |e| {
-        eprintln!("tempo: failed to persist beta updates opt-in: {e}")
-    });
-    Ok(eng.snapshot())
+    keep_beta_updates(&state, on, |s| persist_settings(s, |_| {}))
+}
+
+fn keep_beta_updates(
+    engine: &SharedEngine,
+    on: bool,
+    save: impl FnOnce(Settings) -> tempo_app::settings::writer::Ticket,
+) -> Result<AppSnapshot, String> {
+    let (was, saved) = {
+        let mut eng = engine_lock(engine);
+        let was = eng.settings().beta_updates;
+        (was, save(eng.set_beta_updates(on).clone()))
+    };
+    // Waited for with the lock released.
+    if let Err(e) = saved.wait() {
+        engine_lock(engine).set_beta_updates(was);
+        return Err(format!("could not save the settings: {e}"));
+    }
+    Ok(engine_lock(engine).snapshot())
 }
 
 /// Start Nexus when the operator signs in to this computer — Settings ▸ Start at sign-in, and the
@@ -81501,6 +81517,33 @@ mod tests {
             let off = super::notice_offers_betas(bundle.as_ref(), false);
             assert!(!off, "{bundle:?}, switch off");
         }
+    }
+
+    /// ⛔ A beta opt-in that did not reach the disk is an error, and the station stays on the channel
+    /// it was on: the caller says so, and the question at startup is not counted as answered.
+    #[test]
+    fn a_beta_opt_in_that_was_not_saved_is_an_error_and_is_not_on() {
+        use tempo_app::engine::{engine_lock, Engine};
+        use tempo_app::settings::{writer::SettingsWriter, Settings};
+        let dir = std::env::temp_dir().join(format!("nexus-beta-opt-in-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A folder that is a file: nothing can be written in it.
+        std::fs::write(dir.join("file"), "x").unwrap();
+        let engine: super::SharedEngine =
+            std::sync::Arc::new(std::sync::Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        let to = |path: std::path::PathBuf| {
+            move |s: Settings| SettingsWriter::of(&path).queue(s, |_| {})
+        };
+        let refused = super::keep_beta_updates(&engine, true, to(dir.join("file/settings.json")));
+        assert!(refused.is_err(), "it was not saved");
+        assert!(!engine_lock(&engine).settings().beta_updates);
+
+        // CONTROL: saved, it is on, here and in the file.
+        let file = dir.join("settings.json");
+        assert!(super::keep_beta_updates(&engine, true, to(file.clone())).is_ok());
+        assert!(engine_lock(&engine).settings().beta_updates);
+        assert!(Settings::load(&file).beta_updates);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The check reads the switch as it stands, not as it stood at launch.
