@@ -121,6 +121,8 @@ import {
   aprsMapCenter,
   viewCentredOn,
   zoomAt,
+  heldZoom,
+  resizedView,
   graticule,
   makeProjection,
   project,
@@ -1340,6 +1342,14 @@ export function MapView({
   const hasSize = size.w > 0 && size.h > 0
   const lastSize = useRef<typeof size | null>(null)
   if (hasSize) lastSize.current = size
+  // In and out of full screen, a divider, the window: the Flat and Beam maps keep what is in their middle.
+  const viewSize = useRef<typeof size | null>(null)
+  useLayoutEffect(() => {
+    const was = viewSize.current
+    if (!hasSize) return
+    viewSize.current = size
+    if (was && !embedded?.aprs) setView((v) => resizedView(kind, v, was, size))
+  }, [size]) // eslint-disable-line react-hooks/exhaustive-deps
   const sized = lastSize.current
   // The packet map goes in to `CLOSEST_KM` on every projection, near enough to part the stations of one town.
   const maxZoom = embedded?.aprs && kind !== 'street' && sized ? zoomForReach(kind, me ?? { lat: 0, lon: 0 }, CLOSEST_KM, sized.w, sized.h, 1) : MAX_ZOOM
@@ -1404,6 +1414,11 @@ export function MapView({
   // onWheel is passive). Re-attaches once the canvas mounts (keyed on `me`).
   // On the World and Beam maps it zooms at the pointer; the Globe, and a map that follows a station, about the middle.
   const atPointer = (kind === 'world' || kind === 'aeqd') && !followAt
+  /** `v` at `zoom`, for the wheel and the + and − buttons alike. The APRS map keeps no whole Earth in its window. */
+  const zoomed = (v: MapView3, zoom: number, at: [number, number]): MapView3 =>
+    !atPointer ? { ...v, zoom } : embedded?.aprs ? zoomAt(v, zoom, at, size.w, size.h) : heldZoom(kind, v, zoom, at, size.w, size.h)
+  const zoomBy = (factor: number) =>
+    setView((v) => zoomed(v, Math.max(MIN_ZOOM, Math.min(kind === 'globe' ? 10 : maxZoom, v.zoom * factor)), [size.w / 2, size.h / 2]))
   useEffect(() => {
     const el = canvasRef.current
     if (!el) return
@@ -1413,10 +1428,7 @@ export function MapView({
       aprsFitted.current = true
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
       const at = canvasXY(e)
-      setView((v) => {
-        const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, v.zoom * factor))
-        return atPointer ? zoomAt(v, zoom, at, size.w, size.h) : { ...v, zoom }
-      })
+      setView((v) => zoomed(v, Math.max(MIN_ZOOM, Math.min(maxZoom, v.zoom * factor)), at))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -4408,10 +4420,10 @@ export function MapView({
           />
         )}
         <div className="map-proj" role="group" aria-label={t('map.zoom.aria')}>
-          <button onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(1) : setView((v) => ({ ...v, zoom: Math.min(10, v.zoom * 1.3) })))} title={t('map.zoom.in')} aria-label={t('map.zoom.in')}>
+          <button onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(1) : zoomBy(1.3))} title={t('map.zoom.in')} aria-label={t('map.zoom.in')}>
             +
           </button>
-          <button onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(-1) : setView((v) => ({ ...v, zoom: Math.max(0.5, v.zoom / 1.3) })))} title={t('map.zoom.out')} aria-label={t('map.zoom.out')}>
+          <button onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(-1) : zoomBy(1 / 1.3))} title={t('map.zoom.out')} aria-label={t('map.zoom.out')}>
             −
           </button>
         </div>

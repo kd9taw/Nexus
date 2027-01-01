@@ -222,7 +222,7 @@ you decode by what you still need, or by signal strength), **From** your call an
 **Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
 map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back. On the
 **Flat** and **Beam** maps the mouse wheel, or a touchpad, zooms at the pointer: what is under it
-stays under it.
+stays under it. Zooming out stops at the whole Earth, in the middle of the map.
 
 **The space-weather cards**, at the top left of the map, show while there is something to say: a
 flare of class M1 or stronger, a proton event, the aurora, and NOAA's geomagnetic storm watch with its

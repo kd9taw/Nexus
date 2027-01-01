@@ -225,6 +225,36 @@ export function zoomAt(view: MapView3, zoom: number, [x, y]: [number, number], w
   return { ...view, zoom, panX: dx - (dx - view.panX) * grow, panY: dy - (dy - view.panY) * grow }
 }
 
+/** How wide the whole World or Beam map is as it opens in a box, px. */
+const openWidth = (kind: 'world' | 'aeqd', width: number, height: number) =>
+  kind === 'world' ? Math.min(width, 2 * height) : Math.min(width, height) * BEAM_DISC
+
+/** `view` in a box that went from size `was` to `now`: the map grew or shrank with it, and so does the pan, which is in px
+ *  of the map. What stood in the middle stays there; zoomed in far from home, the map would else leave the box. */
+export function resizedView(kind: Projection, view: MapView3, was: { w: number; h: number }, now: { w: number; h: number }): MapView3 {
+  if ((kind !== 'world' && kind !== 'aeqd') || (!view.panX && !view.panY)) return view
+  const grow = openWidth(kind, now.w, now.h) / openWidth(kind, was.w, was.h)
+  return { ...view, panX: view.panX * grow, panY: view.panY * grow }
+}
+
+/** `zoomAt` for a map that fills its window, by the wheel or a button: the World and Beam maps always cover the place they
+ *  open in. So the whole Earth, in the middle, is the widest view, and zooming out never leaves a small map in a corner.
+ *  A drag may uncover that place. A zoom in then leaves it so, to keep what is under the point there (if there is map
+ *  under it), and a zoom out covers it again. */
+export function heldZoom(kind: 'world' | 'aeqd', view: MapView3, to: number, at: [number, number], width: number, height: number): MapView3 {
+  const zoom = Math.max(1, to)
+  const next = zoomAt(view, zoom, at, width, height)
+  // Half the map as it opens: the World's 2:1 rectangle, the square round the Beam's disc.
+  const halfW = openWidth(kind, width, height) / 2
+  const halfH = kind === 'world' ? halfW / 2 : halfW
+  const hold = (pan: number, was: number, point: number, half: number) => {
+    const keeps = to >= view.zoom && Math.abs(point - was) <= half * view.zoom
+    const most = half * (zoom - 1) + (keeps ? Math.max(0, Math.abs(was) - half * (view.zoom - 1)) : 0)
+    return Math.max(-most, Math.min(most, pan))
+  }
+  return { ...next, panX: hold(next.panX, view.panX, at[0] - width / 2, halfW), panY: hold(next.panY, view.panY, at[1] - height / 2, halfH) }
+}
+
 /** Project a lat/lon to screen `[x, y]`, or null if clipped/invalid. */
 export function project(proj: GeoProjection, ll: LatLon): [number, number] | null {
   const p = proj([ll.lon, ll.lat])
