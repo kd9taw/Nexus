@@ -12,7 +12,6 @@ use std::time::Duration;
 use crate::regions::{parse_solar_regions, SolarRegions, REGIONS_MAX_BYTES};
 
 const REGIONS_URL: &str = "https://services.swpc.noaa.gov/json/solar_regions.json";
-const UA: &str = "nexus-propagation/0.1 (+ham radio sun disc)";
 
 /// Download and read NOAA's region list at `now`. `Err` on network or HTTP trouble, an answer
 /// past the size limit, or one that is not a list — the caller keeps the copy it holds.
@@ -34,7 +33,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 fn builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .redirect(reqwest::redirect::Policy::none())
 }
 

@@ -18,7 +18,6 @@ const GROUPS_URL: &str =
     "https://www.iota-world.org/islands-on-the-air/downloads/download-file.html?path=groups.json";
 const ISLANDS_URL: &str =
     "https://www.iota-world.org/islands-on-the-air/downloads/download-file.html?path=islands.json";
-const UA: &str = "Nexus (amateur radio logbook; https://hamradiotools.io; kd9taw@protonmail.com)";
 
 /// The most the download is read to: the list was 294 KB in October 2026.
 const GROUPS_MAX_BYTES: u64 = 2 * 1024 * 1024;
@@ -49,7 +48,7 @@ pub fn fetch_islands() -> Result<String, String> {
 fn builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(60))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .redirect(reqwest::redirect::Policy::none())
 }
 

@@ -16,7 +16,6 @@ use serde::Serialize;
 use serde_json::Value;
 
 const OVATION_URL: &str = "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json";
-const UA: &str = "nexus-propagation/0.1 (+ham radio aurora overlay)";
 
 /// One aurora-oval sample: where, and how likely an aurora is (0..100 %).
 #[derive(Debug, Clone, Serialize)]
@@ -120,7 +119,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 fn builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .redirect(reqwest::redirect::Policy::none())
 }
 

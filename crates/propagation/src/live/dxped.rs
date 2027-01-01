@@ -46,8 +46,6 @@ use crate::dxped::{DxpeditionPlan, Ft8DxpMode};
 use crate::geo::latlon_to_maidenhead;
 use crate::model::Band;
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
-
 const NG3K_URL: &str = "https://www.ng3k.com/Misc/adxo.html";
 const EXPEDITIONS_URL: &str = "https://clublog.org/expeditions.php?api=1";
 /// Public: ClubLog asks for `api=1` here, not an application key.
@@ -454,7 +452,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 fn builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .redirect(reqwest::redirect::Policy::none())
 }
 

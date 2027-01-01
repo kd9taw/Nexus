@@ -16,7 +16,6 @@ use serde_json::Value;
 const PROTONS_REPLY_BYTES: u64 = 8 * 1024 * 1024;
 const PROTONS_URL: &str =
     "https://services.swpc.noaa.gov/json/goes/primary/integral-protons-1-day.json";
-const UA: &str = "nexus-propagation/0.1 (+ham radio PCA overlay)";
 
 /// The latest GOES integral proton environment (pfu = cm⁻²·s⁻¹·sr⁻¹).
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -69,7 +68,7 @@ pub fn parse_protons(v: &Value) -> Option<ProtonFlux> {
 pub fn fetch_protons() -> Result<ProtonFlux, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| e.to_string())?;
     let resp = c

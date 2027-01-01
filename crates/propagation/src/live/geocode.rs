@@ -12,8 +12,6 @@
 use super::neterr;
 use std::time::Duration;
 
-const UA: &str = "Nexus (radio programming; https://hamradiotools.io; kd9taw@protonmail.com)";
-
 /// One geocoding candidate the operator picks from.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,7 +30,7 @@ pub fn search_city(query: &str) -> Result<Vec<GeoCandidate>, String> {
     }
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .https_only(true)
         .build()
         .map_err(|_| "Geocoding: HTTP client initialization failed".to_string())?;

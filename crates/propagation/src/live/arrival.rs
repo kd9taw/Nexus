@@ -18,7 +18,6 @@ use crate::arrival::{
     parse_three_day_rationale, L1Sample, ModelPoint, Rationale, ScaleOutlook, Watch,
 };
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio space weather)";
 const ALERTS_URL: &str = "https://services.swpc.noaa.gov/products/alerts.json";
 const SCALES_URL: &str = "https://services.swpc.noaa.gov/products/noaa-scales.json";
 const ENLIL_URL: &str = "https://services.swpc.noaa.gov/json/enlil_time_series.json";
@@ -46,7 +45,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 fn builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .redirect(reqwest::redirect::Policy::none())
 }
 

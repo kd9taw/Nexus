@@ -25,7 +25,6 @@ use serde_json::Value;
 
 const SATELLITES_URL: &str = "https://db.satnogs.org/api/satellites/?format=json";
 const TRANSMITTERS_URL: &str = "https://db.satnogs.org/api/transmitters/?format=json";
-const UA: &str = "nexus-propagation/0.1 (+ham radio satellite operating)";
 
 /// A bird's operational status: its catalog number, name, and the SatNOGS
 /// `status` verbatim (`alive` | `dead` | `re-entered` | `future`) — kept as the
@@ -292,7 +291,7 @@ pub fn parse_transmitters(json: &str) -> Vec<Transmitter> {
 fn fetch_text(url: &str) -> Result<String, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(60)) // full lists over slow shack DSL
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| e.to_string())?;
     let resp = c
