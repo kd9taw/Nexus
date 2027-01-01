@@ -9,7 +9,6 @@
 use super::neterr;
 use std::time::Duration;
 
-const UA: &str = "Nexus (radio programming; https://hamradiotools.io; kd9taw@protonmail.com)";
 const URL: &str = "https://hearham.com/api/repeaters/v1";
 
 /// Fetch the full hearham repeater list (JSON body). Long timeout — this is a
@@ -17,7 +16,7 @@ const URL: &str = "https://hearham.com/api/repeaters/v1";
 pub fn fetch_all() -> Result<String, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(60))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .https_only(true)
         .build()
         .map_err(|_| "hearham: HTTP client initialization failed".to_string())?;

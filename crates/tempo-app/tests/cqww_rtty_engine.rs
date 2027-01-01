@@ -1,6 +1,6 @@
 //! ⭐ **CQ WW RTTY through the ENGINE** — the wiring half of what
-//! `tempo-core/tests/cqww_rtty.rs` pins on the session and the log itself: the dial the rig
-//! was on reaches each QSO line, the entrant's NAME and EMAIL come from their own settings at
+//! `tempo-core/tests/cqww_rtty.rs` pins on the session and the log itself: the mark frequency
+//! of the signal reaches each QSO line, the entrant's NAME and EMAIL come from their own settings at
 //! export time, and the snapshot carries what the entry strip shows (the contest's advisory
 //! bands, and the warning a W/VE call gets before it sends the DX exchange).
 //!
@@ -69,15 +69,16 @@ fn qso_lines(cab: &str) -> Vec<&str> {
 }
 
 #[test]
-fn the_export_writes_the_dial_and_the_entrants_name_and_email() {
+fn the_export_writes_the_mark_and_the_entrants_name_and_email() {
     let mut e = cqww_rtty_engine();
+    e.set_operating_mode("rtty", false);
 
     e.set_frequency(14.0842, "20m", "USB");
     let ve3 = fields(&[("RST", "599"), ("ZN", "4"), ("QTH", "ON")]);
     assert!(e
         .contest_log_manual("VE3XYZ", &ve3, "DIG", Some("RTTY"))
         .unwrap());
-    // A QSY between contacts: the next row carries the NEW dial.
+    // A QSY between contacts: the next row carries the NEW frequency.
     e.set_frequency(7.0812, "40m", "USB");
     let ja = fields(&[("RST", "599"), ("ZN", "25")]);
     assert!(e
@@ -87,8 +88,9 @@ fn the_export_writes_the_dial_and_the_entrants_name_and_email() {
     let cab = e.export_log("cabrillo").expect("one entry");
     let lines = qso_lines(&cab);
     assert_eq!(lines.len(), 2, "{cab}");
-    assert!(lines[0].starts_with("QSO: 14084 RY "), "{}", lines[0]);
-    assert!(lines[1].starts_with("QSO: 7081 RY "), "{}", lines[1]);
+    // AFSK on LSB, as Nexus starts: the mark is 2125 Hz below the dial.
+    assert!(lines[0].starts_with("QSO: 14082 RY "), "{}", lines[0]);
+    assert!(lines[1].starts_with("QSO: 7079 RY "), "{}", lines[1]);
     for line in ["NAME: EXAMPLE OPERATOR", "EMAIL: op@example.com"] {
         assert!(
             cab.lines().any(|l| l == line),
@@ -114,6 +116,38 @@ fn the_export_writes_the_dial_and_the_entrants_name_and_email() {
     e.set_mode("fieldday-sp").expect("the session comes back");
     let cab = e.export_log("cabrillo").expect("one entry");
     assert!(!cab.contains("EMAIL:"), "{cab}");
+}
+
+/// One signal is one frequency in the file, whichever way it is sent: AFSK on LSB or USB, or the
+/// rig's own FSK, each with the dial where the mark is on 14083.0. It is the frequency the log's
+/// own ADIF gives.
+#[test]
+fn a_mark_is_the_same_cabrillo_line_by_every_way_of_sending_it() {
+    for (backend, side, dial) in [
+        ("afsk", "lsb", 14.085_125),
+        ("afsk", "usb", 14.080_705),
+        ("fsk", "lsb", 14.083),
+    ] {
+        let mut e = cqww_rtty_engine();
+        let mut s = e.settings().clone();
+        s.rtty_backend = backend.into();
+        s.rtty_afsk_sideband = side.into();
+        e.apply_settings(s);
+        e.set_operating_mode("rtty", false);
+        e.set_frequency(dial, "20m", "USB");
+        let ve3 = fields(&[("RST", "599"), ("ZN", "4"), ("QTH", "ON")]);
+        assert!(e
+            .contest_log_manual("VE3XYZ", &ve3, "DIG", Some("RTTY"))
+            .unwrap());
+        let cab = e.export_log("cabrillo").expect("one entry");
+        let line = qso_lines(&cab)[0];
+        assert!(
+            line.starts_with("QSO: 14083 RY "),
+            "{backend} {side}: {line}"
+        );
+        let adif = e.export_log("adif").expect("the log");
+        assert!(adif.contains("14.083000"), "{backend} {side}: {adif}");
+    }
 }
 
 /// ⭐ **The contest's bands reach the entry strip, as advice.** CQ WW RTTY II: *"Five bands

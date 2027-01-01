@@ -18,8 +18,6 @@
 use super::neterr;
 use std::time::Duration;
 
-/// The same contactable User-Agent the hearham transport sends.
-const UA: &str = "Nexus (radio programming; https://hamradiotools.io; kd9taw@protonmail.com)";
 const URL: &str = "https://api-beta.rsgb.online/locator/";
 
 /// Is `square` a 4-character Maidenhead square ("IO83")? It goes into the URL path, so nothing
@@ -41,7 +39,7 @@ pub fn fetch_square(square: &str) -> Result<String, String> {
     }
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .https_only(true)
         .build()
         .map_err(|_| "RSGB: HTTP client initialization failed".to_string())?;

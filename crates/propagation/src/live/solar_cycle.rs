@@ -11,13 +11,12 @@ use crate::solar_cycle::parse_predicted_ssn;
 /// The most the predicted cycle is read to. It was 3 KB on 2026-11-03.
 const CYCLE_REPLY_BYTES: u64 = 1024 * 1024;
 const URL: &str = "https://services.swpc.noaa.gov/json/solar-cycle/predicted-solar-cycle.json";
-const UA: &str = "nexus-propagation/0.1 (+ham radio space weather)";
 
 /// Fetch the predicted smoothed SSN for (`year`, `month1` 1–12).
 pub fn fetch_predicted_ssn(year: i64, month1: u32) -> Result<f32, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| e.to_string())?;
     let resp = c

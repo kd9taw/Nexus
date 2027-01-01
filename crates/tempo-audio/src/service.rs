@@ -28838,7 +28838,14 @@ fn build_decode<'a>(
 ///   fourth after a bare `R` (`TO DE R GRID`, the NA VHF contest exchange), when that word is a
 ///   locator ([`is_spot_locator`]); a CQ goes with its locator or with none;
 /// - never a low-confidence decode, WSJT-X's `?` (an a-priori decode under 0.17 quality,
-///   lib/decoder.f90; `isLowConfidence`), and never our own signal heard back: a line holding
+///   lib/decoder.f90; `isLowConfidence`, :7567). On an a-priori Q65 line WSJT-X prints none
+///   (`q65_decoded`, lib/decoder.f90:1907-1953), so those are spotted. An a-priori JT65 line it
+///   makes only with "Enable VHF features" on and "Enable AP" ticked, which starts off
+///   (mainwindow.cpp:5461-5462, :13043, :1997); it marks it `a1` and up (lib/decoder.f90:1528-1532),
+///   which `DecodedText` takes off (decodedtext.cpp:58), and spots it. Nexus makes none: its JT65
+///   decoder gets no calls with VHF features off and has a-priori off with them on. A line
+///   another program sent marked (`Decode::NAP_UNTOLD`) is not spotted in any mode;
+/// - never our own signal heard back: a line holding
 ///   our base call and our grid's first four characters (:7568). WSJT-X tests that with no grid
 ///   set too, where an empty string is in every line; here it needs both;
 /// - WSPR never: WSJT-X sends it to WSPRnet (`postWSPRDecode`, :13419). FST4W as `CQ CALL GRID`
@@ -28855,8 +28862,15 @@ fn build_spot(
     time_secs: u32,
     me: (&str, &str),
 ) -> Option<Spot> {
-    // `> 0`: a line another program sent already marked (`Decode::NAP_UNTOLD`) is spotted.
-    if d.nap > 0 && d.low_confidence() {
+    // `> 0`: our own decoder's a-priori line, not one another program marked.
+    let wsjtx_marks_none = d.nap > 0
+        && matches!(
+            d.mode,
+            Some(
+                tempo_core::modes::ModeKind::Q65 { .. } | tempo_core::modes::ModeKind::Jt65 { .. }
+            )
+        );
+    if d.low_confidence() && !wsjtx_marks_none {
         return None;
     }
     let (mycall, mygrid) = me;

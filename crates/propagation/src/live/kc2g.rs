@@ -10,7 +10,6 @@ use serde_json::Value;
 use crate::kc2g::{parse_kc2g_stations, MufStation};
 
 const STATIONS_URL: &str = "https://prop.kc2g.com/api/stations.json";
-const UA: &str = "nexus-propagation/0.1 (+ham radio MUF map)";
 
 fn now_unix() -> i64 {
     SystemTime::now()
@@ -23,7 +22,7 @@ fn now_unix() -> i64 {
 pub fn fetch_kc2g_muf() -> Result<Vec<MufStation>, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| e.to_string())?;
     let resp = c

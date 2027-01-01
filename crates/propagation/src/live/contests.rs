@@ -24,8 +24,6 @@ use quick_xml::Reader;
 
 use crate::geo::days_from_civil;
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
-
 /// One upcoming contest from the WA7BNM calendar. `start_unix`/`end_unix` are the
 /// UTC window; `url` is the detail page (`None` when the item carried no `<link>`).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -59,7 +57,7 @@ impl From<reqwest::Error> for NoFeed {
 pub fn fetch(url: &str) -> Result<String, NoFeed> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .https_only(true)
         .build()?;
     let resp = c.get(url).send()?.error_for_status()?;

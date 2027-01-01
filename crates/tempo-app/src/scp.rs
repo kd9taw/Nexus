@@ -17,7 +17,7 @@
 //!   day": [`next_check_after`] is never sooner than a day, and later when `max-age` says so.
 //! - "Download only the specific file variant and format your software needs": [`VARIANT`] only.
 //! - "Include a User-Agent header identifying your software and version": the shell passes
-//!   `Nexus/<version>`, and every request carries it.
+//!   `Nexus/<version>` and the program's web page, and every request carries it.
 //! - "Allow users to configure or disable automatic updates": the daily check is
 //!   `Settings::scp_auto_update`, and SCP itself is `Settings::scp_enabled`; off sends nothing.
 //! - "Download on every application launch without checking if the file has changed" (a Don't):

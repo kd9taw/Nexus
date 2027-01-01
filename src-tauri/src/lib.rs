@@ -57357,10 +57357,8 @@ async fn get_ota_spots(
             // WWFF Spotline, at most once per 30 s whoever asks (its terms; see
             // `propagation::live::wwff`).
             "WWFF" => {
-                tauri::async_runtime::spawn_blocking(|| {
-                    propagation::live::wwff::fetch_wwff_spots(env!("CARGO_PKG_VERSION"))
-                })
-                .await
+                tauri::async_runtime::spawn_blocking(propagation::live::wwff::fetch_wwff_spots)
+                    .await
             }
             other => {
                 return Err(format!(
@@ -59462,7 +59460,7 @@ async fn download_parks(parks: State<'_, SharedParks>) -> Result<usize, String> 
     let csv = tauri::async_runtime::spawn_blocking(|| -> Result<String, String> {
         let resp = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(60))
-            .user_agent(concat!("nexus/", env!("CARGO_PKG_VERSION"), " (+parks)"))
+            .user_agent(propagation::live::user_agent())
             .build()
             .map_err(|e| e.to_string())?
             .get(PARKS_CSV_URL)
@@ -64080,6 +64078,8 @@ pub fn run() {
     if !own_logbook::folder_is_away() {
         tempo_core::applog::init(diag_log_path());
     }
+    // What the public feeds are told asks for them.
+    propagation::live::set_app_version(osn::app_version());
     tempo_core::applog::info(
         "startup",
         &format!(
@@ -64742,10 +64742,7 @@ pub fn run() {
             for (prog, fetched) in [
                 ("POTA", propagation::live::pota::fetch_pota_spots()),
                 ("SOTA", propagation::live::pota::fetch_sota_spots(50)),
-                (
-                    "WWFF",
-                    propagation::live::wwff::fetch_wwff_spots(env!("CARGO_PKG_VERSION")),
-                ),
+                ("WWFF", propagation::live::wwff::fetch_wwff_spots()),
             ] {
                 let _ = keep_ota_fetch(&ota, prog, fetched);
             }

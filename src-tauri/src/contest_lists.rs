@@ -23,11 +23,6 @@ fn dir() -> PathBuf {
     crate::shared_data_dir().join("contest-lists")
 }
 
-/// The site's rule: "Include a User-Agent header identifying your software and version".
-fn user_agent() -> String {
-    format!("Nexus/{}", env!("CARGO_PKG_VERSION"))
-}
-
 /// One check at a time: a second window's strip mounting mid-download must not start another.
 static CHECKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -105,7 +100,8 @@ pub async fn scp_ensure(state: State<'_, SharedEngine>, manual: bool) -> Result<
             &dir,
             gate,
             crate::now_unix(),
-            &user_agent(),
+            // The site's rule: "Include a User-Agent header identifying your software and version".
+            &propagation::live::user_agent(),
         ))
     })
     .await
@@ -221,6 +217,34 @@ mod tests {
         "get_call_history",
         "clear_call_history",
     ];
+
+    /// The public feeds are told Nexus's real version, a beta's suffix included, from the start of the
+    /// station's app; and the three the shell asks itself are asked under the same name as the rest
+    /// (`propagation::live`, whose own test reads every other feed).
+    #[test]
+    fn every_public_feed_the_shell_asks_is_told_nexuss_name() {
+        let lib = include_str!("lib.rs");
+        let run = &lib[lib.find("\npub fn run() {").expect("run")..];
+        let told = run
+            .find("propagation::live::set_app_version(osn::app_version());")
+            .expect("the version is given");
+        assert!(told < run.find("client_mode::requested()").expect("client mode"));
+        for (source, from) in [
+            (lib, "\nasync fn download_parks("),
+            (
+                include_str!("contest_lists.rs"),
+                "\npub async fn scp_ensure(",
+            ),
+            (include_str!("freedv_list.rs"), "\npub(crate) fn start() {"),
+        ] {
+            let body = &source[source.find(from).expect(from)..];
+            let body = &body[..body.find("\n}\n").expect("its end")];
+            assert!(
+                body.contains("propagation::live::user_agent()"),
+                "{from} names itself otherwise"
+            );
+        }
+    }
 
     /// Each command the strip and Settings invoke is DEFINED here and REGISTERED in the handler
     /// list. A name missing from `generate_handler!` fails only at runtime, with nothing at

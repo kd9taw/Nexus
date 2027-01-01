@@ -18,7 +18,6 @@ use std::time::Duration;
 /// The most the user-activity list is read to. It was 6.4 MB on 2026-11-03 and only grows.
 const USERS_REPLY_BYTES: u64 = 64 * 1024 * 1024;
 const LOTW_USERS_URL: &str = "https://lotw.arrl.org/lotw-user-activity.csv";
-const UA: &str = "nexus-propagation/0.1 (+ham radio LoTW-user highlighting)";
 
 /// A conditional fetch outcome: the file changed (new body + validators), or
 /// the server said 304 (keep what you have).
@@ -73,7 +72,7 @@ pub fn fetch_user_activity(
 ) -> Result<LotwUsersFetch, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(60)) // ~6 MB on slow shack DSL
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| e.to_string())?;
     let mut req = c.get(LOTW_USERS_URL);
