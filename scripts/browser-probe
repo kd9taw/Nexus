@@ -679,7 +679,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         on a slow graphics card and none with reduced motion. Light over its cap must be caught (control).
                         And the marks drawn over it: the followed station's path and the rotator's heading as wide as they
                         say, a ring round a rare square in sight, a stale square at half its light, none of them glowing
-                        or asking for a frame of its own (ui/probe/globeglow-probe.mjs; it builds nothing)
+                        or asking for a frame of its own. And the signal lines: whole fine lines in the key's two colors,
+                        the light along them running the signal's way, slowly, and not at all with reduced motion or on a
+                        card that draws once a second (ui/probe/globeglow-probe.mjs; it builds nothing)
   --desktop openwedges  the opening wedges on Conditions' Flat, Globe, Beam and 3-D maps in the real app, from North
                         America, Alaska, New Zealand and Europe at five zooms and dragged: each wedge in sight has its
                         name once, inside the map, off the panels, the other names and the callsign tag; no strip is

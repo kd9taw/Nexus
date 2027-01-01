@@ -12,7 +12,7 @@ import * as THREE from 'three'
 import type { AuroraPoint } from '../types'
 
 /** The most light a color here may hold (luminance, 1 = white): under the bloom's threshold. */
-const INK_LIGHT = 0.7
+export const INK_LIGHT = 0.7
 type RGB = readonly [number, number, number]
 
 const dimmed = ([r, g, b]: RGB): RGB => {

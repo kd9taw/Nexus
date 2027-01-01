@@ -5522,6 +5522,12 @@ body.resizing-row {
   border-top-style: dotted;
   border-top-color: var(--raw-8fb8d8);
 }
+/* The 3-D globe draws both as fine whole lines of light (features/globeLines): its key shows them so. */
+.map-legend-line.tx.whole,
+.map-legend-line.rx.whole {
+  border-top-style: solid;
+  border-top-width: 1.5px;
+}
 /* Reach from here: each ring is in its band's own colour, so the swatches are neutral: the outer edge solid,
    the skip zone's edge dashed, as MapView strokes them. */
 .map-legend-line.reach {

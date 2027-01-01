@@ -235,53 +235,66 @@ function props(prop: PropagationSnapshot, stations: Station[]) {
   return { myGrid: 'EN52', myCall: '', prop, selectedCall: null, onSelectCall: () => {}, stations }
 }
 
-const lastArcs = () => renders[renders.length - 1].arcsData as unknown[]
+type LinesMesh = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
+// The stub's scene outlives a test: the lines of this one are the last added.
+const linesMesh = () => (fake as unknown as { scene(): THREE.Scene }).scene().children.filter((o) => o.name === 'light:lines').pop() as LinesMesh
+/** The signal lines drawn now (98 points each). */
+const lineCount = () => (linesMesh()?.visible ? linesMesh().geometry.getAttribute('position').count / 98 : 0)
 
-describe('Globe3D arcs follow their content, not the snapshot identity', () => {
-  it('a new but identical stations array (the 300 ms snapshot) hands globe.gl the SAME arcs', async () => {
+describe('Globe3D signal lines follow their content, not the snapshot identity', () => {
+  it('a new but identical stations array (the 300 ms snapshot) rebuilds NOTHING', async () => {
     const prop = snapshot([spot('DL1AA', 50, 8, true), spot('JA1ZZ', 35, 139, true)])
     let r!: ReturnType<typeof render>
     await act(async () => {
       r = render(<Globe3D {...props(prop, ROSTER)} />)
     })
-    const before = lastArcs()
-    expect(before.length, 'CONTROL: the two heard-me spots really are arcs').toBe(2)
+    const before = linesMesh().geometry
+    expect(lineCount(), 'CONTROL: the two heard-me spots really are lines').toBe(2)
 
     for (let i = 0; i < 3; i++) {
       await act(async () => {
         r.rerender(<Globe3D {...props(prop, clone(ROSTER))} />)
       })
     }
-    expect(lastArcs(), 'identical content must not re-digest the arc layer').toBe(before)
+    expect(linesMesh().geometry, 'identical content must not rebuild the lines').toBe(before)
   })
 
-  it('POSITIVE CONTROL — a new heard-me report DOES rebuild the arcs', async () => {
+  it('POSITIVE CONTROL — a new heard-me report DOES rebuild the lines, and compiles nothing: the material stays', async () => {
     const one = snapshot([spot('DL1AA', 50, 8, true)])
     let r!: ReturnType<typeof render>
     await act(async () => {
       r = render(<Globe3D {...props(one, ROSTER)} />)
     })
-    const before = lastArcs()
+    const [before, material] = [linesMesh().geometry, linesMesh().material]
     await act(async () => {
       r.rerender(<Globe3D {...props(snapshot([spot('DL1AA', 50, 8, true), spot('VK2QQ', -33, 151, true)]), clone(ROSTER))} />)
     })
-    expect(lastArcs()).not.toBe(before)
-    expect(lastArcs()).toHaveLength(2)
+    expect(linesMesh().geometry).not.toBe(before)
+    expect(lineCount()).toBe(2)
+    expect(linesMesh().material, 'a material of its own for each roster was a shader compiled for each').toBe(material)
   })
 
-  it('POSITIVE CONTROL — with RX arcs on, a decode that MOVES rebuilds them', async () => {
+  it('POSITIVE CONTROL — with RX lines on, a decode that MOVES rebuilds them', async () => {
     localStorage.setItem('nexus.connect.globe3d.layers', JSON.stringify({ rxarcs: true }))
     const prop = snapshot([])
     let r!: ReturnType<typeof render>
     await act(async () => {
       r = render(<Globe3D {...props(prop, ROSTER)} />)
     })
-    const before = lastArcs()
-    expect(before).toHaveLength(2)
+    const before = linesMesh().geometry
+    expect(lineCount()).toBe(2)
     await act(async () => {
       r.rerender(<Globe3D {...props(prop, [station('K1AB', 'FN42'), station('W6XY', 'DM12')])} />)
     })
-    expect(lastArcs()).not.toBe(before)
+    expect(linesMesh().geometry).not.toBe(before)
+  })
+
+  it('the library draws none of them: no arc is handed to it, so none of its dashes can race', async () => {
+    await act(async () => {
+      render(<Globe3D {...props(snapshot([spot('DL1AA', 50, 8, true)]), ROSTER)} />)
+    })
+    expect(lineCount(), 'CONTROL').toBe(1)
+    for (const p of renders) for (const k of Object.keys(p)) expect(k.startsWith('arc'), k).toBe(false)
   })
 })
 
@@ -295,7 +308,7 @@ describe('Globe3D renders on change only', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  const prop = snapshot([spot('DL1AA', 50, 8, true)]) // an animated-dash arc + the QTH ring are on
+  const prop = snapshot([spot('DL1AA', 50, 8, true)]) // a signal line + the QTH ring are on
 
   async function mount() {
     let r!: ReturnType<typeof render>
@@ -306,7 +319,7 @@ describe('Globe3D renders on change only', () => {
   }
   const settle = () => act(async () => void vi.advanceTimersByTime(5_000))
 
-  it('a still globe stops rendering — animated dashes and the QTH ring do not keep it awake', async () => {
+  it('a still globe stops rendering — a signal line and the QTH ring do not keep it awake', async () => {
     await mount()
     expect(fake.paused, 'CONTROL: it renders while the scene first comes up').toBe(false)
     await settle()

@@ -22,9 +22,10 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { heatPulse, sectorPulse } from '../features/pulse'
 import { HEAT_SPREAD, auroraField, fieldMesh, heatField, setAurora, setField, washField, type FieldMesh } from '../features/globeFields'
-import { AMBIENT_FRAMES, AMBIENT_RETRY_MS, CURTAIN_TALL, ambientRate, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setPools, whenDrawn, type LightMesh, type Pool } from '../features/globeLight'
+import { AMBIENT_FRAMES, AMBIENT_RATES, AMBIENT_RETRY_MS, CURTAIN_TALL, ambientRate, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setPools, whenDrawn, type LightMesh, type Pool } from '../features/globeLight'
 import { CAP_EDGE_INK, auroraCurtainInks, auroraEdgeInk, auroraInk, capInk, flareInk, inkCss, type Ink } from '../alertColors'
 import { motionReduced } from '../needleBallistics'
+import { LINE_FADE, lineMesh, setLines, type LineMesh, type SignalLine } from '../features/globeLines'
 import { globeWithoutOthers, loadGlobeLayers, saveGlobeLayers, type GlobeLayers } from '../features/globeLayers'
 import { useStableByKey } from '../features/useStableByKey'
 import {
@@ -529,14 +530,6 @@ function wedgeMaterial(mode: string): THREE.MeshBasicMaterial {
   return m
 }
 
-/** An arc's color as three-globe must be given it. The library writes a color's screen numbers into the frame as
- *  light, so every arc came out paler and brighter than its color (the pale blue of what I heard, nearly white, and a
- *  fan of them a white brush under the bloom). Given the color's light as if it were its screen numbers, the arc shows
- *  the color itself; a little see-through, so a fan stays a fan. */
-const arcInk = (hex: string) => {
-  const c = new THREE.Color(hex)
-  return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},0.8)`
-}
 const NO_STATIONS: readonly Station[] = []
 /** A heard station's light where nothing is needed, and where all of them are worked. */
 const HEARD_RGB: RGB = [0.14, 0.36, 0.74]
@@ -800,43 +793,54 @@ function Globe3DView({
     })
   }, [points, spots])
 
-  // Great-circle arcs from the QTH: the SELECTED station, everyone who reported hearing ME
-  // (TX), and — under its own toggle — everyone I decoded (RX).
+  // THE SIGNAL LINES from my station: to everyone who reported hearing ME (TX), and, under its own
+  // toggle, to everyone I decoded (RX). Fine arcs of light, drawn by features/globeLines.
   //
-  // WHICH stations earn an arc, the recency gate, the fade and the cap all come from
+  // WHICH stations earn a line, the recency gate, the fade and the cap all come from
   // `features/mapPaths`, the same module the 2-D map draws its TX/RX lines from, so the two
-  // surfaces cannot drift. That also fixes an uncapped set here: this drew one arc per
-  // heard-me spot with no ceiling, which on a good run is the spider's web the cap exists
-  // to prevent.
+  // surfaces cannot drift, and a good run is no spider's web.
   //
-  // ⚠️ CONTENT-KEYED, NOT IDENTITY-KEYED. react-kapsule forwards `arcsData` whenever the array
-  // is a new reference, and three-globe then disposes and recreates EVERY arc — material
-  // included, which is a shader-program compile per arc. `stations` is a new array on every
-  // 300 ms snapshot, so this memo alone recompiled the arc shaders ~3×/s with nothing on screen
-  // changing (29324da8; 65–72% main thread measured in headless Chrome). `useStableByKey` hands
-  // globe.gl the previous array until an arc's endpoints or colour actually differ.
-  const arcsBuilt = useMemo(() => {
-    if (!qth) return []
-    const leg = (endLat: number, endLng: number, color: string) => ({
-      startLat: qth.lat,
-      startLng: qth.lon,
-      endLat,
-      endLng,
-      color: arcInk(color),
-    })
-    const out: Array<ReturnType<typeof leg>> = []
+  // ⚠️ CONTENT-KEYED, NOT IDENTITY-KEYED. `stations` is a new array on every 300 ms snapshot, and
+  // these lines were once the library's arcs, a material each: that memo alone recompiled their
+  // shaders ~3×/s with nothing on screen changing (29324da8; 65–72% main thread measured in headless
+  // Chrome). They are one mesh with one shader now, so no roster compiles anything; and
+  // `useStableByKey` still hands on the previous array until a line's end, direction or strength
+  // differs, so a snapshot that changed nothing rebuilds nothing and wakes nothing.
+  const signalsBuilt = useMemo(() => {
+    const out: SignalLine[] = []
+    if (!qth) return out
     // The station the map follows is kept out of the TX fan while its line is drawn: its path is the
-    // ribbon (below), both routes, never a TX arc over the same geometry.
+    // ribbon (below), both routes, never a TX line over the same ground.
     const tx = show.arcs ? txPaths(spots).filter((p) => !show.paths || p.call.toUpperCase() !== stationCall) : []
-    if (show.arcs) {
-      for (const p of tx) out.push(leg(p.ll.lat, p.ll.lon, GETTING_OUT))
-    }
+    for (const p of tx) out.push({ lat: p.ll.lat, lng: p.ll.lon, rgb: hexRgb(GETTING_OUT), out: true, strength: p.fade })
     if (show.rxarcs) {
-      for (const p of rxPaths(stations ?? [], tx)) out.push(leg(p.ll.lat, p.ll.lon, PATH_RX))
+      for (const p of rxPaths(stations ?? [], tx)) out.push({ lat: p.ll.lat, lng: p.ll.lon, rgb: hexRgb(PATH_RX), out: false, strength: p.fade })
     }
     return out
   }, [spots, stations, stationCall, qth, show.arcs, show.rxarcs, show.paths])
-  const arcs = useStableByKey(arcsBuilt, JSON.stringify(arcsBuilt))
+  const signals = useStableByKey(signalsBuilt, JSON.stringify(signalsBuilt))
+  const signalRef = useRef<LineMesh | null>(null)
+  /** Set while a line is coming or going: tidies the mesh once the fade is over. */
+  const signalTidyRef = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    const g = globeRef.current
+    if (!g || !ready) return
+    if (!signalRef.current && signals.length === 0) return
+    const mesh = (signalRef.current ??= lineMesh())
+    if (!mesh.parent) g.scene().add(mesh)
+    const me = qth ? { lat: qth.lat, lng: qth.lon } : null
+    // A line comes and goes softly, by the light's clock; with reduced motion at once. The wake below draws the fade
+    // (LINE_FADE is shorter than IDLE_RENDER_MS), and the ambient tick tidies up after it.
+    const from = motionReduced() ? null : lightSeconds()
+    signalTidyRef.current =
+      setLines(mesh, me, signals, from) && from !== null
+        ? () => {
+            if ((lightSeconds() - from + 3600) % 3600 < LINE_FADE) return
+            signalTidyRef.current = null
+            setLines(mesh, me, signals, null)
+          }
+        : null
+  }, [ready, signals, qth])
 
   // The QTH ping ring — HELD BY ITS DATUM, for the spots' reason (§4/§5 of the render test).
   // three-globe's rings layer joins on DATUM IDENTITY too, and its `onCreateObj` returns a Group
@@ -1064,14 +1068,16 @@ function Globe3DView({
   // a pixel: the controls (drag, wheel zoom, the damping after release), spin, a data change, a
   // resize, a texture arriving (the wake effect below lists the data).
   //
-  // TRADEOFF, chosen as the least invasive option: the two decorative animations — the arcs'
-  // travelling dashes and the QTH ping ring — FREEZE while the globe is idle and play whenever it is
-  // awake. Keeping them moving means rendering continuously, which is the entire cost; a still frame
-  // of a dashed arc and a ring reads the same. Bloom and every layer stay exactly as they were: they
-  // only cost anything while a frame is actually being drawn.
+  // TRADEOFF, chosen as the least invasive option: the QTH ping ring FREEZES while the globe is idle
+  // and plays whenever it is awake. Keeping it moving means rendering continuously, which is the
+  // entire cost; a still ring reads the same. (The signal lines were the library's dashed arcs once
+  // and froze the same way: still between changes, racing all in step for IDLE_RENDER_MS at each one.
+  // They are the light's now, and move with it: THE LIGHT'S OWN MOTION, below.) Bloom and every layer
+  // stay exactly as they were: they only cost anything while a frame is actually being drawn.
   //
   // TWO WAYS TO DRAW. `kick` wakes the loop for IDLE_RENDER_MS, which has to outlast what animates
-  // on its own after a change: three-globe's 1 s data-transition tweens (arcs, HTML spots, paths),
+  // on its own after a change: three-globe's 1 s data-transition tweens (HTML spots, paths), a signal
+  // line's fade (LINE_FADE),
   // the 900 ms pass fly-to, and OrbitControls' damping after a release. `frame` draws ONE frame for
   // a change that is complete once written — above all the 1 s breath of an open band, which would
   // otherwise re-wake the loop every second and render continuously by another name.
@@ -1463,9 +1469,12 @@ function Globe3DView({
       const rate = ambientRate(card.took)
       const gap = rate > 0 ? 1000 / rate : AMBIENT_RETRY_MS
       id = window.setTimeout(tick, gap)
-      const lit = curtainsRef.current?.visible || Object.values(poolsRef.current).some((m) => m.visible)
+      const lit = curtainsRef.current?.visible || signalRef.current?.visible || Object.values(poolsRef.current).some((m) => m.visible)
       if (!lit || document.hidden || motionReduced()) return
+      signalTidyRef.current?.()
       if (rate > 0) lightLook()
+      // The swell along a signal line travels: at one frame a second it would hop, so it moves only at the fast rate.
+      if (rate >= AMBIENT_RATES[0] && signalRef.current) signalRef.current.material.uniforms.time.value = lightSeconds()
       if (!card.stop && card.drawnAt === seen) frameRef.current()
       seen = card.drawnAt
     }
@@ -2135,14 +2144,14 @@ function Globe3DView({
   }, [ready, qth, show.decodes, show.dxped, show.spots, stations, prop, spots, needs])
 
   // DRAW FOR A DATA CHANGE — every input that edits the scene, so the paused loop shows it. The
-  // roster and the arcs are content-keyed above, so a 300 ms snapshot that changed nothing is no
+  // roster and the signal lines are content-keyed above, so a 300 ms snapshot that changed nothing is no
   // change here. A new input that edits the scene belongs in one of these two lists.
   //
-  // WAKE: data three-globe TWEENS in (arcs, HTML spots, paths and wedges; `show` flips layer data
+  // WAKE: data three-globe TWEENS in (HTML spots, paths and wedges; `show` flips layer data
   // and the graticule), the pass fly-to, and a resize.
   useEffect(() => {
     kickRef.current()
-  }, [arcs, points, sectorFills, show, stationCall, livePass, size.w, size.h])
+  }, [signals, points, sectorFills, show, stationCall, livePass, size.w, size.h])
   // ONE FRAME: everything this component writes straight into the scene — the pools of light, the
   // line overlays and labels, the satellite scene, the sun and the moon, and the 1 s breath.
   useEffect(() => {
@@ -2654,13 +2663,6 @@ function Globe3DView({
           htmlLng="lng"
           htmlAltitude={SPOT_ALT}
           htmlElement={spotElement}
-          arcsData={arcs}
-          arcColor="color"
-          arcStroke={0.12}
-          arcDashLength={0.5}
-          arcDashGap={0.25}
-          arcDashAnimateTime={2200}
-          arcAltitudeAutoScale={0.4}
           ringsData={rings}
           ringColor={() => '#4ea1ff'}
           ringMaxRadius={1.6}
