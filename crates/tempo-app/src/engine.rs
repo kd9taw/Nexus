@@ -1570,6 +1570,22 @@ pub struct MeterFeed {
     tx: Arc<Mutex<crate::dto::TxMeterReadout>>,
     /// How often the S-meter moves, measured — see [`meter_stats`].
     stats: Arc<Mutex<meter_stats::StatsWindow>>,
+    /// The receive level's verdict and who wants it — see [`MeterFeed::rx_advice`].
+    advice: Arc<Mutex<RxAdviceCell>>,
+}
+
+/// The receive level's verdict, and when a screen last asked for it.
+#[derive(Default)]
+struct RxAdviceCell {
+    last: crate::dto::RxLevelAdvice,
+    read_at: Option<Instant>,
+}
+
+impl RxAdviceCell {
+    fn wanted(&self) -> bool {
+        self.read_at
+            .is_some_and(|at| at.elapsed() < MeterFeed::ADVICE_TTL)
+    }
 }
 
 /// Raw 20 ms RMS power samples, retained — the data behind the MSK144 Fast Graph.
@@ -1719,6 +1735,47 @@ impl MeterFeed {
             g.read_at
                 .is_some_and(|at| at.elapsed() < FastPowerRing::READ_TTL)
         })
+    }
+
+    /// How long a read keeps the receive level judged: several of the screen's polls, with room for
+    /// one relayed from another computer.
+    const ADVICE_TTL: Duration = Duration::from_millis(1500);
+
+    /// The receive level's verdict, for the line under the level meter. Reading it is also the
+    /// standing request for it: with no reader nothing is judged. After a pause longer than
+    /// [`Self::ADVICE_TTL`] what was heard is forgotten and the first read says `Checking`: the
+    /// screen pauses that long around an over, which is no receive audio.
+    pub fn rx_advice(&self) -> crate::dto::RxLevelAdvice {
+        let Ok(mut g) = self.advice.lock() else {
+            return Default::default();
+        };
+        if !g.wanted() {
+            g.last = Default::default();
+        }
+        g.read_at = Some(Instant::now());
+        g.last
+    }
+
+    /// Whether a screen is asking for the verdict (the rx-dsp thread, every tick).
+    pub fn rx_advice_wanted(&self) -> bool {
+        self.advice.lock().is_ok_and(|g| g.wanted())
+    }
+
+    /// Store the verdict — the rx-dsp thread.
+    pub fn set_rx_advice(&self, advice: crate::dto::RxLevelAdvice) {
+        if let Ok(mut g) = self.advice.lock() {
+            g.last = advice;
+        }
+    }
+
+    /// Test-only: age the last read of the verdict.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn backdate_rx_advice_for_test(&self, by: Duration) {
+        if let Ok(mut g) = self.advice.lock() {
+            if let Some(at) = g.read_at.as_mut() {
+                *at = Instant::now() - by;
+            }
+        }
     }
 
     /// Test-only: age the last read of the Fast Graph feed.

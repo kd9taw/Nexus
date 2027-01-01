@@ -323,6 +323,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   openDownloadPage: 'outward',
   openDxpedPage: 'outward',
   openExternalUrl: 'outward',
+  openSoundSettings: 'outward',
   problemReportSave: 'outward', // writes the report file to Downloads; the only report call that writes
   openLanStationsWindow: 'outward',
   openPanelWindow: 'outward',
@@ -640,6 +641,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getDxccEntityNames: 'read',
   getDxpedWindows: 'read',
   getFastPower: 'read',
+  getRxLevelAdvice: 'read',
   getFccStatesStatus: 'read',
   getFdRulesStatus: 'read',
   getFdRuleset: 'read',

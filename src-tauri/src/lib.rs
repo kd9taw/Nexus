@@ -22229,6 +22229,16 @@ fn get_meters(meters: State<'_, tempo_app::engine::MeterFeed>) -> Result<MeterRe
     })
 }
 
+/// Whether the receive audio is too quiet, good, too loud or clipping, for the line under the level
+/// meter in the setup wizard and in Settings. Same meter bus, no engine mutex, no radio asked. The
+/// read is also what has it judged: nothing is while no screen polls.
+#[tauri::command(async)]
+fn get_rx_level_advice(
+    meters: State<'_, tempo_app::engine::MeterFeed>,
+) -> tempo_app::dto::RxLevelAdvice {
+    meters.rx_advice()
+}
+
 /// Set the operating mode: "chat" | "qso-run" | "qso-monitor" | "fieldday-run"
 /// | "fieldday-sp". Returns the refreshed snapshot. `afar`: as [`set_tx_enabled`]'s, for a run
 /// mode, which calls CQ; a passive one is a Stop, and runs whenever it is asked.
@@ -62917,6 +62927,14 @@ mod host_open_tests {
     }
 
     #[test]
+    fn the_sound_page_is_the_desktops_own_first() {
+        let first = |desktop| super::sound_pages(desktop)[0];
+        assert_eq!(first("KDE"), ("systemsettings", "kcm_pulseaudio"));
+        assert_eq!(first("ubuntu:GNOME"), ("gnome-control-center", "sound"));
+        assert_eq!(super::sound_pages("").last().unwrap().0, "pavucontrol");
+    }
+
+    #[test]
     fn inside_an_appimage_the_launcher_gets_the_hosts_paths() {
         let appimage = vars(&[
             ("APPDIR", "/tmp/.mount_NexusX"),
@@ -63141,6 +63159,56 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         return Err("not an http(s) URL".to_string());
     }
     open_on_host(&app, url)
+}
+
+/// Open the system's own sound settings, for the button under the receive level: Nexus opens the
+/// page and changes nothing on it. Windows and macOS have an address for it. Linux has none, so the
+/// desktop's own sound page is tried first, then the other desktop's, then PulseAudio's mixer;
+/// `Err` when none of them is there, and the screen says so.
+#[tauri::command(async)]
+fn open_sound_settings(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = &app;
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        spawn_first_launcher(
+            sound_pages(&desktop)
+                .into_iter()
+                .map(|(program, page)| {
+                    let mut cmd = tempo_core::process::command(program);
+                    cmd.arg(page);
+                    cmd
+                })
+                .collect(),
+        )
+    }
+    #[cfg(target_os = "windows")]
+    {
+        open_on_host(&app, "ms-settings:sound")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        open_on_host(
+            &app,
+            "x-apple.systempreferences:com.apple.preference.sound?input",
+        )
+    }
+}
+
+/// The programs that show a sound page on Linux, in the order they are tried on `desktop`
+/// (`XDG_CURRENT_DESKTOP`).
+#[cfg(target_os = "linux")]
+fn sound_pages(desktop: &str) -> Vec<(&'static str, &'static str)> {
+    let mut pages = vec![
+        ("gnome-control-center", "sound"),
+        ("systemsettings", "kcm_pulseaudio"),
+        // Its Input Devices tab.
+        ("pavucontrol", "--tab=4"),
+    ];
+    if desktop.to_ascii_uppercase().contains("KDE") {
+        pages.swap(0, 1);
+    }
+    pages
 }
 
 /// The most a QSL label sheet may be: a few thousand labels' markup, with room to spare.
@@ -66786,6 +66854,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_scope_frame,
         get_rf_frame,
         get_meters,
+        get_rx_level_advice,
         get_fast_power,
         set_mode,
         get_settings,
@@ -66878,6 +66947,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_title_bar_theme,
         open_dxped_page,
         open_external_url,
+        open_sound_settings,
         clipboard::clipboard_read_text,
         open_qsl_labels,
         os_notify,

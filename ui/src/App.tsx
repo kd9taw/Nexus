@@ -5080,6 +5080,7 @@ function App() {
               onOpenGuide={() => setShowGuide(true)}
               onOpenWalk={() => setShowWalk(true)}
               onOpenServices={() => openSettingsAt('confirmations')}
+              onOpenRxGain={wizardAsks ? undefined : () => openSettingsAt('audio')}
               askExperience={wizardAsks}
               rerun={!wizardAsks}
               plugIn={plugInSetUp}

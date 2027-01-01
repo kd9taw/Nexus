@@ -82,6 +82,10 @@ pub trait AudioBackend {
     fn spectrum_tap(&self) -> Option<(std::sync::Arc<crate::monitor::SpscRing>, u32)> {
         None
     }
+    /// The loudest sample of any channel of that stream, for the level advice (`rxjudge`).
+    fn raw_peak(&self) -> Option<std::sync::Arc<crate::rxtap::RawPeak>> {
+        None
+    }
     /// Resolved decode input at open, if the backend can identify it. This is
     /// metadata only: asking for it cannot open or change a device.
     fn capture_input(&self) -> Option<crate::receive_audio::CaptureInput> {

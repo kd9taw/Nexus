@@ -559,6 +559,17 @@ while another radio is picked.
   zero whenever the power is below full, so set the drive at full power.
 - **RX Level** — a live dB meter like WSJT-X. "Aim for around 30 dB. Anything
   from ~15–60 dB decodes fine; red means too hot." An audio error shows here.
+  One sentence under the meter says what the level needs: no sound arrives, too quiet, good,
+  too loud, or clipping, and what to turn. Where Nexus knows the control from the radio maker's
+  manual and hears the radio's own USB sound card, it names it ("Turn up ACC/USB AF Output
+  Level (SET > Connectors) on your IC-7300"); on any other radio or interface it says "the receive level
+  on your radio or interface". A sentence changes only after the level has held for a second or
+  more, and a quiet band is not a fault: the sentence goes by the sound, not by how many stations
+  decode. Nothing is judged while you transmit. **RX Gain** takes you to that slider, and
+  **Sound settings** opens the sound settings of Windows, macOS or your Linux desktop. Nexus
+  changes nothing there or on the radio. After picking another input, press **Apply and test**:
+  the level is the applied input's until then. The setup wizard shows the same meter and sentence
+  under its sound cards.
 - **RX Gain** — "Boost a quiet interface until RX Level reads around 30 dB — the
   meter responds as you release the slider. Leave at ×1.0 unless the meter reads
   low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much.

@@ -191,7 +191,8 @@ appears.
    The **Live input spectrum** on that page shows what the selected
    device hears; if it is flat there too, the device is wrong. **Refresh**
    re-scans, which matters after plugging a USB interface in.
-3. **Check the level.** **RX Level** on the same page should read around 30 dB.
+3. **Check the level.** **RX Level** on the same page should read around 30 dB, and the
+   sentence under it says whether the sound is too quiet, good or too loud and what to turn.
    Anything from about 15 to 60 dB decodes. Red is too hot — turn the rig's audio
    output down. Under 15 dB, raise **RX Gain** until the meter comes up; the
    meter responds when you release the slider.

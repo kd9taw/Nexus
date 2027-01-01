@@ -236,6 +236,8 @@ const MIGRATED = [
   'components/SettingsSearch.tsx',
   // The help behind the "?", the services' lines and the search in the help: born catalogued.
   'components/SettingsHelp.tsx',
+  // The sentence under the receive level, born catalogued. It stops nothing.
+  'components/RxAdvice.tsx',
   'components/SettingsSaving.tsx',
   'components/ServiceLine.tsx',
   'settings/helpSearch.ts',

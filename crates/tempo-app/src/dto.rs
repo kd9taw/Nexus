@@ -3163,6 +3163,32 @@ pub struct MeterReadout {
     pub stats: Option<MeterStats>,
 }
 
+/// What the receive audio's level asks of the operator (`get_rx_level_advice`), judged by
+/// tempo-audio's `rxjudge`, whose header says where every limit comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RxLevelState {
+    /// Not listened long enough to say.
+    #[default]
+    Checking,
+    /// No sound at all: every sample zero, or none arriving.
+    Nothing,
+    Quiet,
+    Good,
+    Loud,
+    /// The sound card is at full scale.
+    Clipping,
+}
+
+/// The receive level's verdict. A token and a fact, not prose: the screen owns the words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RxLevelAdvice {
+    pub state: RxLevelState,
+    /// Too loud, or clipping, only through Nexus's own RX Gain: what the sound card delivers is not.
+    pub by_gain: bool,
+}
+
 /// Which way the receive S-meter is read: by a reader with its own connection, or by the radio
 /// loop at its old pace and why. A token, not prose: the screen owns the words.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
