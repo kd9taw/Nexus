@@ -136,3 +136,22 @@ fn a_contact_rtty_auto_has_under_way_goes_on_as_it_began() {
     let sent = over(&mut e);
     assert!(sent.contains("1H WI"), "{sent:?}");
 }
+
+/// ⭐ **A host is judged by its own settings, never by its last club line**: for up to a heartbeat
+/// after it corrects its class that line still says the old one, and its screen offered to undo
+/// the correction. CONTROL: a class saved while the contest runs is what the host tells the club,
+/// and its log still sends the other, so it is told.
+#[test]
+fn a_host_that_corrects_itself_is_not_offered_the_old_class() {
+    let mut e = laptop("wfd", "1H");
+    save(&mut e, |s| s.fd_host_enable = true);
+    hears(&mut e, "1H WI");
+    take(&mut e, "3O");
+    assert_eq!(offered(&e), None, "before its next club line");
+    hears(&mut e, "3O WI");
+    assert_eq!(offered(&e), None, "and after it");
+
+    save(&mut e, |s| s.fd_class = "4O".into());
+    hears(&mut e, "4O WI");
+    assert_eq!(offered(&e).as_deref(), Some("4O WI"), "CONTROL");
+}

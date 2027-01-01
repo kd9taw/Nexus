@@ -23330,7 +23330,12 @@ impl Engine {
     /// ([`crate::dto::ClubOtherExchangeDto`]): what its own club line says, until they agree.
     /// `None` too while the host turns it away, and with a host that does not say its own.
     fn fd_other_exchange(&self) -> Option<crate::dto::ClubOtherExchangeDto> {
-        let club = self.fd_mirror.exchange.clone();
+        // The host's own: its last club line can still say the class it just left.
+        let club = if self.settings.fd_host_enable {
+            self.fd_settings_exchange()
+        } else {
+            self.fd_mirror.exchange.clone()
+        };
         let mine = self.fd_exchange_here();
         let away = self.fd_mirror.link_state() == crate::fdevent::LinkState::TurnedAway;
         if club.is_empty() || mine.is_empty() || mine == club || away {
