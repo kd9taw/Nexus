@@ -220,6 +220,13 @@ your settings, and **Reset to the default columns** in the same menu, or
 Settings ▸ Logbook ▸ Logbook display, puts the default table back. Dates are shown the way
 **Settings ▸ Look ▸ Workspace ▸ Date format** says.
 
+**Typing a call on a Russian, Greek or other keyboard layout.** The log form's callsign box types
+the Latin letter on the key you press, so there is no need to switch layouts for each call: with a
+Russian layout on, the keys for R, 1, A, B, C type R1ABC. Names, QTH and comments stay as you type
+them. In CW, RTTY and PSK the log form shares its call with the box your macros send, so there, as
+in a contest's entry line, the call stays as typed. Input methods that build characters from
+several keys (Chinese, Japanese, Korean) still need their Latin setting.
+
 **What each contact records.** Besides the call, band, mode and reports, a contact you log
 carries:
 
@@ -229,9 +236,11 @@ carries:
 - **Your side of it**: the operator (**Operator at the key**, or your station call when that
   is blank; ADIF OPERATOR), your grid (MY_GRIDSQUARE) and, on everyday contacts, your
   **State** (MY_STATE), all from [Settings ▸ You](settings-reference.md#operator--radio);
-  the rig (the active radio); and your **Station power** (TX_PWR) from
-  [Settings ▸ Power and safety ▸ Amplifier](settings-reference.md#amplifier), or no
-  power when that is blank. A park or summit activation logs the park's state, never your
+  the rig (the active radio); and your power (TX_PWR): the power measured on your last over, or
+  your **Station power** where nothing was measured, or always if you pick **My Station power**
+  under **Power logged with each contact** in
+  [Settings ▸ Power and safety ▸ Amplifier](settings-reference.md#amplifier). With neither, no
+  power is logged. A park or summit activation logs the park's state, never your
   home one. Your LoTW uploads leave out a grid or state Nexus filled in itself, so TQSL keeps
   signing from your Station Location.
 - **The worked station's continent** (CONT) and **the distance to it** in km (DISTANCE) when

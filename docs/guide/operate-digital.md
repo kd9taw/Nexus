@@ -113,7 +113,8 @@ annotations stock WSJT-X never had:
 
 - the **country / DXCC entity** name,
 - a **B4** chip when you've worked the call before (ever, this year, or since a date you pick in
-  [Settings ▸ Logbook](settings-reference.md#worked-before-b4--dupes)),
+  [Settings ▸ Logbook](settings-reference.md#worked-before-b4--dupes)); rest the pointer on it to
+  see when you last worked them, and on which band and mode,
 - **new-DXCC** and **new-grid** tags,
 - **CQ** and **YOU** badges,
 - **AP** / low-confidence markers,

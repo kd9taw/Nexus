@@ -1865,7 +1865,7 @@ impl MeterFeed {
 
 use crate::dto::{
     AppSnapshot, DecodeRow, OpMode, QsoStatus, QsyStatus, RadioSummary, SourceKind, Spectrum,
-    SpectrumFrame, SpectrumScale, Tier,
+    SpectrumFrame, SpectrumScale, Tier, WorkedLast,
 };
 use crate::settings::Settings;
 use crate::station::StationCore;
@@ -4192,6 +4192,23 @@ impl SessionB4 {
     fn worked_this_session(&self, call_upper: &str) -> bool {
         self.calls.contains(call_upper)
     }
+}
+
+/// The contact behind a lifetime B4 mark of `call_upper` (#753): on the band keyed `band_key` for
+/// a mark that says this band, on any for one that does not.
+fn worked_last(
+    hot: &tempo_core::logbook::hot::HotIndex,
+    call_upper: &str,
+    band_key: Option<&str>,
+    fold_mode: bool,
+    since: u64,
+) -> Option<WorkedLast> {
+    let (when_unix, band, mode) = hot.b4_contact(call_upper, band_key, fold_mode, since)?;
+    Some(WorkedLast {
+        when_unix,
+        band: band.to_ascii_lowercase(),
+        mode: mode.to_string(),
+    })
 }
 
 /// Where a queued upload CAME FROM — the fact the transport could not previously
@@ -40457,6 +40474,10 @@ contact yourself."
         let worked_band = key
             .as_deref()
             .is_some_and(|c| hot.worked_call_band_since(c, cur_band_key, fold_mode, since));
+        let on = worked_band.then_some(cur_band_key);
+        let worked_last = key
+            .as_deref()
+            .and_then(|c| worked_last(hot, c, on, fold_mode, since));
         // New-grid (B3): the decode carries a Maidenhead grid we've never
         // worked ON THIS BAND. Grid is present on CQ/grid forms. Per band
         // because that is how grids are awarded (VUCC) — a grid worked on
@@ -40535,6 +40556,7 @@ contact yourself."
             signoff: parsed.is_signoff() || fox_mux.is_some(),
             worked,
             worked_band,
+            worked_last,
             country: entity,
             new_dxcc,
             new_band,
@@ -40652,6 +40674,8 @@ contact yourself."
                     st.worked = hot.worked_call_since(&key, since);
                     st.worked_band =
                         hot.worked_call_band_since(&key, &cur_band_key, fold_mode, since);
+                    let on = st.worked_band.then_some(cur_band_key.as_str());
+                    st.worked_last = worked_last(&hot, &key, on, fold_mode, since);
                     st.worked_band_earlier = !st.worked_band
                         && since > 0
                         && hot.worked_call_band(&key, &cur_band_key, fold_mode);
@@ -41284,6 +41308,7 @@ contact yourself."
                 signoff: false,
                 worked: false,
                 worked_band: false,
+                worked_last: None,
                 country: None,
                 new_dxcc: false,
                 new_band: false,
@@ -57578,9 +57603,11 @@ mod tests {
             s.b4_since = 0;
             for r in &mut s.recent_decodes {
                 (r.worked, r.worked_band) = NEW;
+                r.worked_last = None;
             }
             for st in &mut s.stations {
                 (st.worked, st.worked_band) = NEW;
+                st.worked_last = None;
                 st.worked_band_earlier = false;
                 st.worked_ago_secs = None;
                 st.worked_today_utc = false;
@@ -57612,6 +57639,68 @@ mod tests {
         assert_eq!(new_year_marks(&e), [NEW, HERE, ELSEWHERE, NEW]);
         e.app.set_tier(Tier::Ft4);
         assert_eq!(new_year_marks(&e), [NEW, ELSEWHERE, ELSEWHERE, NEW]);
+    }
+
+    /// #753: the chip's hover names the contact behind the mark: the last on this band where the
+    /// mark says this band, the last anywhere where it does not, and never one the cutoff leaves out.
+    #[test]
+    fn a_b4_mark_names_the_contact_behind_it() {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        e.set_tier(Tier::Ft8);
+        assert_eq!(e.settings.band, "20m", "fixture: the band scope is 20m");
+        for (call, band, mode, when_unix) in [
+            ("W1TWO", "20m", "FT8", 1_700_000_000),
+            ("W1TWO", "20m", "CW", 1_710_000_000),
+            ("W1TWO", "40m", "SSB", 1_720_000_000),
+            // Logged later, worked earlier: an import lands at the end of the log.
+            ("W1TWO", "20m", "FT8", 1_600_000_000),
+            ("W2FAR", "40M", "CW", 1_650_000_000),
+        ] {
+            e.log_qso(QsoRecord {
+                when_unix,
+                mode: mode.into(),
+                ..qrec(call, band)
+            });
+        }
+        e.ingest_decodes_for_test(
+            &["W1TWO", "W2FAR", "W4NIL"].map(|c| dec_snr(&format!("CQ {c} FN31"), -8)),
+            2,
+        );
+        let last = |e: &Engine, call: &str| {
+            let snap = e.snapshot();
+            let row = snap
+                .recent_decodes
+                .iter()
+                .find(|d| d.from.as_deref() == Some(call))
+                .expect("a decode row");
+            let st = snap.stations.iter().find(|s| s.call == call).unwrap();
+            assert_eq!(st.worked_last, row.worked_last, "{call}: roster and feed");
+            row.worked_last
+                .as_ref()
+                .map(|l| (l.when_unix, l.band.clone(), l.mode.clone()))
+        };
+        let on = |when: u64, band: &str, mode: &str| Some((when, band.into(), mode.into()));
+        assert_eq!(last(&e, "W1TWO"), on(1_710_000_000, "20m", "CW"));
+        assert_eq!(last(&e, "W2FAR"), on(1_650_000_000, "40m", "CW"));
+        assert_eq!(last(&e, "W4NIL"), None);
+
+        // Mode matching: this band means this band and mode.
+        e.settings.b4_match_mode = true;
+        assert_eq!(last(&e, "W1TWO"), on(1_700_000_000, "20m", "FT8"));
+        e.settings.b4_match_mode = false;
+
+        // From a date: 20 m was before it, so the mark says another band, and so does the date.
+        e.settings.b4_since = "2024-04-01".into();
+        assert_eq!(last(&e, "W1TWO"), on(1_720_000_000, "40m", "SSB"));
+        assert_eq!(last(&e, "W2FAR"), None, "worked before the date");
+
+        // In a contest the roster's marks are the contest's own dupes: no lifetime date on them.
+        let mut fd = fd_session("W9XYZ");
+        fd.ingest_decodes_for_test(&[dec_snr("CQ FD K1ABC FN42", -8)], 2);
+        let snap = fd.snapshot();
+        let st = snap.stations.iter().find(|s| s.call == "K1ABC").unwrap();
+        assert!(st.worked, "fixture: worked in this contest");
+        assert_eq!(st.worked_last, None, "contest");
     }
 
     /// The year turns by itself, and costs no pass over the log and no index built again.

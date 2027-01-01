@@ -10,6 +10,7 @@ import type { NeedTag, Station, Tier } from '../types'
 import { callCardTrigger, qrzPageOf } from './CallCard'
 import { t } from '../i18n'
 import { azimuthLabel, azimuthTitle, azimuthTo, distanceLabel } from '../grid'
+import { b4Last } from '../features/b4Last'
 import { useEntityCentroids } from '../features/entityCentroids'
 import { useUnits } from '../units'
 import { RarityChip } from './RarityChip'
@@ -169,9 +170,10 @@ export function StationCard({
               <span
                 className={`b4-chip${station.workedBand ? ' b4-band' : ''}`}
                 title={
-                  station.workedBand
+                  b4Last(station) ??
+                  (station.workedBand
                     ? t('roster.card.b4.sameBand')
-                    : t('roster.card.b4.otherBand')
+                    : t('roster.card.b4.otherBand'))
                 }
               >
                 {B4_LABEL}

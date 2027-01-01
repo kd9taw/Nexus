@@ -1059,6 +1059,7 @@ impl AppState {
             // Set by the engine from the logbook (worked-before); default false here.
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,

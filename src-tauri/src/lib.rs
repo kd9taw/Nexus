@@ -41142,6 +41142,11 @@ struct SpotRow {
     spotter_conts: Vec<String>,
     /// #174: the DXCC entity of every voice, same order and rules — "spotted from France only".
     spotter_entities: Vec<String>,
+    /// #811: at least one voice for this spot is in the operator's own CQ zone, and in their own
+    /// ITU zone. Flags for the panel, with `spotter_local`'s rules: true where it cannot be judged,
+    /// and for a row with no voice.
+    spotter_in_my_cq_zone: bool,
+    spotter_in_my_itu_zone: bool,
     /// Set when this spot is a ONE-WAY transmission — an NCDXF/IARU beacon slot or a W1AW
     /// bulletin — and therefore not workable. The row is still shown (an audible beacon is
     /// real propagation evidence); the UI badges it and never paints a need colour on it.
@@ -41370,6 +41375,8 @@ fn program_spot_row(
         spotter_local: true,
         spotter_conts: Vec::new(),
         spotter_entities: Vec::new(),
+        spotter_in_my_cq_zone: true,
+        spotter_in_my_itu_zone: true,
         worked_ago_secs: None,
         worked_today_utc: false,
         worked_band: false,
@@ -41407,21 +41414,39 @@ fn click_tci_spot(
 
 /// #174: where the voices for one spot are — `(continent codes, DXCC entities)` of the spotter
 /// and then each corroborator, each list de-duplicated in first-seen order. A voice that does
-/// not resolve adds nothing. Uses `spotter_origin`, the resolver behind `spotter_local`, so the
-/// two answers about one spot can never disagree.
-fn spot_voice_origins(spotter: &str, corroborators: &[String]) -> (Vec<String>, Vec<String>) {
+/// not resolve adds nothing. Uses `spotter_place`, the resolver behind `spotter_local`, so the
+/// two answers about one spot can never disagree. With them, each voice's `(CQ, ITU)` zones.
+#[allow(clippy::type_complexity)]
+fn spot_voice_origins(
+    spotter: &str,
+    corroborators: &[String],
+) -> (Vec<String>, Vec<String>, Vec<(u8, u8)>) {
     let mut conts: Vec<String> = Vec::new();
     let mut entities: Vec<String> = Vec::new();
+    let mut zones: Vec<(u8, u8)> = Vec::new();
     let voices = std::iter::once(spotter).chain(corroborators.iter().map(String::as_str));
-    for (cont, entity) in voices.filter_map(propagation::needalert::spotter_origin) {
-        if !conts.iter().any(|c| c == cont) {
-            conts.push(cont.to_string());
+    for at in voices.filter_map(propagation::needalert::spotter_place) {
+        if !conts.iter().any(|c| c == at.cont) {
+            conts.push(at.cont.to_string());
         }
-        if !entities.iter().any(|e| e == entity) {
-            entities.push(entity.to_string());
+        if !entities.iter().any(|e| e == at.entity) {
+            entities.push(at.entity.to_string());
         }
+        zones.push((at.cq_zone, at.itu_zone));
     }
-    (conts, entities)
+    (conts, entities, zones)
+}
+
+/// My own `(CQ, ITU)` zones for the Spots panel's zone filters: the ones in Settings ▸ Contesting
+/// where set, else the ones my call is listed in; 0 for one neither gives.
+fn my_zones(settings: &tempo_app::settings::Settings) -> (u8, u8) {
+    let listed = propagation::needalert::spotter_place(&settings.mycall);
+    let (cq, itu) = listed.map_or((0, 0), |at| (at.cq_zone, at.itu_zone));
+    let own = |set: u32, listed: u8| u8::try_from(set).ok().filter(|z| *z != 0).unwrap_or(listed);
+    (
+        own(settings.contest_cq_zone, cq),
+        own(settings.contest_itu_zone, itu),
+    )
 }
 
 fn read_all_spots(
@@ -41498,6 +41523,7 @@ fn read_spots_with(
     let (
         class,
         my_call,
+        mine,
         roster_grids,
         b4_since,
         last_worked,
@@ -41522,6 +41548,7 @@ fn read_spots_with(
             .as_ref()
             .map(|e| e.settings().mycall.clone())
             .unwrap_or_default();
+        let mine = eng.as_ref().map_or((0, 0), |e| my_zones(e.settings()));
         let grids: std::collections::HashMap<String, String> = eng
             .as_ref()
             .map(|e| {
@@ -41595,6 +41622,7 @@ fn read_spots_with(
         (
             class,
             my_call,
+            mine,
             grids,
             b4_since,
             last_worked,
@@ -41664,8 +41692,11 @@ fn read_spots_with(
                     _ => OperatingMode::Digital,
                 },
             );
-            let (spotter_conts, spotter_entities) =
+            let (spotter_conts, spotter_entities, zones) =
                 spot_voice_origins(&cs.spotter, &cs.corroborators);
+            // Nobody reports hearing it (a FreeDV station): no voice to place, so never hidden.
+            let unheard = cs.spotter.is_empty() && fdv.is_some();
+            let (my_cq, my_itu) = mine;
             let last = last_worked.get(&cs.dx_call).copied();
             let (worked_ago_secs, worked_today_utc) =
                 spot_worked(last.filter(|&t| t >= b4_since), now);
@@ -41738,7 +41769,7 @@ fn read_spots_with(
                 licensed,
                 // A FreeDV station nobody reports hearing has no voice on any continent, and is
                 // never hidden for it, like a program's spot.
-                spotter_local: cs.spotter.is_empty() && fdv.is_some() || {
+                spotter_local: unheard || {
                     // Every voice for this spot, the spotter first — one on my continent is
                     // enough, exactly as on the Needed board.
                     let mut voices: Vec<&str> = vec![cs.spotter.as_str()];
@@ -41747,6 +41778,10 @@ fn read_spots_with(
                 },
                 spotter_conts,
                 spotter_entities,
+                spotter_in_my_cq_zone: unheard || my_cq == 0 || zones.iter().any(|z| z.0 == my_cq),
+                spotter_in_my_itu_zone: unheard
+                    || my_itu == 0
+                    || zones.iter().any(|z| z.1 == my_itu),
                 beacon: propagation::beacons::classify(&cs.dx_call, freq),
                 worked_ago_secs,
                 worked_today_utc,
@@ -53097,6 +53132,62 @@ mod upload_record_tests {
             );
         }
 
+        /// #814: what N3FJP is sent of a contact's park, over the wire, through the worker's own push.
+        #[test]
+        fn a_park_contact_reaches_n3fjp_with_its_park() {
+            let _one = one_at_a_time();
+            let n3fjp_port = free_port();
+            let n3fjp = listen(n3fjp_port);
+            let engine = engine(n3fjp_port);
+            let parks = tempo_core::pota::ParkIndex::parse_csv(
+                "reference,name\nUS-4567,Pepper State Park\nUS-9999,My Own Park\n",
+            );
+            let _ = crate::N3FJP_PARKS.set(std::sync::Arc::new(std::sync::Mutex::new(parks)));
+            let sent = |tags: &str| {
+                let rec = tempo_core::logbook::parse_adif(&format!(
+                    "<CALL:5>K1PRK<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW{tags}<EOR>"
+                ))
+                .pop()
+                .unwrap();
+                let on = ConnectorToggles {
+                    qrz_on: false,
+                    clublog_on: false,
+                    eqsl_on: false,
+                    hrdlog_on: false,
+                    wrl_on: false,
+                    n3fjp_on: true,
+                    cloudlog_on: false,
+                };
+                let dto = crate::LoggedQso::from(rec.clone());
+                crate::auto_push_one(&engine, dto, &rec, on, legs::N3FJP, &mut |_| true);
+                arrived_next(&n3fjp).concat()
+            };
+            let named = "<fldComments>Pepper State Park, via Nexus</fldComments>";
+            let plain = "<fldComments>via Nexus</fldComments>";
+
+            let pota = sent("<SIG:4>POTA<SIG_INFO:7>US-4567");
+            assert!(pota.contains("<fldOther1>US-4567</fldOther1>"), "{pota}");
+            assert!(pota.contains(named), "{pota}");
+            // A two-fer: one park in the field, as SIG_INFO holds one.
+            let two = sent("<SIG:4>POTA<POTA_REF:15>US-4567,US-9999");
+            assert!(two.contains("<fldOther1>US-4567</fldOther1>"), "{two}");
+            assert!(two.contains(named), "{two}");
+            // WWFF has a number and no name list here.
+            let wwff = sent("<SIG:4>WWFF<SIG_INFO:9>KFF-4567A");
+            assert!(wwff.contains("<fldOther1>KFF-4567A</fldOther1>"), "{wwff}");
+            assert!(wwff.contains(plain), "{wwff}");
+            // No park of theirs: a summit, my own park, or nothing at all.
+            for none in [
+                "<SOTA_REF:10>W4C/CM-001",
+                "<MY_SIG:4>POTA<MY_SIG_INFO:7>US-9999",
+                "",
+            ] {
+                let line = sent(none);
+                assert!(!line.contains("fldOther1"), "{none}: {line}");
+                assert!(line.contains(plain), "{none}: {line}");
+            }
+        }
+
         /// Run `during` as each leg starts, until the test clears it.
         fn on_each_leg(during: impl FnMut(u8) + 'static) {
             crate::LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = Some(Box::new(during)));
@@ -54976,7 +55067,31 @@ mod n3fjp_operator_tests {
     }
 }
 
-fn n3fjp_push_qso_impl(dto: &LoggedQso, engine: &SharedEngine) -> Result<(), String> {
+/// The station's park list, for the names [`n3fjp_park`] sends. Set once at startup.
+static N3FJP_PARKS: std::sync::OnceLock<SharedParks> = std::sync::OnceLock::new();
+
+/// The park of the other station's that N3FJP is sent with a contact (#814): a POTA or WWFF one,
+/// or one with no program recorded, never a summit and never my own. Of a two-fer the first, as
+/// `SIG_INFO` names one. The park list holds POTA parks, so another program's has no name.
+fn n3fjp_park(ota: &tempo_core::logbook::Ota) -> Option<tempo_net::n3fjp::N3fjpPark> {
+    let program = ota.their_program.as_deref().unwrap_or("").trim();
+    if !["", "POTA", "WWFF"].contains(&program.to_ascii_uppercase().as_str()) {
+        return None;
+    }
+    let number = tempo_core::logbook::hot::park_refs(ota.their_ref.as_deref()?).next()?;
+    let name = N3FJP_PARKS
+        .get()
+        .and_then(|parks| parks.lock().ok()?.lookup(&number))
+        .map(|park| park.name)
+        .filter(|name| !name.trim().is_empty());
+    Some(tempo_net::n3fjp::N3fjpPark { number, name })
+}
+
+fn n3fjp_push_qso_impl(
+    dto: &LoggedQso,
+    rec: &tempo_core::logbook::QsoRecord,
+    engine: &SharedEngine,
+) -> Result<(), String> {
     let (host, port, mycall) = {
         let eng = engine_lock(engine);
         let s = eng.settings();
@@ -55009,6 +55124,7 @@ fn n3fjp_push_qso_impl(dto: &LoggedQso, engine: &SharedEngine) -> Result<(), Str
         // ordinary QSO into ACLog, which carries none.
         exchange: Vec::new(),
         serial_sent: None,
+        park: n3fjp_park(&rec.ota),
     };
     tempo_net::n3fjp::push_qso(&host, port, &push)
 }
@@ -57145,7 +57261,7 @@ fn auto_push_one(
         }
     }
     if n3fjp_on && owes(legs::N3FJP) {
-        let (part, ok, transient) = match n3fjp_push_qso_impl(&dto, engine) {
+        let (part, ok, transient) = match n3fjp_push_qso_impl(&dto, rec, engine) {
             Ok(()) => {
                 conn_log("N3FJP", "ok", format!("auto-forward {call}"));
                 ("N3FJP ✓".to_string(), true, false)
@@ -64788,6 +64904,7 @@ pub fn run() {
     // Local park directory — load the cached CSV (if any) so offline search works from launch.
     let parks: SharedParks = Arc::new(Mutex::new(tempo_core::pota::ParkIndex::default()));
     load_parks_cache(&parks);
+    let _ = N3FJP_PARKS.set(parks.clone());
     // Seed the imported hunted-parks worked-set (POTA "Hunted Parks.CSV") so new-park flags
     // are right from launch — including CW hunts the log can't know about.
     load_hunted_parks_cache(&engine);
@@ -68674,13 +68791,13 @@ mod tests {
     #[test]
     fn a_spots_voices_resolve_to_deduplicated_continents_and_countries() {
         let corroborators = ["F5ABC", "DK1ABC-#", "???", "W3LPL-#"].map(str::to_string);
-        let (conts, entities) = super::spot_voice_origins("DL8LAS", &corroborators);
+        let (conts, entities, _) = super::spot_voice_origins("DL8LAS", &corroborators);
         assert_eq!(conts, ["EU", "NA"]);
         assert_eq!(
             entities,
             ["Fed. Rep. of Germany", "France", "United States"]
         );
-        let (conts, entities) = super::spot_voice_origins("???", &[]);
+        let (conts, entities, _) = super::spot_voice_origins("???", &[]);
         assert!(conts.is_empty() && entities.is_empty());
     }
 
@@ -75350,6 +75467,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -75426,6 +75544,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: true,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -75503,6 +75622,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -88460,6 +88580,63 @@ mod tests {
         let k1abc = rows.iter().find(|r| r.call == "K1ABC").expect("K1ABC row");
         assert_eq!(k1abc.worked_ago_secs, None, "control: never worked");
         assert!(!k1abc.worked_today_utc);
+    }
+
+    /// #811: a spot says whether anyone in my CQ zone, and in my ITU zone, reported it: the spotter or
+    /// another voice. My zones are the ones I set, else my call's; unknown ones hide nothing.
+    #[test]
+    fn a_spot_says_whether_my_own_zones_heard_it() {
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let flags = |mycall: &str, cq: u32, itu: u32| {
+            let mut e = tempo_app::engine::Engine::new(mycall, "EN52", 0);
+            let mut s = e.settings().clone();
+            (s.contest_cq_zone, s.contest_itu_zone) = (cq, itu);
+            e.apply_settings(s);
+            let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+            let mut buf = SpotBuffer::new(100);
+            // CQ 5 / ITU 8, CQ 4 / ITU 7, and CQ 14 / ITU 28 with CQ 4 / ITU 8 beside it.
+            for (call, spotter, others) in [
+                ("K1ONE", "W3LPL-#", vec![]),
+                ("K1TWO", "K0ABC", vec![]),
+                ("K1TRE", "DL8LAS", vec!["W9ABC-#".to_string()]),
+                ("K1FAR", "JA1ABC", vec![]),
+            ] {
+                buf.push(ClusterSpot {
+                    spotter: spotter.into(),
+                    dx_call: call.into(),
+                    freq_khz: 14_025.0,
+                    comment: String::new(),
+                    time_utc: None,
+                    received_unix: 0,
+                    corroborators: others,
+                    rbn: false,
+                });
+            }
+            let spots: crate::SharedSpots = std::sync::Arc::new(std::sync::Mutex::new(buf));
+            let rows = crate::read_spots_with(&spots, &[], &engine, false, &|| None).expect("rows");
+            ["K1ONE", "K1TWO", "K1TRE", "K1FAR"].map(|call| {
+                let r = rows.iter().find(|r| r.call == call).expect("row");
+                (r.spotter_in_my_cq_zone, r.spotter_in_my_itu_zone)
+            })
+        };
+        let (yes, no) = (true, false);
+        // W9 is CQ 4, ITU 8.
+        assert_eq!(
+            flags("W9XYZ", 0, 0),
+            [(no, yes), (yes, no), (yes, yes), (no, no)]
+        );
+        // The zones I set win over my call's: a W9 living in Japan.
+        assert_eq!(
+            flags("W9XYZ", 25, 45),
+            [(no, no), (no, no), (no, no), (yes, yes)]
+        );
+        // One set, the other from the call.
+        assert_eq!(
+            flags("W9XYZ", 5, 0),
+            [(yes, yes), (no, no), (no, yes), (no, no)]
+        );
+        // No zone known: nothing is called far.
+        assert_eq!(flags("", 0, 0), [(yes, yes); 4]);
     }
 
     /// A station last worked before the B4 cutoff reads as not worked, so no period beside Hide

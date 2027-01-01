@@ -5066,6 +5066,9 @@ export const EN = {
   'spots.filter.local.hidden': 'Heard on my continent · {{count}} hidden',
   'spots.filter.local.title':
     'Show only spots someone on your continent actually heard. A station reported solely from another continent says nothing about a path from your station — the same test the Needed board uses. Turn it off for the worldwide cluster feed.',
+  'spots.filter.zone.label': 'Heard in my {{zone}} zone',
+  'spots.filter.zone.hidden': 'Heard in my {{zone}} zone · {{count}} hidden',
+  'spots.filter.zone.title': "Show only spots someone in your own {{zone}} zone heard. Your zone is the one set in Settings ▸ Contests, or the one your callsign gives. A spotter's zone comes from its callsign, so one away from home can be placed wrong.",
   'spots.filter.privileges.label': 'My privileges',
   'spots.filter.privileges.title':
     'Show only spots you may transmit to under your license class (Settings ▸ You). Open class sees everything either way.',
@@ -10879,8 +10882,11 @@ export const EN = {
   'settings.digital.clockCheck.label': 'Clock check (NTP)',
   'settings.digital.clockCheck.hint':
     'Measure your PC clock against public NTP servers and CORRECT for it: TempoFast/TempoDeep are slot-timed to UTC, and Nexus shifts its own transmit and decode windows by the measured offset so they land on the true UTC grid even when the clock is off. The top bar shows what is being applied. Turn off for fully-offline operation (no network calls) — the last measurement then keeps steering until it ages out.',
-  'settings.digital.stationPowerWithAmp.label': "An amplifier Nexus can't read is inline: log my Station power",
-  'settings.digital.stationPowerWithAmp.hint': "For this radio. Nexus logs the power the radio measures, and behind an amplifier it can't read (an Icom IC-PW2, say) that is only the radio's drive. Turn this on and contacts log the Station power above instead. Logging only: your power and keying are unchanged.",
+  'settings.digital.stationPowerWithAmp.label': 'Power logged with each contact',
+  'settings.digital.stationPowerWithAmp.hint': "For this radio. The measured power is the highest your last over showed, so on SSB it goes up and down with your voice, and behind an amplifier Nexus can't read (an Icom IC-PW2, say) it is only the radio's drive. Pick My Station power and contacts log the Station power above instead; while that box is blank they log the measured power. Logging only: your power and keying are unchanged.",
+  'settings.digital.loggedPower.measured': 'Measured',
+  'settings.digital.loggedPower.station': 'My Station power',
+  'settings.digital.loggedPower.noStation': 'Until you enter your Station power above, the measured power is logged.',
   'settings.digital.stationPower.label': 'Station power (W)',
   'settings.digital.stationPower.hint':
     'Your transmit power in watts — logged on every contact as its power (ADIF TX_PWR), and unlocks the Journey miles-per-watt & QRP feats. Leave blank if unknown.',
@@ -14198,6 +14204,8 @@ export const EN = {
   'operate.row.ignored.title': 'Ignored this session (Alt-double-click to restore)',
   'operate.b4.sameBand': 'Worked before on this band',
   'operate.b4.otherBand': 'Worked before (another band)',
+  'operate.b4.sameBand.last': 'Worked before on this band, last on {{date}} ({{band}} {{mode}})',
+  'operate.b4.otherBand.last': 'Worked before, last on {{date}} ({{band}} {{mode}})',
 
   // ── Operate ▸ the WSJT-X Tx1–Tx6 message machine ────────────────────────────────────
   // The six rows are named `Tx 1`…`Tx 6` in the code — WSJT-X's own slot names, and the

@@ -76,6 +76,11 @@
 //      tolerance box are saved as typed, and a lone "-" is not saved. Its control: a box that turns empty into 0 while it is
 //      typed in must be seen to lose the minus.
 //
+//  18. MY STATION POWER WITH NO STATION POWER SAYS WHAT IS LOGGED, AND MOVES NOTHING. At 1366×768 in all nine languages, with
+//      Larger text too, and at 1920×1080 in English: My Station power picked with real keys shows one line right under the
+//      list, whole, in view and with nothing over it; picked or not, every card and control stays where it is on the page.
+//      Its controls: the line held to 80 px must read as cut, and the line taken out of the page as a page that moved.
+//
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
 // so instead of passing.
@@ -864,6 +869,59 @@ try {
       const line = await p.evaluate(`(document.querySelector('.settings-panel').innerText.match(/^\\s*(?:Saved:|Not saved).*$/m) ?? [''])[0].trim()`)
       const kept = says === 'Not saved' ? line.startsWith(says) : line.endsWith(` is now ${text}.`)
       if (says === 'control' ? kept || !line.endsWith(' is now 5.') : !kept) red(`${says === 'control' ? 'control: ' : ''}"${text}" typed in ${label}: ${JSON.stringify(line)}`)
+      await p.close()
+    }
+  }
+
+  // 18. The line under "Power logged with each contact".
+  {
+    for (const [size, locale] of [...LOCALES.map((l) => [FLOOR, l]), [FHD, 'en']]) {
+      const words = (await app.server.ssrLoadModule(`/src/i18n/${locale}.ts`))[locale === 'zh-hant' ? 'ZH_HANT' : locale.toUpperCase()]['settings.digital.loggedPower.noStation']
+      const p = await openSettings(size, { 'nexus.locale': locale, 'probe.settings': JSON.stringify({ stationPowerW: null, logStationPowerWithAmp: false }) })
+      if (!p) continue
+      const key = async (name, code) => { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code }); await sleep(300) }
+      await p.evaluate(`document.querySelector('.settings-tab[data-page=power]').click(); 1`); await sleep(400)
+      await p.evaluate(`document.querySelectorAll('.settings-scroll .settings-group-toggle[aria-expanded=false]').forEach((x) => x.click()); 1`); await sleep(200)
+      const MENU = `[...document.querySelectorAll('#settings-amplifier select')].find((s) => s.querySelector('option[value=measured]'))`
+      const LOOK = `(() => {
+        const menu = ${MENU}; if (!menu) return null
+        const scroller = document.querySelector('.settings-scroll'), view = scroller.getBoundingClientRect(), m = menu.getBoundingClientRect()
+        // Within the page: the bar at the foot is 2 px lower once it says what was saved, in some languages, whatever was changed.
+        const places = [...document.querySelectorAll('.settings-scroll :is(.settings-section, .settings-field, input, select, button)')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y - view.top + scroller.scrollTop, r.width, r.height].map(Math.round).join() })
+        const out = { choice: menu.value, places, line: null }
+        const line = [...menu.parentElement.children].find((n) => n.textContent === ${JSON.stringify(words)})
+        if (!line || getComputedStyle(line).visibility === 'hidden') return out
+        const r = line.getBoundingClientRect(), all = document.createRange(); all.selectNodeContents(line); const t = all.getBoundingClientRect()
+        const e = document.elementFromPoint(t.x + 10, t.y + 6)
+        out.line = { under: Math.round(r.top - m.bottom), whole: t.right <= r.right + 1 && t.bottom <= r.bottom + 1 && line.scrollWidth <= line.clientWidth + 1, inView: r.top >= view.top && r.bottom <= view.bottom && r.right <= view.right, covered: !e || !line.contains(e) }
+        return out })()`
+      const says = (l) => !!l && l.under >= 0 && l.under <= 20 && l.whole && l.inView && !l.covered
+      const moved = (a, b) => a.places.length !== b.places.length || a.places.some((q, i) => q !== b.places[i])
+      for (const text of ['', 'larger']) {
+        const where = `${locale}${text && ', larger text'} at ${size.name}, Power logged with each contact`
+        await p.evaluate(`(() => { ${text ? `document.documentElement.dataset.textSize = '${text}'` : ''}; window.dispatchEvent(new Event('resize')); return 1 })()`); await sleep(400)
+        if (!(await p.evaluate(`(() => { const m = ${MENU}; if (!m) return false; m.scrollIntoView({ block: 'center' }); m.focus({ preventScroll: true }); return true })()`))) { red(`${where}: not drawn`); continue }
+        await sleep(200)
+        const before = await p.evaluate(LOOK)
+        await key('End', 35)
+        const after = await p.evaluate(LOOK)
+        if (before.choice !== 'measured' || before.line) red(`${where}: the line shows before My Station power is picked: ${JSON.stringify({ ...before, places: 0 })}`)
+        if (after.choice !== 'station' || !says(after.line)) red(`${where}: picked, the line under the list: ${JSON.stringify({ ...after, places: 0 })}`)
+        if (moved(before, after)) red(`${where}: the page moved as My Station power was picked`)
+        if (process.env.SETTINGS_SHOTS) {
+          const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
+          await writeFile(join(process.env.SETTINGS_SHOTS, `settings-logged-power-${locale}-${size.w}-${text || 'normal'}.png`), Buffer.from(data, 'base64'))
+        }
+        if (locale === 'en' && after.line) {
+          const plant = (css) => p.evaluate(`(() => { const m = ${MENU}; m.nextElementSibling.style.cssText = ${JSON.stringify(css)}; return 1 })()`)
+          await plant('width:80px;white-space:nowrap;overflow:hidden')
+          if (says((await p.evaluate(LOOK)).line)) red('control: the line held to 80 px did not read as cut')
+          await plant('display:none')
+          if (!moved(after, await p.evaluate(LOOK))) red('control: with the line taken out nothing read as moved')
+          await plant('')
+        }
+        await key('Home', 36)
+      }
       await p.close()
     }
   }

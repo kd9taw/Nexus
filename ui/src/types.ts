@@ -1835,6 +1835,14 @@ export type ModeRequest =
   | 'fieldday-run'
   | 'fieldday-sp'
 
+/** When, and on which band and mode, a B4 station was last worked (#753): on this band where the mark
+ *  says this band, on any where it says another. */
+export interface WorkedLast {
+  whenUnix: number
+  band: string
+  mode: string
+}
+
 export interface Station {
   call: string
   grid: string | null
@@ -1847,6 +1855,8 @@ export interface Station {
   /** Worked before ON THE CURRENT BAND (and mode when b4MatchMode is set) — WSJT-X's
    * stronger CallBand scope, shown as the solid B4 chip; call-anywhere is the hollow one. */
   workedBand?: boolean
+  /** The contact behind that mark. Absent: not worked, a contest's own mark, or an older station. */
+  workedLast?: WorkedLast
   /** Worked on the current band, but only before the B4 cutoff (Settings b4Since), so `workedBand`
    *  is false. A needed confirmation asks it beside `workedBand`: needs go by the whole log. */
   workedBandEarlier?: boolean
@@ -3714,6 +3724,8 @@ export interface DecodeRow {
   /** Worked before ON THE CURRENT BAND (and mode when b4MatchMode is set) — WSJT-X's
    * stronger CallBand scope, shown as the solid B4 chip; call-anywhere is the hollow one. */
   workedBand?: boolean
+  /** The contact behind that mark, as on a Station. */
+  workedLast?: WorkedLast
   /** Sender's DXCC entity name (country), resolved from the callsign. */
   country?: string | null
   /** Sender resolves to a DXCC entity never worked on ANY band — a true all-time new one (ATNO). */
@@ -4367,6 +4379,10 @@ export interface SpotRow {
   spotterConts?: string[]
   /** #174: the DXCC entity names of those voices, same order and rules. */
   spotterEntities?: string[]
+  /** #811: a voice for this spot is in the operator's own CQ zone, and in their own ITU zone. Optional and true
+   *  when it cannot be judged, as `spotterLocal`. */
+  spotterInMyCqZone?: boolean
+  spotterInMyItuZone?: boolean
   /** Set when this spot is a ONE-WAY transmission and so not workable: an NCDXF/IARU beacon
    * slot or a W1AW bulletin. Still displayed (an audible beacon is real propagation evidence)
    * but badged, and never painted with a need colour. Score suppression happens in the
