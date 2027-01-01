@@ -4802,7 +4802,7 @@ function App() {
               <Waterfall
                 stripRef={tempoWfRef}
                 zoomKey="nexus.waterfall.tempo.zoom"
-                transmitting={snap.radio.transmitting}
+                transmitting={snap.radio.transmitting || snap.radio.tuning}
                 passbandHz={snap.radio.filterWidthHz ?? null}
                 passbandMode={snap.radio.rigMode || snap.radio.sideband}
                 rxOffsetHz={snap.radio.rxOffsetHz}
@@ -4811,7 +4811,7 @@ function App() {
                 onTune={handleTune}
                 paletteScope={FT_PALETTE_SCOPE}
                 markerWidthHz={ftMarkerWidthHz}
-                txBlanks // FT surface — a 13 s over may go dark; see the prop's doc.
+                txHolds // a timed over, as FT's: the picture stands still through it; see the prop's doc.
               />
             }
             stations={stationsPanel}

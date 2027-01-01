@@ -493,7 +493,7 @@ export function WaterfallWidget({ settings }: CockpitWidgetProps) {
       paneTitle={t('operate.panel.waterfall')}
       onPopOut={own?.onPopOut}
       fixedWindow={wf.tier === 'WSPR' ? WSPR_WATERFALL_WINDOW : undefined}
-      transmitting={radio.transmitting}
+      transmitting={radio.transmitting || radio.tuning}
       passbandHz={radio.filterWidthHz ?? null}
       passbandMode={radio.rigMode || radio.sideband}
       rxOffsetHz={radio.rxOffsetHz}
@@ -525,7 +525,7 @@ export function WaterfallWidget({ settings }: CockpitWidgetProps) {
         </button>
         </>
       }
-      txBlanks
+      txHolds
       tools={
         compact
           ? {

@@ -1021,8 +1021,8 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           theme={theme}
           active={active}
           rowMs={50} // live band instrument — rig-scope cadence (the RTTY value)
-          // NO `txBlanks` — RTTY's ruling: a latched over runs to the 10-minute
-          // ceiling and the dark band would read as a dead waterfall.
+          // NO `txHolds` — RTTY's ruling: a latched over runs to the 10-minute
+          // ceiling and a picture that stops would read as a dead waterfall.
           transmitting={snap?.radio.transmitting ?? false}
           passbandHz={snap?.radio.filterWidthHz ?? null}
           passbandMode={snap?.radio.rigMode || snap?.radio.sideband}
