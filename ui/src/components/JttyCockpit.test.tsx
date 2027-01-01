@@ -109,7 +109,7 @@ function state(over: Partial<JttyState> = {}): JttyState {
 
 const m = <K extends keyof typeof api>(k: K) => vi.mocked(api[k] as (...a: unknown[]) => Promise<unknown>)
 
-async function mount(s: JttyState, active = true) {
+async function mount(s: JttyState, active = true, withSnap = snap) {
   m('getJttyState').mockResolvedValue(s)
   m('jttyAutoArm').mockResolvedValue(s)
   m('jttyArm').mockResolvedValue(s)
@@ -118,7 +118,7 @@ async function mount(s: JttyState, active = true) {
   m('jttyClear').mockResolvedValue(state({ lines: [] }))
   m('getLicensedBandPlan').mockResolvedValue([])
   const r = render(
-    <JttyCockpit snap={snap} active={active} onSetTxEnabled={() => {}} />,
+    <JttyCockpit snap={withSnap} active={active} onSetTxEnabled={() => {}} />,
   )
   await act(async () => {
     await Promise.resolve()
@@ -530,6 +530,33 @@ describe('the JTTY dock, wired to the engine (a state saying the transmitter is 
     expect(f7.textContent).toBe(`F7${t('jtty.fkey.empty.label')}`)
     expect(f7.disabled).toBe(true)
     expect((screen.getByRole('combobox', { name: t('jtty.style.aria') }) as HTMLSelectElement).value).toBe('ft8')
+  })
+
+  it('in a contest the keys show the exchange they send, as the engine words them; Edit keys still edits the message itself', async () => {
+    const fkeys = ['CQ %M CQ', '%H %E', '%H TU CQ %M CQ', '%M', '%H', 'TU NOW %Q %E', '', '%E']
+    const fkeyCaptions = ['CQ %M CQ', '%H 2O WI', '%H TU CQ %M CQ', '%M', '%H', 'TU NOW %Q 2O WI', '', '2O WI']
+    await mount(state({ tx: txState({ fkeys, fkeyCaptions }) }))
+    const f2 = screen.getByRole('button', { name: /^F2/ })
+    expect(f2.textContent).toBe('F2%H 2O WI')
+    expect(f2.title).toBe(t('jtty.fkey.title', { key: 'F2', template: '%H 2O WI' }))
+    expect(screen.getByRole('button', { name: /^F6/ }).textContent).toBe('F6TU NOW %Q 2O WI')
+    expect(screen.getByRole('button', { name: /^F7/ }).textContent).toBe(`F7${t('jtty.fkey.empty.label')}`)
+    expect(screen.getByRole('button', { name: /^F8/ }).textContent).toBe('F82O WI')
+    fireEvent.click(screen.getByRole('button', { name: t('jtty.fkeys.edit.label') }))
+    expect((screen.getByRole('textbox', { name: t('jtty.fkeys.edit.aria', { key: 'F2' }) }) as HTMLInputElement).value).toBe('%H %E')
+  })
+
+  it('in a contest that sends a serial the box shows the contest log’s number and is not typed in; in one that sends none it is the operator’s', async () => {
+    const box = () => screen.getByRole('spinbutton', { name: t('jtty.serial.aria') }) as HTMLInputElement
+    const inContest = (sendsSerial?: boolean) => ({ ...snap, fieldDay: { event: 'waedc_rtty', log: [], sendsSerial } }) as unknown as AppSnapshot
+    await mount(state({ tx: txState({ serial: 12 }) }), true, inContest(true))
+    expect(box().value).toBe('12')
+    expect(box().disabled).toBe(true)
+    expect(box().closest('label')?.title).toBe(t('jtty.serial.contest.title'))
+    cleanup()
+    await mount(state({ tx: txState({ serial: 12 }) }), true, inContest())
+    expect(box().disabled).toBe(false)
+    expect(box().closest('label')?.title).toBe(t('jtty.serial.title'))
   })
 
   it('the message style and the keys’ messages are Settings, written through the patch seam over the live settings; editing never sends', async () => {

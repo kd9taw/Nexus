@@ -112,6 +112,10 @@ const REFUSED_HOLD: &str = "JTTY stopped: a device signed in moments ago and hol
 /// `widgets/mainwindow_jtty.cpp` 413-416): the whole send is refused.
 const REFUSED_TOO_LONG: &str = "JTTY text not sent: a line does not fit in one message once \
      encoded; shorten it and send again.";
+/// RTTY's refusal of `{EXCH}` with no contest exchange, for `%E`.
+const REFUSED_NO_EXCHANGE: &str = "Not sent: %E is your contest exchange, and there is none to \
+     send. Contest mode is on, but this screen is not in the contest. Open the Contest screen, \
+     check your exchange, and come back.";
 const WATCHDOG_TRIPPED: &str = "JTTY stopped by the TX watchdog: nothing was typed or sent for \
      its whole limit. Turn TX on again to carry on.";
 const STOPPED_FOR_PREP: &str =
@@ -443,21 +447,47 @@ fn snr_text(snr: i32) -> String {
 struct MacroContext {
     my_call: String,
     his_call: String,
+    /// [`Engine::jtty_serial_now`].
     serial: u32,
-    /// The exchange profile, and the exchange it sends (Field Day's class and section; empty
-    /// with no profile): [`Engine::jtty_exchange`].
-    profile: jtty::Profile,
-    exchange: String,
+    /// [`Engine::jtty_exchange`].
+    exchange: Exchange,
     grid: String,
     snr: i32,
 }
 
-/// `Jtty::nativeExchangeFieldText`, what `%E` reads: the serial with no exchange profile, else the
-/// exchange.
-fn exchange_text(ctx: &MacroContext) -> String {
-    match ctx.profile {
-        jtty::Profile::Unknown => serial_text(ctx.serial),
-        _ => ctx.exchange.clone(),
+/// What `%E` sends ([`Engine::jtty_exchange`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Exchange {
+    /// The serial number, with its report: no contest, or one whose exchange is just that. WSJT-X's
+    /// serial atom.
+    Serial,
+    /// ARRL Field Day's class and section: WSJT-X's Field Day profile and its class/section atom.
+    FieldDay(String),
+    /// Any other contest's exchange, as the RTTY and PSK keys send it: `field` is their `{EXCH}`,
+    /// `full` the same with the report in front where the contest sends one. It goes as text:
+    /// WSJT-X has no key for it, and every receiver reads text as it was typed.
+    Text { field: String, full: String },
+    /// Contest mode is on and there is no exchange to send.
+    Missing,
+}
+
+impl Exchange {
+    /// The encoder's profile for a send made with this exchange.
+    fn profile(&self) -> jtty::Profile {
+        match self {
+            Exchange::FieldDay(_) => jtty::Profile::FieldDay,
+            _ => jtty::Profile::Unknown,
+        }
+    }
+}
+
+/// `Jtty::nativeExchangeFieldText`, what `%E` reads in text: the exchange with no report.
+fn exchange_text(ctx: &MacroContext) -> Result<String, String> {
+    match &ctx.exchange {
+        Exchange::Serial => Ok(serial_text(ctx.serial)),
+        Exchange::FieldDay(exchange) => Ok(exchange.clone()),
+        Exchange::Text { field, .. } => Ok(field.clone()),
+        Exchange::Missing => Err(REFUSED_NO_EXCHANGE.to_string()),
     }
 }
 
@@ -469,17 +499,18 @@ fn is_canonical_token(t: &str) -> bool {
             .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
 }
 
-/// `Jtty::nativeExchange`: the exchange as one atom, and the text it reads as. With no profile,
-/// the serial and its report; in Field Day, the class and section (`COUNTCLASS SECTION`, the
-/// count 1 to 32, the class A to F). WSJT-X's reason when the exchange will not fit the atom.
+/// `Jtty::nativeExchange`: the exchange as one atom, and the text it reads as. In Field Day, the
+/// class and section (`COUNTCLASS SECTION`, the count 1 to 32, the class A to F); otherwise the
+/// serial and its report (an exchange that goes as text never gets here: [`compile_macro`]).
+/// WSJT-X's reason when the exchange will not fit the atom.
 fn native_exchange(ctx: &MacroContext) -> Result<(jtty::AtomDescriptor, String), String> {
-    if ctx.profile != jtty::Profile::FieldDay {
+    let Exchange::FieldDay(exchange) = &ctx.exchange else {
         return Ok((
             serial_atom(ctx.serial),
             format!("599 {}", serial_text(ctx.serial)),
         ));
-    }
-    let fields: Vec<&str> = ctx.exchange.split(' ').collect();
+    };
+    let fields: Vec<&str> = exchange.split(' ').collect();
     let [count_class, section] = fields[..] else {
         return Err("the Field Day exchange must be COUNTCLASS SECTION".to_string());
     };
@@ -525,16 +556,19 @@ fn normalized_field_day_exchange(value: &str) -> String {
 
 /// `Jtty::expandLiteralMacro`, the expansion WSJT-X gives typed text: `%M` my call, `%H` and
 /// `%Q` the DX call, `%N` the serial, `%E` the exchange ([`exchange_text`]), `%G` my grid's first
-/// four characters, `%R` the DX's SNR. Case-sensitive, as Qt's `replace` is.
-fn expand_literal(text: &str, ctx: &MacroContext) -> String {
+/// four characters, `%R` the DX's SNR. Case-sensitive, as Qt's `replace` is. Text naming an
+/// exchange there is none of is refused.
+fn expand_literal(text: &str, ctx: &MacroContext) -> Result<String, String> {
     let grid: String = ctx.grid.trim().to_uppercase().chars().take(4).collect();
-    text.replace("%M", &ctx.my_call)
+    let mut out = text
+        .replace("%M", &ctx.my_call)
         .replace("%H", &ctx.his_call)
         .replace("%Q", &ctx.his_call)
-        .replace("%N", &serial_text(ctx.serial))
-        .replace("%E", &exchange_text(ctx))
-        .replace("%G", &grid)
-        .replace("%R", &snr_text(ctx.snr))
+        .replace("%N", &serial_text(ctx.serial));
+    if out.contains("%E") {
+        out = out.replace("%E", &exchange_text(ctx)?);
+    }
+    Ok(out.replace("%G", &grid).replace("%R", &snr_text(ctx.snr)))
 }
 
 /// `Jtty::isNativeCall`: a call a JTTY call atom carries — 3 to 6 characters, not starting with
@@ -726,6 +760,8 @@ enum Compiled {
 /// call and exchange atoms, the exchange in the context's profile ([`native_exchange`]); anything
 /// else is literal text with its macros expanded. A native form whose call is not a standard one,
 /// or whose exchange the atom cannot carry, REFUSES the key — never literal text in its place.
+/// Nexus's own: in a contest WSJT-X has no exchange for ([`Exchange::Text`]), a `%E` form goes as
+/// text with that exchange, and with Contest mode on and no exchange it is refused.
 fn compile_macro(n: u8, template: &str, ctx: &MacroContext) -> Result<Compiled, String> {
     let normalized = normalized_template(template);
     if let Some(id) = CONTROL_PHRASES.iter().position(|p| *p == normalized) {
@@ -736,7 +772,7 @@ fn compile_macro(n: u8, template: &str, ctx: &MacroContext) -> Result<Compiled, 
         ));
     }
     let Some(form) = native_form(template) else {
-        return Ok(Compiled::Literal(expand_literal(template, ctx)));
+        return Ok(Compiled::Literal(expand_literal(template, ctx)?));
     };
     let my = ctx.my_call.trim().to_uppercase();
     let his = ctx.his_call.trim().to_uppercase();
@@ -783,6 +819,25 @@ fn compile_macro(n: u8, template: &str, ctx: &MacroContext) -> Result<Compiled, 
         )
     };
     use NativeForm as F;
+    if matches!(form, F::CallExchange | F::TuNowExchange | F::Exchange) {
+        match &ctx.exchange {
+            Exchange::Text { full, .. } => {
+                return Ok(Compiled::Literal(match form {
+                    F::Exchange => full.clone(),
+                    F::TuNowExchange => {
+                        need_his()?;
+                        format!("TU NOW {his} {full}")
+                    }
+                    _ => {
+                        need_his()?;
+                        format!("{his} {full}")
+                    }
+                }));
+            }
+            Exchange::Missing => return Err(REFUSED_NO_EXCHANGE.to_string()),
+            Exchange::Serial | Exchange::FieldDay(_) => {}
+        }
+    }
     let (atoms, text) = match form {
         F::Cq => {
             need_my()?;
@@ -996,26 +1051,77 @@ impl Engine {
         Ok(())
     }
 
-    /// The exchange profile JTTY packs for, and the exchange it sends, as WSJT-X takes them from
-    /// its special operating activity (`jttyExchangeProfile`, `jttyNativeMacroContext`): Field Day,
-    /// with the class and section, while ARRL Field Day is the contest running; none otherwise.
-    /// Winter Field Day has none, as in WSJT-X (which has no activity for it): JTTY's class/section
-    /// atom carries the classes A to F, and its H, I, O and M go as text. Nexus runs no contest
-    /// WSJT-X's RTTY Roundup activity is for, so that profile never applies.
-    pub(super) fn jtty_exchange(&self) -> (jtty::Profile, String) {
+    /// The exchange `%E` sends: the running contest's own, from the function every other mode reads
+    /// it with ([`Engine::contest_sent_exchange`], what the RTTY and PSK `{EXCH}` key), and the
+    /// report those keys put before it where the contest sends one. WSJT-X takes it from its
+    /// special operating activity (`jttyExchangeProfile`), which knows two: ARRL Field Day, sent
+    /// here in its class/section atom, and the ARRL RTTY Roundup, whose rules do not allow JTTY, so
+    /// its profile is never used. Winter Field Day has none: that atom carries the classes A to F,
+    /// and its H, I, O and M go as text.
+    pub(super) fn jtty_exchange(&self) -> Exchange {
         use tempo_core::fieldday::FtMessages;
-        let field_day = match &self.mode {
-            Mode::FieldDay { station, .. } if self.settings.fd_active => {
-                FtMessages::of_contest(&station.log.session.event_id) == FtMessages::FieldDay
-            }
-            _ => false,
+        if !self.settings.fd_active {
+            return Exchange::Serial;
+        }
+        let Mode::FieldDay { station, .. } = &self.mode else {
+            return Exchange::Missing;
         };
-        match self.contest_sent_exchange().filter(|_| field_day) {
-            Some(exchange) => (
-                jtty::Profile::FieldDay,
-                normalized_field_day_exchange(&exchange),
-            ),
-            None => (jtty::Profile::Unknown, String::new()),
+        let field = self.contest_sent_exchange().unwrap_or_default();
+        if field.is_empty() {
+            return Exchange::Missing;
+        }
+        let session = &station.log.session;
+        if FtMessages::of_contest(&session.event_id) == FtMessages::FieldDay {
+            return Exchange::FieldDay(normalized_field_day_exchange(&field));
+        }
+        if session.sent_rst_constant().is_none() {
+            return Exchange::Text {
+                full: field.clone(),
+                field,
+            };
+        }
+        if session.serial_now().is_some_and(|n| field == n.to_string()) {
+            return Exchange::Serial;
+        }
+        Exchange::Text {
+            full: format!("599 {field}"),
+            field,
+        }
+    }
+
+    /// The serial number the next send carries: the contest log's in a contest that sends one
+    /// (the number its row is stamped with), else JTTY's own.
+    fn jtty_serial_now(&self) -> u32 {
+        match &self.mode {
+            Mode::FieldDay { station, .. } if self.settings.fd_active => {
+                station.log.session.serial_now()
+            }
+            _ => None,
+        }
+        .unwrap_or(self.jtty_tx.serial)
+    }
+
+    /// The caption of a key whose message is `template`: in a contest, the template with the
+    /// exchange it sends in place of `%E`, the report with it where the key adds one; everywhere
+    /// else, and while there is no exchange, the template.
+    fn jtty_key_caption(&self, template: &str) -> String {
+        if !self.settings.fd_active {
+            return template.to_string();
+        }
+        let native = native_form(template).is_some();
+        let serial = serial_text(self.jtty_serial_now());
+        let exchange = match self.jtty_exchange() {
+            Exchange::Missing => return template.to_string(),
+            Exchange::FieldDay(exchange) => exchange,
+            Exchange::Text { full, .. } if native => full,
+            Exchange::Text { field, .. } => field,
+            Exchange::Serial if native => format!("599 {serial}"),
+            Exchange::Serial => serial,
+        };
+        if native {
+            normalized_template(template).replace("%E", &exchange)
+        } else {
+            template.replace("%E", &exchange)
         }
     }
 
@@ -1024,13 +1130,11 @@ impl Engine {
     /// and WSJT-X's -10 when there is none: a call typed, or none picked
     /// (`ReceiveResultController::snrForSelectedWord`, `mainwindow.cpp` 10565).
     fn jtty_macro_context(&self, his_call: &str, his_snr: Option<i32>) -> MacroContext {
-        let (profile, exchange) = self.jtty_exchange();
         MacroContext {
             my_call: self.settings.mycall.trim().to_uppercase(),
             his_call: his_call.trim().to_uppercase(),
-            serial: self.jtty_tx.serial,
-            profile,
-            exchange,
+            serial: self.jtty_serial_now(),
+            exchange: self.jtty_exchange(),
             grid: self.settings.mygrid.clone(),
             snr: his_snr.unwrap_or(-10),
         }
@@ -1040,7 +1144,7 @@ impl Engine {
         JttyPlan {
             gen: self.jtty_tx.gen,
             tx_hz: self.jtty_tx.tx_hz,
-            profile: self.jtty_exchange().0,
+            profile: self.jtty_exchange().profile(),
             what,
             start_live: false,
             end_live: false,
@@ -1062,7 +1166,7 @@ impl Engine {
     ) -> Result<JttyPlan, String> {
         self.jtty_tx_gate()?;
         let ctx = self.jtty_macro_context(his_call, his_snr);
-        let expanded = expand_literal(text, &ctx);
+        let expanded = expand_literal(text, &ctx)?;
         let prepared = crate::keyboard::kb_filter(crate::keyboard::JTTY, &expanded);
         if prepared.trim().is_empty() {
             return Err("Nothing to send.".to_string());
@@ -1239,7 +1343,7 @@ impl Engine {
             return Ok(plan);
         }
         let ctx = self.jtty_macro_context(his_call, his_snr);
-        let expanded = expand_literal(part, &ctx);
+        let expanded = expand_literal(part, &ctx)?;
         let prepared = crate::keyboard::kb_filter(crate::keyboard::JTTY, &expanded);
         let substituted = prepared != expanded.replace('\r', "\n");
         let mut plan = self.jtty_new_plan(Planned::Text {
@@ -1856,10 +1960,13 @@ impl Engine {
     /// The cockpit's view of the transmitter.
     pub(super) fn jtty_tx_state(&self) -> crate::dto::JttyTxState {
         let (left, pending) = self.jtty_tx.pending();
+        let fkeys: Vec<String> = (1..=8)
+            .map(|n| self.jtty_fkey_template(n).unwrap_or_default())
+            .collect();
         crate::dto::JttyTxState {
             refusal: self.jtty_tx_gate().err(),
             tx_hz: self.jtty_tx.tx_hz,
-            serial: self.jtty_tx.serial,
+            serial: self.jtty_serial_now(),
             sending: self.jtty_tx.sending,
             live: self.jtty_tx.latched,
             left,
@@ -1869,9 +1976,8 @@ impl Engine {
             frames_sent: self.jtty_tx.over_frames_sent,
             frames_total: self.jtty_tx.over_frames_sent + self.jtty_tx.frames_left(),
             style: self.settings.jtty_message_style,
-            fkeys: (1..=8)
-                .map(|n| self.jtty_fkey_template(n).unwrap_or_default())
-                .collect(),
+            fkey_captions: fkeys.iter().map(|t| self.jtty_key_caption(t)).collect(),
+            fkeys,
         }
     }
 }
@@ -2909,7 +3015,7 @@ mod tests {
         let e = jtty_in_contest("arrlfd", "3A");
         assert_eq!(
             engine_lock(&e).jtty_exchange(),
-            (jtty::Profile::FieldDay, "3A WI".to_string())
+            Exchange::FieldDay("3A WI".to_string())
         );
         send_fkey(&e, 2, "W1AW").unwrap();
         assert_eq!(complete(&receive(&drain(&e))), ["W1AW 3A WI"]);
@@ -2926,29 +3032,122 @@ mod tests {
         let e = jtty_in_contest("", "1D");
         assert_eq!(
             engine_lock(&e).jtty_exchange(),
-            (jtty::Profile::FieldDay, "1D WI".to_string())
+            Exchange::FieldDay("1D WI".to_string())
         );
         // Control: no contest running, the serial.
         let e = jtty_engine();
-        assert_eq!(
-            engine_lock(&e).jtty_exchange(),
-            (jtty::Profile::Unknown, String::new())
-        );
+        assert_eq!(engine_lock(&e).jtty_exchange(), Exchange::Serial);
         assert_eq!(send_text(&e, "W1AW %E", "").unwrap().sent, "W1AW 001");
     }
 
-    /// WINTER FIELD DAY HAS NO PROFILE (WSJT-X has no activity for it, and JTTY's class/section
-    /// atom carries the classes A to F only, where Winter Field Day's are H, I, O and M): `%E` is
-    /// the serial, and an exchange typed out goes as text, which a receiver reads back as typed.
+    /// WINTER FIELD DAY'S EXCHANGE GOES AS TEXT (WSJT-X has no activity for it, and JTTY's
+    /// class/section atom carries the classes A to F only, where Winter Field Day's are H, I, O and
+    /// M): the keys and `%E` send the class and section, which a receiver reads back as sent, in no
+    /// more frames than the serial atom took.
     #[test]
-    fn winter_field_day_exchanges_go_as_text() {
+    fn winter_field_day_sends_its_class_and_section() {
         let e = jtty_in_contest("wfd", "1O");
+        send_fkey(&e, 2, "W1AW").unwrap();
+        let audio = drain(&e);
+        assert_eq!(complete(&receive(&audio)), ["W1AW 1O WI"]);
+        assert_eq!(audio.len(), 2 * FRAME_SAMPLES);
+        send_fkey(&e, 6, "W1AW").unwrap();
+        send_fkey(&e, 8, "").unwrap();
+        let typed = send_text(&e, "W1AW %E", "").unwrap();
+        assert_eq!(typed.sent, "W1AW 1O WI");
         assert_eq!(
-            engine_lock(&e).jtty_exchange(),
-            (jtty::Profile::Unknown, String::new())
+            complete(&receive(&drain(&e))),
+            ["TU NOW W1AW 1O WI", "1O WI", "W1AW 1O WI"]
         );
-        send_text(&e, "W1AW 1O WI", "").unwrap();
-        assert_eq!(complete(&receive(&drain(&e))), ["W1AW 1O WI"]);
+        // A call JTTY's keys cannot carry still refuses them: never text in its place.
+        send_fkey(&e, 2, "DL/W1AW").unwrap_err();
+        assert_eq!(engine_lock(&e).tx_owner(), None);
+    }
+
+    /// ⛔ CONTEST MODE ON WITH NO EXCHANGE: the keys and the typed text that name it say why and
+    /// queue nothing, as RTTY refuses `{EXCH}`; never the serial in its place. The others send.
+    #[test]
+    fn with_no_exchange_the_keys_say_why_and_send_nothing() {
+        // Contest mode switched on before the class was filled in, and the contest left by another
+        // screen (Tempo's chat).
+        let blank = {
+            let mut e = Engine::new("W9XYZ", "EN37", 0);
+            let mut s = e.settings().clone();
+            s.fd_active = true;
+            s.fd_event = "wfd".into();
+            e.apply_settings(s);
+            e.set_operating_mode("jtty", false);
+            e.set_frequency(14.090, "20m", "USB");
+            e.set_tx_enabled(true);
+            Mutex::new(e)
+        };
+        let left = jtty_in_contest("wfd", "1O");
+        {
+            let mut e = engine_lock(&left);
+            e.set_mode("chat").unwrap();
+            e.set_operating_mode("jtty", false);
+            e.set_tx_enabled(true);
+        }
+        for e in [blank, left] {
+            for n in [2, 6, 8] {
+                assert_eq!(send_fkey(&e, n, "W1AW").unwrap_err(), REFUSED_NO_EXCHANGE);
+            }
+            assert_eq!(
+                send_text(&e, "W1AW %E", "").unwrap_err(),
+                REFUSED_NO_EXCHANGE
+            );
+            assert_eq!(engine_lock(&e).tx_owner(), None, "nothing was queued");
+            assert_eq!(engine_lock(&e).jtty_tx_state().fkey_captions[1], "%H %E");
+            send_fkey(&e, 5, "W1AW").unwrap();
+            assert_eq!(sent_lines_after(&e), ["W1AW"]);
+        }
+    }
+
+    fn sent_lines_after(e: &Mutex<Engine>) -> Vec<String> {
+        drain(e);
+        sent_lines(e)
+    }
+
+    /// WHAT A KEY SHOWS IS WHAT IT SENDS: in a contest its caption carries the exchange, the calls
+    /// still to be filled in; an operator's own message reads as it goes too. Outside a contest the
+    /// captions are the templates, unchanged.
+    #[test]
+    fn in_a_contest_a_keys_caption_is_what_it_sends() {
+        for event in ["wfd", "arrlfd", "arrlvhf_jan", "ohqp", "arrlrtty"] {
+            let e = jtty_in_contest(event, if event == "wfd" { "2O" } else { "3A" });
+            {
+                let mut e = engine_lock(&e);
+                let mut s = e.settings().clone();
+                s.contest_qth_state = "WI".into();
+                s.jtty_fkeys = FKEY_TEMPLATES.map(String::from).to_vec();
+                s.jtty_fkeys[3] = "%h %e".into();
+                s.jtty_fkeys[6] = "%H DE %M %E %E".into();
+                e.apply_settings(s);
+                e.set_mode("fieldday-run").unwrap();
+                e.set_operating_mode("jtty", false);
+                e.set_tx_enabled(true);
+            }
+            let state = engine_lock(&e).jtty_tx_state();
+            assert_eq!(state.fkeys[1], "%H %E", "the message itself is not touched");
+            for n in [2, 4, 6, 7, 8] {
+                let caption = &state.fkey_captions[usize::from(n) - 1];
+                assert!(!caption.contains("%E"), "{event} F{n}: {caption}");
+                let filled = caption
+                    .replace("%H", "W1AW")
+                    .replace("%Q", "W1AW")
+                    .replace("%M", "W9XYZ");
+                assert_eq!(
+                    send_fkey(&e, n, "W1AW").unwrap().sent,
+                    filled,
+                    "{event} F{n}"
+                );
+                drain(&e);
+            }
+        }
+        let e = jtty_engine();
+        let state = engine_lock(&e).jtty_tx_state();
+        assert_eq!(state.fkey_captions, FKEY_TEMPLATES);
+        assert_eq!(state.fkeys, FKEY_TEMPLATES);
     }
 
     /// A Field Day exchange the class/section atom cannot carry refuses the F-key with WSJT-X's

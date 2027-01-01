@@ -9445,6 +9445,7 @@ export const JA: PartialCatalog = {
   "jtty.hisCall.placeholder": "Call",
   "jtty.hisCall.aria": "相手局のコール（%H）",
   "jtty.serial.title": "コンテストのシリアル番号（%E）。WSJT-X と同じく、TU で始まるメッセージの後に進みます。",
+  "jtty.serial.contest.title": "コンテストのシリアル番号。このコンテストではコンテストログが数え、交信を記録すると進みます。",
   "jtty.serial.aria": "シリアル番号",
   "jtty.live.on.label": "ライブ",
   "jtty.live.on.title": "ライブ送信を開始：入力した内容が入力中に送信され、その間はフィラーで送信を維持します（WSJT-X の Alt+J）",

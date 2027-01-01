@@ -14584,6 +14584,7 @@ export const EN = {
   'jtty.hisCall.placeholder': 'Call',
   'jtty.hisCall.aria': "The other station's call (%H)",
   'jtty.serial.title': 'Contest serial number (%E). It moves on after a message starting TU, as in WSJT-X.',
+  'jtty.serial.contest.title': 'Contest serial number. The contest log counts it in this contest: it moves on when you log a contact.',
   'jtty.serial.aria': 'Serial number',
   'jtty.live.on.label': 'Live',
   'jtty.live.on.title': "Start a live transmission: what you type goes out as you type it, and filler holds the transmitter between (WSJT-X's Alt+J)",
