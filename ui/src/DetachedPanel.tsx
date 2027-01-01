@@ -312,7 +312,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   useCommitSlices()
   // A call menu's Best times card starts on the mode the radio is in (features/bestTimesAsk).
   const radioModeForBestTimes = radioModeOf(snap)
-  useEffect(() => noteRadioMode(radioModeForBestTimes), [radioModeForBestTimes])
+  const radioBandForBestTimes = snap?.radio.band ?? null
+  useEffect(() => noteRadioMode(radioModeForBestTimes, radioBandForBestTimes), [radioModeForBestTimes, radioBandForBestTimes])
   // Night follows the station into a pop-out: this document's own writer of data-night, going by
   // the same grid square and the same sun as the main window.
   useNight(snap?.mygrid ?? '')

@@ -19,9 +19,16 @@ const LAST_KEY = 'nexus.bestTimes.call'
 /** The radio's mode in this window as Best times names it (features/bestTimes `radioModeOf`), kept
  *  by the window that has the snapshot (App, a pop-out): the card starts on it. */
 let radioMode: string | null = null
+/** …and its band, which the Meteors chip starts from. */
+let radioBand: string | null = null
 
-export function noteRadioMode(mode: string | null): void {
+export function noteRadioMode(mode: string | null, band: string | null = null): void {
   radioMode = mode
+  radioBand = band
+}
+
+export function radioBandNow(): string | null {
+  return radioBand
 }
 
 export function radioModeNow(): string | null {

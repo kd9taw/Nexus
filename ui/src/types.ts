@@ -563,6 +563,8 @@ export interface PathDay {
 export type Workability = 'Closed' | 'Marginal' | 'Fair' | 'Good' | 'Excellent'
 /** The mode a Best times answer is for. */
 export type BestMode = 'FT8' | 'FT4' | 'CW' | 'SSB'
+/** What a Best times answer can be asked for: a mode, or meteor scatter on one band. */
+export type BestChoice = BestMode | 'Meteors 6m' | 'Meteors 2m'
 /** A band and its word (`get_best_times`). */
 export interface BestBandWord {
   band: string
@@ -627,9 +629,44 @@ export interface BestBasis {
    *  because it is in another country (with an entity centre). */
   base?: string
 }
+/** One hour of a meteor-scatter answer. */
+export interface MeteorHour {
+  /** The top of the hour (unix seconds UTC). */
+  unix: number
+  /** Against the best of the 24, which is 100: the height of a bar, never printed. */
+  score: number
+  word: 'best' | 'good' | 'fair' | 'poor'
+  /** The side of the direct line with more of the trails, a compass octant. */
+  side: string
+  /** One of the shower's own hours on this path. */
+  shower?: boolean
+}
+/** Meteor scatter over the next 24 hours (`propagation::meteor`): geometry and the calendar. */
+export interface MeteorHours {
+  band: '6m' | '2m'
+  /** 24 entries, this hour first. */
+  hours: MeteorHour[]
+  /** How high the trails stand over the horizon this hour (degrees). */
+  lift: number
+  /** This hour's turn off the direct bearing and the two headings (degrees); absent: point straight. */
+  turn?: { off: number; you: number; they: number }
+  /** The shower near its peak; the hour its radiant is overhead, when that is none of its hours. */
+  shower?: { name: string; overheadUnix?: number }
+}
 /** `get_best_times`: an answer, or the code of a case with no answer. */
 export interface BestTimesView {
-  state: 'answer' | 'noGrid' | 'enterCall' | 'unplaceable' | 'sameEntity' | 'maritime' | 'you' | 'tooClose'
+  state:
+    | 'answer'
+    | 'noGrid'
+    | 'enterCall'
+    | 'unplaceable'
+    | 'sameEntity'
+    | 'maritime'
+    | 'you'
+    | 'tooClose'
+    | 'meteorClose'
+    | 'meteorCentre'
+    | 'meteorFar'
   call: string
   entity?: string
   basis?: BestBasis
@@ -638,6 +675,10 @@ export interface BestTimesView {
   km?: number
   bearing?: number
   answer?: BestTimes
+  /** The answer to a meteor ask, in place of `answer`. */
+  meteor?: MeteorHours
+  /** With `meteorFar`: the longest path one trail spans on the band. */
+  limitKm?: number
   engine: string
   engineFallback?: boolean
   power?: AssumedPower

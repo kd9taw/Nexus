@@ -13,6 +13,9 @@
 // `?paths=1` is THE CHART BY PATH: the box and the Path over the day strip, drawn at the widths they meet
 // (`BOXES`), for the switch above each chart and the long-path mark in its cells. `&lang=`, `&text=larger`
 // and `&theme=light` set the language, the text size and the theme.
+//
+// `&meteor=plain|shower|short` is METEOR SCATTER in the same boxes, or in the rail without `paths=1`: the
+// Meteors chip chosen, with an answer the shack worked out (an everyday day, the Geminids, a short path).
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
@@ -37,6 +40,7 @@ import settings from '../components/__fixtures__/defaultSettings.json'
 const params = new URLSearchParams(location.search)
 const control = params.get('control') === '1'
 
+const meteor = params.get('meteor') as keyof typeof METEORS | null
 const paths = params.get('paths') === '1'
 const CATALOGS = { de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT }
 const lang = params.get('lang') ?? 'en'
@@ -50,7 +54,8 @@ if (lang in CATALOGS) {
 }
 saveRailWidth(340)
 surfaceSet('nexus.dashrail.config', JSON.stringify({ slots: { rail1: 'bestTimes', rail2: 'clock', rail3: 'bandTiles', rail4: 'spacewx' } }))
-surfaceSet('nexus.bestTimes.call', 'EC1DD')
+surfaceSet('nexus.bestTimes.call', meteor ? 'K1ABC' : 'EC1DD')
+if (meteor) surfaceSet('nexus.bestTimes.mode', meteor === 'shower' ? 'Meteors 2m' : 'Meteors 6m')
 
 const now = Math.floor(Date.now() / 3_600_000) * 3600
 const WORDS = ['Closed', 'Marginal', 'Fair', 'Good', 'Excellent'] as const
@@ -92,12 +97,45 @@ const ANSWER = {
     hours: HOURS, nowHour: new Date().getUTCHours(), longUsed: false,
   },
 }
+/** What the shack answers for three paths from EN52 (`propagation::meteor`, 2027-03-10 14 UTC, 2027-12-14
+ *  09 UTC, 2027-01-20 03 UTC): hour scores, the words' first letters, the sides, the shower's own hours. */
+const METEORS = {
+  plain: {
+    km: 1106.5, bearing: 109.7, grid: 'FM18', from: 1804687200, band: '6m', lift: 8,
+    turn: { off: 14, you: 96, they: 311 }, shower: undefined,
+    scores: [85, 83, 78, 71, 63, 53, 38, 22, 12, 9, 11, 17, 22, 25, 36, 57, 81, 96, 99, 99, 100, 98, 91, 86],
+    words: 'bbbbggffppppfffgbbbbbbbb', sides: 'N*9 S*5 N*10', its: '000000000000000000000000',
+  },
+  shower: {
+    km: 1315.6, bearing: 214.9, grid: 'EM12', from: 1828774800, band: '2m', lift: 5,
+    turn: undefined, shower: { name: 'Geminids', overheadUnix: 1828857600 },
+    scores: [7, 23, 69, 100, 95, 69, 36, 10, 5, 4, 4, 4, 3, 2, 2, 9, 29, 53, 66, 61, 40, 15, 5, 5],
+    words: 'pfgbbgfpppppppppfgggfppp', sides: 'NW*1 SE*14 NW*9', its: '001111000000000001110000',
+  },
+  short: {
+    km: 400.5, bearing: 122.4, grid: 'EN70', from: 1800414000, band: '6m', lift: 25,
+    turn: { off: 30, you: 152, they: 276 }, shower: undefined,
+    scores: [40, 34, 45, 64, 74, 68, 61, 65, 81, 96, 100, 94, 87, 83, 79, 73, 63, 49, 33, 22, 21, 30, 44, 49],
+    words: 'ffggbgggbbbbbbbbggffffgg', sides: 'SW*5 NE*14 SW*5', its: '000000000000000000000000',
+  },
+}
+const WORD = { b: 'best', g: 'good', f: 'fair', p: 'poor' }
+function meteorAnswer(m: (typeof METEORS)[keyof typeof METEORS]) {
+  const sides = m.sides.split(' ').flatMap((s) => Array<string>(Number(s.split('*')[1])).fill(s.split('*')[0]))
+  return {
+    state: 'answer', call: 'K1ABC', basis: { kind: 'grid', from: 'callbook', grid: m.grid }, myGrid: 'EN52', km: m.km, bearing: m.bearing, engine: 'p533',
+    meteor: {
+      band: m.band, lift: m.lift, turn: m.turn, shower: m.shower,
+      hours: m.scores.map((score, i) => ({ unix: m.from + i * 3600, score, word: WORD[m.words[i] as keyof typeof WORD], side: sides[i], shower: m.its[i] === '1' })),
+    },
+  }
+}
 const answers: Record<string, () => unknown> = {
   get_settings: () => settings,
   get_best_times: () =>
     new Promise((resolve) =>
       setTimeout(() => {
-        resolve(ANSWER)
+        resolve(meteor ? meteorAnswer(METEORS[meteor]) : ANSWER)
         setTimeout(() => document.documentElement.setAttribute('data-answered', 'yes'), 300)
       }, paths ? 0 : 1500),
     ),
@@ -120,7 +158,7 @@ function Probe() {
         {BOXES.map((w) => (
           <div key={w} data-box={w} className="connect-pane" style={{ width: w, padding: 0, marginBottom: 24 }}>
             <BestTimesPane units="metric" />
-            <PathDayPane pred={DAY} scrub={null} />
+            {!meteor && <PathDayPane pred={DAY} scrub={null} />}
           </div>
         ))}
       </div>

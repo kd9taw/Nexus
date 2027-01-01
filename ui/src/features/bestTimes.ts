@@ -12,19 +12,29 @@
 // ⚠️ ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts): every sentence comes from the catalog.
 // Calls, grids, bands, modes, `P.533`, Kp figures, times and distances are data.
 import { documentLang, getLocale, t } from '../i18n'
-import type { BestMode, BestTimesView, BestWindow, SpotRow, Workability } from '../types'
+import type { BestChoice, BestMode, BestTimesView, BestWindow, MeteorHour, SpotRow, Workability } from '../types'
 import { fmtDistanceKm, type Units } from '../units'
 import { zonePair, zoneRange } from './zoneTime'
 
 export const BEST_MODES: readonly BestMode[] = ['FT8', 'FT4', 'CW', 'SSB']
+export const METEOR_BANDS = ['6m', '2m'] as const
 /** Windows on the card; the pane shows all the shack sends (five at most). */
 export const CARD_WINDOWS = 3
 /** Below this width the pane stacks the answer above the chart. */
 export const SIDE_BY_SIDE_PX = 560
 
-/** The radio's mode as Best times names modes: FT8/FT4 from the digital tier, CW, SSB; null for a
- *  mode it does not answer for (FM, RTTY, the keyboard modes). */
-export function radioModeOf(snap: { radio: { operatingMode?: string; sideband?: string }; link: { tier?: string } } | null | undefined): string | null {
+/** Meteor scatter on a radio's band: 2 m from a radio on 2 m, else 6 m. */
+export function meteorsOn(band: string | null | undefined): BestChoice {
+  return band === '2m' ? 'Meteors 2m' : 'Meteors 6m'
+}
+
+export function isMeteors(c: BestChoice): boolean {
+  return c.startsWith('Meteors')
+}
+
+/** The radio's mode as Best times names modes: FT8/FT4 from the digital tier, CW, SSB, and MSK144 as
+ *  meteor scatter on its band; null for a mode it does not answer for (FM, RTTY, the keyboard modes). */
+export function radioModeOf(snap: { radio: { operatingMode?: string; sideband?: string; band?: string }; link: { tier?: string } } | null | undefined): string | null {
   if (!snap) return null
   switch (snap.radio.operatingMode) {
     case 'cw':
@@ -32,14 +42,15 @@ export function radioModeOf(snap: { radio: { operatingMode?: string; sideband?: 
     case 'phone':
       return snap.radio.sideband === 'FM' ? null : 'SSB'
     case 'digital':
-      return snap.link.tier ?? null
+      return snap.link.tier === 'MSK144' ? meteorsOn(snap.radio.band) : (snap.link.tier ?? null)
     default:
       return null
   }
 }
 
 /** The mode an answer starts from: the radio's, when it is one Best times knows, else FT8. */
-export function startMode(radioMode: string | null | undefined): BestMode {
+export function startMode(radioMode: string | null | undefined): BestChoice {
+  if (radioMode === 'Meteors 6m' || radioMode === 'Meteors 2m') return radioMode
   const m = (radioMode ?? '').toUpperCase()
   if (m === 'USB' || m === 'LSB' || m === 'PHONE') return 'SSB'
   return (BEST_MODES as readonly string[]).includes(m) ? (m as BestMode) : 'FT8'
@@ -62,7 +73,7 @@ export function wordText(w: Workability): string {
 }
 
 /** The one line a view with no answer says; null when there is an answer. */
-export function stateLine(v: BestTimesView): string | null {
+export function stateLine(v: BestTimesView, units: Units): string | null {
   switch (v.state) {
     case 'answer':
       return null
@@ -80,17 +91,29 @@ export function stateLine(v: BestTimesView): string | null {
       return t('bestTimes.state.you')
     case 'tooClose':
       return t('bestTimes.state.tooClose', { call: v.call })
+    case 'meteorClose':
+      return t('bestTimes.meteor.close')
+    case 'meteorCentre':
+      return t('bestTimes.meteor.centre')
+    case 'meteorFar':
+      return t('bestTimes.meteor.far', { limit: fmtDistanceKm(roundTo50(v.limitKm ?? 0, units), units) })
   }
 }
 
 /** The states that invite a grid typed for the call. */
 export function invitesGrid(v: BestTimesView): boolean {
-  return v.state === 'unplaceable' || v.state === 'sameEntity' || v.state === 'maritime' || v.basis?.kind === 'entity'
+  return v.state === 'unplaceable' || v.state === 'sameEntity' || v.state === 'maritime' || v.state === 'meteorCentre' || v.basis?.kind === 'entity'
 }
 
 /** The states where a callbook lookup could place the station closer. */
 export function invitesLookup(v: BestTimesView): boolean {
-  return (v.state === 'answer' && v.basis?.kind === 'entity') || v.state === 'sameEntity'
+  return (v.state === 'answer' && v.basis?.kind === 'entity') || v.state === 'sameEntity' || v.state === 'meteorCentre'
+}
+
+/** A distance that reads as the round figure it is in the operator's unit (2,200 km, 1,350 mi). */
+function roundTo50(km: number, units: Units): number {
+  const unitKm = units === 'imperial' ? 1.609344 : 1
+  return Math.round(km / unitKm / 50) * 50 * unitKm
 }
 
 /** "Example Island · 9,840 mi · 72°": the entity, the distance and the short-path bearing. */
@@ -255,4 +278,91 @@ export function cellTitle(band: string, hourUnix: number, word: Workability, rou
   if (route === 'long') parts.push(t('bestTimes.chart.long'))
   if (!licensed) parts.push(t('bestTimes.chart.unlicensed'))
   return t('bestTimes.chart.cell', { band, time: zonePair(hourUnix), text: parts.join(' · ') })
+}
+
+// ---- Meteor scatter. The same rules: words against the best hour of the same day, never a figure of
+// how many, hours and nothing finer, and no claim that anything was heard.
+
+export function meteorWord(w: MeteorHour['word']): string {
+  switch (w) {
+    case 'best':
+      return t('bestTimes.meteor.word.best')
+    case 'good':
+      return t('bestTimes.meteor.word.good')
+    case 'fair':
+      return t('bestTimes.meteor.word.fair')
+    case 'poor':
+      return t('bestTimes.meteor.word.poor')
+  }
+}
+
+/** The runs of hours that pass, in both zones, by start time; the day goes round, so a run that is on
+ *  now is told whole ("06:00–18:00"). Null when no hour passes. */
+function hourRuns(hours: readonly MeteorHour[], keep: (h: MeteorHour) => boolean): string | null {
+  const n = hours.length
+  const runs: string[] = []
+  hours.forEach((h, i) => {
+    if (!keep(h) || keep(hours[(i + n - 1) % n])) return
+    let len = 1
+    while (len < n && keep(hours[(i + len) % n])) len++
+    runs.push(zoneRange(h.unix, h.unix + len * 3600))
+  })
+  return runs.length > 0 ? runs.join('; ') : null
+}
+
+/** A meteor answer's lines, in reading order; `card` leaves out the shower and the poor hours. */
+export function meteorLines(v: BestTimesView, card: boolean): { key: string; text: string }[] {
+  const m = v.meteor
+  if (!m) return []
+  const km = v.km ?? 0
+  const now = m.hours[0]
+  const bearing = Math.round(v.bearing ?? 0) % 360
+  const lines: { key: string; text: string }[] = []
+  const say = (key: string, text: string) => lines.push({ key, text })
+  say(
+    'distance',
+    km < 500
+      ? t('bestTimes.meteor.distance.short', { deg: m.lift })
+      : km <= 1600
+        ? t('bestTimes.meteor.distance.good')
+        : t('bestTimes.meteor.distance.long'),
+  )
+  say('now', t('bestTimes.meteor.now', { word: meteorWord(now.word) }))
+  const best = hourRuns(m.hours, (h) => h.word === 'best')
+  if (best) say('best', t('bestTimes.meteor.best', { hours: best }))
+  const poor = card ? null : hourRuns(m.hours, (h) => h.word === 'poor')
+  if (poor) say('poor', t('bestTimes.meteor.poorest', { hours: poor }))
+  const change = m.hours.find((h) => h.side !== now.side)
+  say(
+    'side',
+    change
+      ? t('bestTimes.meteor.side', { side: now.side, time: zonePair(change.unix) })
+      : t('bestTimes.meteor.side.allDay', { side: now.side }),
+  )
+  say(
+    'heading',
+    m.turn
+      ? t('bestTimes.meteor.turn', { deg: m.turn.off, side: now.side, you: m.turn.you, they: m.turn.they, bearing })
+      : t('bestTimes.meteor.straight', { bearing }),
+  )
+  if (card) return lines
+  if (!m.shower) {
+    say('shower', t('bestTimes.meteor.noShower'))
+    return lines
+  }
+  const { name, overheadUnix } = m.shower
+  const its = hourRuns(m.hours, (h) => h.shower === true)
+  if (!its) {
+    say('shower', t('bestTimes.meteor.shower.little', { name }))
+    return lines
+  }
+  say('shower', t('bestTimes.meteor.shower', { name, hours: its }))
+  if (overheadUnix != null) say('overhead', t('bestTimes.meteor.shower.overhead', { time: zonePair(overheadUnix) }))
+  say('peak', t('bestTimes.meteor.shower.peak'))
+  return lines
+}
+
+/** A meteor hour's hover: the time, the word, the side; never a figure. */
+export function meteorHourTitle(h: MeteorHour): string {
+  return t('bestTimes.meteor.strip.cell', { time: zonePair(h.unix), word: meteorWord(h.word), side: h.side })
 }

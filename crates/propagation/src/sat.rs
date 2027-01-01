@@ -509,7 +509,7 @@ fn sat_ecef_with_velocity(
 }
 
 /// Greenwich Mean Sidereal Time (radians, 0..2π) at a UTC instant, IAU-1982.
-fn gmst_rad(unix: f64) -> f64 {
+pub(crate) fn gmst_rad(unix: f64) -> f64 {
     // Julian date (UT1 ≈ UTC) and centuries since J2000.0.
     let jd = unix / 86_400.0 + 2_440_587.5;
     let d = jd - 2_451_545.0;

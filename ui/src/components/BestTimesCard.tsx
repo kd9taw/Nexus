@@ -24,14 +24,14 @@ import './prop/BestTimes.css'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
-import type { BestMode, SpotRow } from '../types'
+import type { BestChoice, SpotRow } from '../types'
 import { useUnits } from '../units'
 import { lookupCall } from '../callsign'
 import { closeCallCard, placeCallCard, txBoxes, type Placement } from './CallCard'
 import { registerFloatingCard, setBestTimesOpener } from '../features/floatingCard'
 import { planReturn, giveBack } from '../focusReturn'
 import { BEST_TIMES, bestTimesKey, refreshKeyedFeed, useKeyedFeed } from '../features/connectFeeds'
-import { CARD_WINDOWS, startMode } from '../features/bestTimes'
+import { CARD_WINDOWS, invitesLookup, startMode } from '../features/bestTimes'
 import { askBestTimes, handOff, lookUpOnce, lookedUp, radioModeNow } from '../features/bestTimesAsk'
 import { surfacePanel } from '../features/windowScope'
 import { openPanelWindow } from '../api'
@@ -99,7 +99,7 @@ function CardPopover({ open, spots }: { open: Opened; spots?: readonly SpotRow[]
   const inner = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState<Placement | null | undefined>(undefined)
   // The mode the operator is in now (the window's radio), else FT8.
-  const [mode, setMode] = useState<BestMode>(() => startMode(radioModeNow()))
+  const [mode, setMode] = useState<BestChoice>(() => startMode(radioModeNow()))
   const [grid, setGrid] = useState<string | null>(null)
   const [lookingUp, setLookingUp] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -119,7 +119,7 @@ function CardPopover({ open, spots }: { open: Opened; spots?: readonly SpotRow[]
     })
   }
   // The menu item was an explicit ask: an answer from a country centre asks the callbook once.
-  const entityOnly = view?.basis?.kind === 'entity' || view?.state === 'sameEntity'
+  const entityOnly = view != null && invitesLookup(view)
   useEffect(() => {
     if (entityOnly && !lookedUp(open.call)) lookup()
     // eslint-disable-next-line react-hooks/exhaustive-deps
