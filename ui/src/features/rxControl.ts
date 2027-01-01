@@ -5,9 +5,10 @@
 //
 // READ IN:
 //   Icom    IC-7300 Full Manual (12b); IC-7300MK2, IC-7610, IC-9700, IC-705 and IC-905 CI-V reference guides
-//   Yaesu   CAT operation reference manuals: FTDX10 (2308-F), FTDX101MP/D (2308-L), FT-710 (2306-C), FTX-1
-//           (2508-C), FT-991 and FT-991A
+//   Yaesu   CAT operation reference manuals: FT-710 (2306-C), FTX-1 (2508-C)
 //   Kenwood PC command references: TS-590S, TS-590SG (rev. 3), TS-890S, TS-990S
+// NOT in the list on purpose: FTDX10, FTDX101D/MP, FT-991/A. Their operating manuals say that OUT LEVEL sets
+// the RTTY/DATA jack and do not name the USB sound, so they get the general words until it was tried at one.
 
 /** The sound card inside the radio, as the computer lists it (some list it with two spaces). */
 const CODEC = /USB Audio +CODEC|CARD=CODEC/i
@@ -20,18 +21,7 @@ interface RxControl {
   control: (mode: string | null) => string
 }
 
-/** A mode as Yaesu's menus group them. Hamlib's names: PKTUSB, PKTFM and the like are the data modes. */
-function yaesuMode(mode: string | null): string | null {
-  const m = (mode ?? '').toUpperCase()
-  if (/^(PKT|DATA|PSK)|-D$/.test(m)) return 'DATA'
-  if (/^(USB|LSB|SSB)$/.test(m)) return 'SSB'
-  return /^(CW|RTTY|AM|FM)/.exec(m)?.[0] ?? null
-}
-const yaesuMenu = (mode: string | null) => (yaesuMode(mode) === 'CW' ? 'CW SETTING' : 'RADIO SETTING')
-/** One level for each group of modes, named after it. With the mode unknown, the part all of them share. */
-const outLevel = (mode: string | null) => [yaesuMode(mode), 'OUT LEVEL'].filter(Boolean).join(' ')
-const withMenu = (mode: string | null) => `${outLevel(mode)} (${yaesuMenu(mode)})`
-const usbOut = (mode: string | null) => `USB OUT LEVEL (${yaesuMenu(mode)})`
+const usbOut = (mode: string | null) => `USB OUT LEVEL (${/^CW/i.test(mode ?? '') ? 'CW SETTING' : 'RADIO SETTING'})`
 const icom = () => 'AF Output Level (SET > Connectors > USB AF/IF Output)'
 
 /** By Hamlib model number. */
@@ -42,10 +32,6 @@ const RX_CONTROLS: Record<number, RxControl> = {
   3081: { radio: 'IC-9700', card: CODEC, control: icom },
   3085: { radio: 'IC-705', card: /IC-705/i, control: icom },
   3090: { radio: 'IC-905', card: /IC-905/i, control: () => 'AF Output Level (SET > Connectors > USB/AV-OUT AF/IF Output)' },
-  1042: { radio: 'FTDX10', card: CODEC, control: withMenu },
-  1040: { radio: 'FTDX101D', card: CODEC, control: withMenu },
-  1044: { radio: 'FTDX101MP', card: CODEC, control: withMenu },
-  1035: { radio: 'FT-991', card: CODEC, control: outLevel },
   1049: { radio: 'FT-710', card: DEVICE, control: usbOut },
   1051: { radio: 'FTX-1', card: DEVICE, control: usbOut },
   2031: { radio: 'TS-590S', card: CODEC, control: () => 'USB audio output level (menu 065)' },

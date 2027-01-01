@@ -16,24 +16,22 @@ describe("the control that sets a radio's receive level", () => {
     expect(rxControl(1049, 'Microphone (USB Audio Device)', 'CW')?.control).toBe('USB OUT LEVEL (CW SETTING)')
   })
 
-  it('is the one of the mode in use where a radio has one for each', () => {
-    const ftdx10 = (mode: string | null) => rxControl(1042, WINDOWS, mode)?.control
-    expect(ftdx10('PKTUSB')).toBe('DATA OUT LEVEL (RADIO SETTING)')
-    expect(ftdx10('USB')).toBe('SSB OUT LEVEL (RADIO SETTING)')
-    expect(ftdx10('LSB')).toBe('SSB OUT LEVEL (RADIO SETTING)')
-    expect(ftdx10('FM')).toBe('FM OUT LEVEL (RADIO SETTING)')
-    expect(ftdx10('CWR')).toBe('CW OUT LEVEL (CW SETTING)')
-    expect(ftdx10('RTTYR')).toBe('RTTY OUT LEVEL (RADIO SETTING)')
-    // The mode not read: the part all of them share, never one of them.
-    expect(ftdx10(null)).toBe('OUT LEVEL (RADIO SETTING)')
+  it('is where the mode in use has it', () => {
+    const ft710 = (mode: string | null) => rxControl(1049, 'Microphone (USB Audio Device)', mode)?.control
+    expect(['PKTUSB', 'USB', 'FM', null].map(ft710)).toEqual(Array(4).fill('USB OUT LEVEL (RADIO SETTING)'))
+    expect(ft710('CWR')).toBe('USB OUT LEVEL (CW SETTING)')
+  })
+
+  it('is not named where the manual gives it to another socket', () => {
+    for (const model of [1035, 1040, 1042, 1044]) expect(rxControl(model, WINDOWS, 'PKTUSB')).toBeNull()
   })
 
   it('is not named for a radio with no manual here, or a card that is not the radio\'s own', () => {
     expect(rxControl(3070, WINDOWS, 'USB')).toBeNull()
     expect(rxControl(0, WINDOWS, null)).toBeNull()
     // An interface of its own, and the computer's default input.
-    expect(rxControl(1042, 'Microphone (USB PnP Sound Device)', 'USB')).toBeNull()
-    expect(rxControl(1042, ' ', 'USB')).toBeNull()
+    expect(rxControl(3073, 'Microphone (USB PnP Sound Device)', 'USB')).toBeNull()
+    expect(rxControl(3073, ' ', 'USB')).toBeNull()
   })
 
   it('FM is every FM, the data mode too, where a closed squelch is silent', () => {

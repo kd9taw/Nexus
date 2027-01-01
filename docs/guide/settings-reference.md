@@ -561,8 +561,8 @@ while another radio is picked.
   from ~15–60 dB decodes fine; red means too hot." An audio error shows here.
   One sentence under the meter says what the level needs: no sound arrives, too quiet, good,
   too loud, or clipping, and what to turn. Where Nexus knows the control from the radio maker's
-  manual and hears the radio's own USB sound card, it names it ("Turn up DATA OUT LEVEL
-  (RADIO SETTING) on your FTDX10"); on any other radio or interface it says "the receive level
+  manual and hears the radio's own USB sound card, it names it ("Turn up ACC/USB AF Output
+  Level (SET > Connectors) on your IC-7300"); on any other radio or interface it says "the receive level
   on your radio or interface". A sentence changes only after the level has held for a second or
   more, and a quiet band is not a fault: the sentence goes by the sound, not by how many stations
   decode. Nothing is judged while you transmit. **RX Gain** takes you to that slider, and

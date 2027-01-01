@@ -82,7 +82,7 @@ beforeEach(() => {
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.0.0'))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: INPUTS, output: [] }))
   api.get('getRxLevelAdvice').mockImplementation(() => Promise.resolve({ state: 'quiet', byGain: false }))
-  settings = { ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', rigModel: 1042, rigConn: 'serial', audioIn: CODEC }
+  settings = { ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', rigModel: 3073, rigConn: 'serial', audioIn: CODEC }
   api.get('getSettings').mockImplementation(() => Promise.resolve(settings as never))
 })
 afterEach(cleanup)
@@ -97,7 +97,7 @@ const open = async (radio?: Record<string, unknown>) => {
   await screen.findByText('RX Level')
   await act(async () => void (await new Promise((done) => setTimeout(done, 50))))
 }
-const NAMED = 'Too quiet. Turn up DATA OUT LEVEL (RADIO SETTING) on your FTDX10.'
+const NAMED = 'Too quiet. Turn up ACC/USB AF Output Level (SET > Connectors) on your IC-7300.'
 
 describe('the receive level in Settings', () => {
   it('has its sentence in the same field, and the way to RX Gain', async () => {

@@ -46,7 +46,7 @@ describe('what it says', () => {
     ],
     [
       'quiet', false,
-      'Too quiet. Turn up DATA OUT LEVEL (RADIO SETTING) on your FTDX10.',
+      'Too quiet. Turn up ACC/USB AF Output Level (SET > Connectors) on your IC-7300.',
       'Too quiet. Turn up the receive level on your radio or interface.',
     ],
     [
@@ -56,13 +56,13 @@ describe('what it says', () => {
     ],
     [
       'loud', false,
-      'Too loud. Turn down DATA OUT LEVEL (RADIO SETTING) on your FTDX10.',
+      'Too loud. Turn down ACC/USB AF Output Level (SET > Connectors) on your IC-7300.',
       'Too loud. Turn down the receive level on your radio or interface.',
     ],
     ['loud', true, 'Too loud. Turn down RX Gain in Nexus.', 'Too loud. Turn down RX Gain in Nexus.'],
     [
       'clipping', false,
-      'Clipping. Turn down DATA OUT LEVEL (RADIO SETTING) on your FTDX10.',
+      'Clipping. Turn down ACC/USB AF Output Level (SET > Connectors) on your IC-7300.',
       'Clipping. Turn down the receive level on your radio or interface.',
     ],
     [
@@ -73,7 +73,7 @@ describe('what it says', () => {
   ]
   it.each(cases)('%s (by gain: %s)', async (state, byGain, named, general) => {
     answer(state, byGain)
-    const { rerender } = render(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    const { rerender } = render(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
     await advance(300)
     expect(says()).toBe(named)
     rerender(<RxAdvice radio={IDLE} model={3070} card={CODEC} />)
@@ -85,7 +85,7 @@ describe('what it says', () => {
     for (const rigMode of ['FM', 'PKTFM']) {
       for (const state of ['nothing', 'quiet'] as const) {
         answer(state)
-        render(<RxAdvice radio={{ ...IDLE, rigMode }} model={1042} card={CODEC} />)
+        render(<RxAdvice radio={{ ...IDLE, rigMode }} model={3073} card={CODEC} />)
         await advance(300)
         expect(says()).toBe('Little or no sound arrives. On FM a closed squelch does that too: open it, then look again.')
         cleanup()
@@ -94,7 +94,7 @@ describe('what it says', () => {
   })
 
   it('says what to do first where the input picked is not the one heard, and judges nothing', async () => {
-    render(<RxAdvice radio={IDLE} model={1042} card="" instead="Pick a card first." />)
+    render(<RxAdvice radio={IDLE} model={3073} card="" instead="Pick a card first." />)
     await advance(2000)
     expect(says()).toBe('Pick a card first.')
     expect(ask).not.toHaveBeenCalled()
@@ -102,7 +102,7 @@ describe('what it says', () => {
 
   it('is not there where the station does not answer', async () => {
     ask.mockRejectedValue(new Error('no such command'))
-    render(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    render(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
     await advance(300)
     expect(says()).toBeNull()
   })
@@ -110,7 +110,7 @@ describe('what it says', () => {
 
 describe('when it asks', () => {
   it('only while it is on screen', async () => {
-    const { unmount } = render(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    const { unmount } = render(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
     await advance(1000)
     expect(ask.mock.calls.length).toBe(5)
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
@@ -122,7 +122,7 @@ describe('when it asks', () => {
     expect(ask.mock.calls.length, 'the page is closed').toBe(5)
     render(
       <LiveMetersActive.Provider value={false}>
-        <RxAdvice radio={IDLE} model={1042} card={CODEC} />
+        <RxAdvice radio={IDLE} model={3073} card={CODEC} />
       </LiveMetersActive.Provider>,
     )
     await advance(1000)
@@ -133,15 +133,15 @@ describe('when it asks', () => {
     'not during an over (%o), and anew after it',
     async (keyed) => {
       answer('loud')
-      const { rerender } = render(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+      const { rerender } = render(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
       await advance(300)
-      rerender(<RxAdvice radio={{ ...IDLE, ...keyed }} model={1042} card={CODEC} />)
+      rerender(<RxAdvice radio={{ ...IDLE, ...keyed }} model={3073} card={CODEC} />)
       expect(says()).toBe('Not checked while transmitting.')
       ask.mockClear()
       await advance(5000)
       expect(ask).not.toHaveBeenCalled()
       answer('checking')
-      rerender(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+      rerender(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
       expect(says(), 'the verdict from before the over is gone').toBe('Listening…')
       await advance(600)
       expect(ask.mock.calls.length).toBe(3)
@@ -152,12 +152,12 @@ describe('when it asks', () => {
   // an over shorter than that the line waits it out: the over's own sound is never judged.
   it('after a short over, only once the station has forgotten it', async () => {
     answer('loud')
-    const { rerender } = render(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    const { rerender } = render(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
     await advance(0)
-    rerender(<RxAdvice radio={{ ...IDLE, transmitting: true }} model={1042} card={CODEC} />)
+    rerender(<RxAdvice radio={{ ...IDLE, transmitting: true }} model={3073} card={CODEC} />)
     await advance(400)
     ask.mockClear()
-    rerender(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    rerender(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
     await advance(1500)
     expect(ask, '1.9 s after the last question').not.toHaveBeenCalled()
     expect(says()).toBe('Listening…')
@@ -168,7 +168,7 @@ describe('when it asks', () => {
 
 describe('its buttons', () => {
   it("open the computer's sound settings, and say so when they do not open", async () => {
-    render(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    render(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
     fireEvent.click(screen.getByRole('button', { name: 'Sound settings' }))
     await advance(0)
     expect(openSoundSettings).toHaveBeenCalledTimes(1)
@@ -181,16 +181,16 @@ describe('its buttons', () => {
 
   it('go to RX Gain where the page has a way to it', () => {
     const onRxGain = vi.fn()
-    const { rerender } = render(<RxAdvice radio={IDLE} model={1042} card={CODEC} onRxGain={onRxGain} />)
+    const { rerender } = render(<RxAdvice radio={IDLE} model={3073} card={CODEC} onRxGain={onRxGain} />)
     fireEvent.click(screen.getByRole('button', { name: 'RX Gain' }))
     expect(onRxGain).toHaveBeenCalledTimes(1)
-    rerender(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    rerender(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
     expect(screen.queryByRole('button', { name: 'RX Gain' })).toBeNull()
   })
 
   it("do not offer the station's sound settings on a computer that drives it from elsewhere", () => {
     setRemoteStation(true)
-    render(<RxAdvice radio={IDLE} model={1042} card={CODEC} />)
+    render(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
     expect(screen.queryByRole('button', { name: 'Sound settings' })).toBeNull()
   })
 })
