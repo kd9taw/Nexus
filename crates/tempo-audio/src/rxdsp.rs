@@ -682,7 +682,7 @@ mod tests {
             .iter()
             .map(|s| s * 0.03)
             .collect();
-        let mut run = |dsp: &mut RxDsp, ticks: usize, card_peak: f32| {
+        let run = |dsp: &mut RxDsp, ticks: usize, card_peak: f32| {
             for _ in 0..ticks {
                 ring.push_slice(&audio);
                 // What the capture callback does.
