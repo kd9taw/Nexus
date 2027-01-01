@@ -869,6 +869,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         nothing scrolls sideways, and only the presses ask;
                         a planted wide line, a covered button and text under the edge must be caught
                         (ui/probe/reportcard-probe.mjs; it builds nothing; REPORTCARD_SHOTS=<dir>)
+  --desktop calendar    Events ▸ Calendar in the real app at the CORE screens and the smallest window,
+                        both themes, four languages and Larger text, as a list and as a month:
+                        every control and Stop TX on top, nothing sideways, the contest's name and
+                        times whole, and a starred contest's line in the top bar moves nothing; a
+                        planted wide line and a covered button must be caught
+                        (ui/probe/calendar-probe.mjs; it builds nothing; CALENDAR_SHOTS=<dir>)
   --desktop logbook     the Logbook in the app's own wrapper at the CORE screens,
                         asserting the panel spans the window and the table the
                         panel, nothing scrolls sideways at the page, the default table fits,
@@ -896,7 +902,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills globeglow openwedges aprsgroups reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen moonpanel cardheight about cardclose contestbox)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills globeglow openwedges aprsgroups reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen moonpanel cardheight about cardclose contestbox calendar)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (18), and ci.yml's matrix is 0..17; scripts/gates.test.mjs
@@ -1051,6 +1057,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # list 9: about 2010 s and 2100 s, at most 72 % of the cap with setup.
 # cardclose (2026-12-30) joined list 12, the lightest (1775 s), at one local run's time (about two minutes).
 # contestbox (2026-12-31) joined list 3, at one local run's time (under a minute).
+# calendar (2026-12-31) joined list 14, among the lightest (1786 s), at one local run's time (about ten minutes).
 # cqdxmenu (list 12) opens the Countries menu in nine languages as well since 2026-12-30: about 25 s in one local run, from 15 s.
 # freedvscreen (2026-12-30) joined list 12, among the lightest (1775 s), at one local run's time (about five minutes).
 # aprsgroups joined list 8, among the lightest (1781 s), at one local run's time (about six minutes).
@@ -1073,7 +1080,7 @@ DESKTOP_SHARDS=(
   "shell2 ftdock radioframematrix overflow recallcard journeygrid"
   "bandmenu radioframestagecw header moonpanel potastay cqdxmenu cardclose"
   "boardsafety simplestop started wxcards freestage callcard freedvscreen"
-  "overlaystop cardplace1 cardplace2 space txmeters jtty"
+  "overlaystop cardplace1 cardplace2 space txmeters jtty calendar"
   "ftline digishell stopabove boardedit4k awardsstate radioswitch"
   "stripfit radioframe stripalarm spotrev perf contestsetup globeglow"
   "alarmcell mapkeys areamenu laptopfit needchip spots aprsgroups"
@@ -1194,6 +1201,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = atu ] && exec node "$ROOT/ui/probe/atu-probe.mjs"
   [ "$DESKTOP" = jtty ] && exec node "$ROOT/ui/probe/jtty-probe.mjs"
   [ "$DESKTOP" = mail ] && exec node "$ROOT/ui/probe/mail-probe.mjs"
+  [ "$DESKTOP" = calendar ] && exec node "$ROOT/ui/probe/calendar-probe.mjs"
   [ "$DESKTOP" = reportcard ] && exec node "$ROOT/ui/probe/reportcard-probe.mjs"
   [ "$DESKTOP" = about ] && exec node "$ROOT/ui/probe/about-probe.mjs"
   [ "$DESKTOP" = reportdialog ] && exec node "$ROOT/ui/probe/reportdialog-probe.mjs"

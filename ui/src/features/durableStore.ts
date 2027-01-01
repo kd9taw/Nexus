@@ -100,6 +100,9 @@ export const DURABLE_KEYS: readonly string[] = [
   // That the operator answered whether to show FreeDV stations (useFreedvListAsk): a question about a connection to
   // an outside server, so a reinstall does not put it again. Asked at the station only.
   'nexus.freedv.listAsked',
+  // The contests starred for a reminder (features/calendar). On the computer the operator sits at: that is where
+  // the reminder shows.
+  'nexus.contests.starred',
 ]
 
 /** The MAIN window's pane layout is durable; a detached panel's is not.

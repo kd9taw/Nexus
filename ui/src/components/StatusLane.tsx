@@ -67,12 +67,14 @@ function FittedWords({ message, short }: { message: string; short: string }) {
  *  `lead`: the top bar's REC chip, drawn in the lane so it takes the lane's zero width: a recording that
  *  starts or stops never wraps the bar.
  *
+ *  `reminder`: a starred contest about to start (CalendarReminder): after every critical item, before the rest.
+ *
  *  `keepCritical`: this screen has NO transmitter alarm cell (TxAlarmBanner, on the operating screens' TX
  *  strip), so the lane is the only place a critical item shows. Then the lane ALWAYS keeps the room for a
  *  critical item's flag (`.status-lane-keep`), so one arriving never wraps the bar; critical items are drawn
  *  first and announced as alerts, not politely. With the cell, the lane may be cut: every critical item is
  *  beside Stop TX. */
-export function StatusLane({ lead, keepCritical = false }: { lead?: ReactNode; keepCritical?: boolean } = {}) {
+export function StatusLane({ lead, reminder, keepCritical = false }: { lead?: ReactNode; reminder?: ReactNode; keepCritical?: boolean } = {}) {
   const [items, setItems] = useState<StatusItem[]>([])
   useEffect(() => subscribeStatus(setItems), [])
 
@@ -102,7 +104,9 @@ export function StatusLane({ lead, keepCritical = false }: { lead?: ReactNode; k
         {/* Critical first, ahead of REC, so the kept flag is a critical item's (the store sorts critical first). */}
         {keep && critical.map(chip)}
         {lead}
-        {(keep ? items.filter((it) => it.tier !== 'critical') : items).map(chip)}
+        {!keep && critical.map(chip)}
+        {reminder}
+        {items.filter((it) => it.tier !== 'critical').map(chip)}
       </div>
     </TooltipProvider>
   )

@@ -1293,9 +1293,9 @@ describe("the second row's Stop TX on every screen without a cockpit", () => {
     // controls, and Esc stops" above: its stop is Esc. So the bar's Stop TX is on the other thirteen.
     .filter((v) => !COCKPITS.includes(v) && v !== 'connect')
 
-  it('control: the census is the thirteen screens without a cockpit but Conditions, Field Day and Mail among them', () => {
+  it('control: the census is the fourteen screens without a cockpit but Conditions, Field Day and Mail among them', () => {
     expect([...BAR_STOP].sort()).toEqual([
-      'awards', 'card', 'dxped', 'fieldDay', 'logbook', 'mail', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
+      'awards', 'calendar', 'card', 'dxped', 'fieldDay', 'logbook', 'mail', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
     ])
   })
 

@@ -18,6 +18,7 @@ import { noteOsnSettings } from './features/osnFigures'
 import { noteEraseDecodesAfterBandChange } from './decodeHistory'
 import { BestTimesCardHost } from './components/BestTimesCard'
 import { ContestSetupHost } from './components/ContestSetupWizard'
+import { CalendarView } from './components/CalendarView'
 import { listenForHandoff, noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -1074,6 +1075,14 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     return (
       <DetachedShell>
         <DxpeditionsView snap={prop} spots={hasSpotFeed(settings, feedHealth) ? allSpots : undefined} onWorkSpot={onWorkSpot} onShowOnMap={onSelect} />
+      </DetachedShell>
+    )
+  }
+
+  if (panel === 'calendar') {
+    return (
+      <DetachedShell>
+        <CalendarView />
       </DetachedShell>
     )
   }

@@ -183,6 +183,7 @@ import { SatellitesView } from './components/SatellitesView'
 import { ENTRY_SETTLE_MS } from './components/LogEntry'
 import { RadioProgView } from './components/RadioProgView'
 import { ReportCardView } from './components/osn/ReportCardView'
+import { CalendarView, type CalendarPick } from './components/CalendarView'
 import { MemoriesView } from './components/MemoriesView'
 import { ConditionsScreen } from './components/ConditionsScreen'
 import {
@@ -3241,6 +3242,8 @@ function App() {
   // operator box answers by taking the caret. Only the view changes. A key in a log line leaves the
   // station's mode as it is, so the FT8/FT4 role `handleView` enters on the way in is not touched.
   const [operatorAsk, setOperatorAsk] = useState(0)
+  // The contest a reminder's press opens the Calendar screen on.
+  const [calendarAt, setCalendarAt] = useState<CalendarPick | null>(null)
   useOperatorBoxAsk(() => {
     setView('fieldDay')
     setOperatorAsk((n) => n + 1)
@@ -4737,6 +4740,13 @@ function App() {
         </main>
       )
       break
+    case 'calendar':
+      workspace = (
+        <main className="layout single">
+          <CalendarView at={calendarAt} onPopOut={() => void openPanelWindow('calendar')} />
+        </main>
+      )
+      break
     case 'card':
       workspace = (
         <main className="layout single">
@@ -4894,6 +4904,12 @@ function App() {
     onOpenGuide: () => setShowGuide(true),
     onOpenWalk: () => setShowWalk(true),
     onOpenReport: () => setReportAsk({}),
+    onOpenCalendar: features.isOn('calendar')
+      ? (at) => {
+          setCalendarAt(at)
+          handleView('calendar')
+        }
+      : undefined,
     onOpenSettings: openSettingsAt,
     pluggedIn: pluggedIn ?? undefined,
     now: {

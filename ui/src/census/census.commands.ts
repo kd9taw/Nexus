@@ -564,6 +564,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   contestRemoved: 'read',
   contestStatsPlaces: 'read',
   contestWindows: 'read',
+  contestCalendarBetween: 'read',
   cwDecode: 'read',
   cwSkim: 'read',
   diagLogLocation: 'read',

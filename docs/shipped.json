@@ -110,6 +110,10 @@
     {
       "id": "pota",
       "label": "POTA / SOTA"
+    },
+    {
+      "id": "calendar",
+      "label": "Calendar"
     }
   ],
   "platforms": [

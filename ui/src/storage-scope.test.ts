@@ -425,6 +425,9 @@ const SHARED = [
   // DXpeditions' "On the air too" on its time line (components/dxped/DxpedTimeline): how the operator reads the
   // calendar, not how a window is shaped, so the pop-out opens on the main window's choice and changes it for both.
   'nexus.dxped.withOnAir.v1',
+  // The Calendar screen's List or Month and its short tests: how the operator reads it, so the pop-out opens the
+  // same way.
+  'nexus.calendar.view',
   // See full day's hand-off to the Conditions window (features/bestTimesAsk): written by one window for
   // ANOTHER to read, so it cannot be scoped to either.
   'nexus.bestTimes.handoff',

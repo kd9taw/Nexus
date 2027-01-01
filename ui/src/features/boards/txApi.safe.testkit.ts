@@ -36,7 +36,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'contactPathDay', 'contestClear', 'contestEdit', 'contestEntryPut', 'contestEntryReset', 'contestIMoved',
   'contestLogManual', 'contestLogManualRows', 'contestLogSatellite', 'contestLoggedQth', 'contestMergeUnmerged',
   'contestDomainLists', 'contestPlace', 'contestRemoveLast', 'contestRemoved', 'contestRestore', 'contestSelfSpot', 'contestStatsPlaces',
-  'contestUnmerged', 'contestWindows', 'contestWorking', 'cwClear', 'cwDecode', 'cwSkim', 'deleteCustomContest',
+  'contestUnmerged', 'contestWindows', 'contestCalendarBetween', 'contestWorking', 'cwClear', 'cwDecode', 'cwSkim', 'deleteCustomContest',
   'deleteOsnUnsent', 'deleteOsnUnsentHeard', 'deleteQsoById', 'detectRigs', 'diagLogLocation', 'discardPendingLog', 'discoverFlex', 'dismissPropEngineNote',
   'dockBandmapWindow', 'downloadEqslReport', 'downloadLotwReport', 'downloadParks', 'editQsoById', 'eqslPushQso',
   'eqslSentMarkReview', 'eqslTestConnection', 'exportChannels', 'exportCustomAwards', 'exportCustomContest',

@@ -47,7 +47,7 @@ describe('the section button for the contest screen', () => {
     const btn = screen.getByRole('button', { name: 'Contest — Illinois QSO Party' })
     expect(btn.textContent).toBe('Contest')
     // The event keeps its own name everywhere it is the event; the section is not the event.
-    expect(sectionLabels()).toEqual(['Contest', 'POTA/SOTA'])
+    expect(sectionLabels()).toEqual(['Contest', 'POTA/SOTA', 'Calendar'])
   })
 
   it('before the settings arrive, the label alone', () => {
@@ -61,7 +61,7 @@ describe('the section button for the contest screen', () => {
     // The rail had Logbook, then the contest screen, then Conditions, Needed…: the areas stand in
     // the order their first section stood, after Operate, and the ones it never named keep their place.
     expect(areaLabels()).toEqual(['Operate', 'Log', 'Events', 'Conditions', 'Hunt', 'Station', 'Networks', 'Settings'])
-    expect(sectionLabels()).toEqual(['Contest', 'POTA/SOTA'])
+    expect(sectionLabels()).toEqual(['Contest', 'POTA/SOTA', 'Calendar'])
     // The Club Board button still rides directly after it.
     const buttons = [...document.querySelectorAll('.shell-sections button')]
     const contest = buttons.findIndex((b) => b.getAttribute('aria-label') === 'Contest — ARRL Field Day')

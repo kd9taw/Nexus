@@ -95,6 +95,15 @@ describe('a critical item with no alarm cell on the screen', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(firstItem(lane)?.classList.contains('topbar-rec')).toBe(true)
   })
+  // A starred contest's reminder (CalendarReminder) never stands before an alarm, whichever came first.
+  it.each([true, false])('keepCritical %s: critical items, then the contest reminder, then the rest', (keepCritical) => {
+    render(<StatusLane keepCritical={keepCritical} reminder={<span className="evcal-chip">58 min</span>} />)
+    act(() => {
+      setStatus('k-warn', { tier: 'warning', message: 'NO RF SCOPE' })
+      setStatus('k-crit', { tier: 'critical', message: 'PTT OFF FAILED — TX STOPPED' })
+    })
+    expect([...document.querySelectorAll('.status-lane .status-chip, .status-lane .evcal-chip')].map((e) => e.textContent)).toEqual(['PTT OFF FAILED — TX STOPPED', '58 min', 'NO RF SCOPE'])
+  })
   // The floor is held whether or not a critical item is up: one ARRIVING must not wrap the bar and move its
   // Stop TX (the Logbook's, the only one on such a screen).
   it('keepCritical with nothing critical: the floor is held all the same', () => {

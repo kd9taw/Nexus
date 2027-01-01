@@ -18,7 +18,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** Every section turned on, so every screen draws (the features registry's ids). */
 export const ALL_FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true,
-  fieldDay: true, connect: true, needed: true, spots: true, dxped: true, sats: true, memories: true, program: true, card: true, awards: true, stats: true, pota: true, mail: true } })
+  fieldDay: true, connect: true, needed: true, spots: true, dxped: true, sats: true, memories: true, program: true, card: true, calendar: true, awards: true, stats: true, pota: true, mail: true } })
 
 /** The stub that stands in for src/api.ts, as a Vite plugin (`swap`), and the file it is generated under (`STUB_API`,
  *  the caller deletes it). `tag` names that file. `stub`: a probe's own answers (exported functions, TypeScript),

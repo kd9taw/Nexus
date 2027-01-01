@@ -16835,6 +16835,113 @@ fn contest_windows_at(now: u64) -> Vec<ContestWindowDto> {
         .collect()
 }
 
+/// One contest of the Calendar screen.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CalendarContestDto {
+    id: String,
+    name: String,
+    short: String,
+    sponsor: String,
+    /// The rules file's words: `CW`, `PH`, `RTTY`, `DIG`.
+    modes: Vec<String>,
+    /// Empty: the rules name none.
+    bands: Vec<String>,
+    url: String,
+    /// Nexus has rules for it, so the contest setup takes its id.
+    logged: bool,
+    /// The Nexus it needs, when this one is older.
+    needs_build: Option<String>,
+    /// What is sent, the sponsor's sentence with the date and the day that was read: of a contest
+    /// Nexus does not log. Empty for the others, whose rules say it.
+    exchange: String,
+    quote: String,
+    read: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CalendarRunDto {
+    id: String,
+    start_unix: u64,
+    end_unix: u64,
+    /// The sponsor itself names this date; else it is worked out from the rule.
+    published: bool,
+}
+
+#[derive(serde::Serialize)]
+struct ContestCalendarDto {
+    /// The contests with a run among `runs`.
+    contests: Vec<CalendarContestDto>,
+    runs: Vec<CalendarRunDto>,
+}
+
+/// ⭐ **What the Calendar screen shows between two moments**: the contests Nexus logs and those of
+/// its own list, each by its sponsor's rule
+/// ([`tempo_core::contest_calendar::runs_between`]). Read-only, and nothing is asked of any server.
+#[tauri::command]
+fn contest_calendar_between(from_unix: u64, to_unix: u64) -> ContestCalendarDto {
+    use tempo_core::contest::PointsRule;
+    use tempo_core::contest_calendar::{listed, runs_between};
+    /// The longest span answered: a year and a month.
+    const MAX_SPAN: u64 = 400 * 86_400;
+    let to_unix = to_unix.min(from_unix.saturating_add(MAX_SPAN));
+    let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect();
+    let (mut contests, mut runs) = (Vec::<CalendarContestDto>::new(), Vec::new());
+    for (id, w) in runs_between(from_unix, to_unix) {
+        let row = listed().iter().find(|c| c.id == id);
+        let rules = tempo_core::fd_rules::ruleset_at(id, w.start_unix);
+        runs.push(CalendarRunDto {
+            id: id.to_string(),
+            start_unix: w.start_unix,
+            end_unix: w.end_unix,
+            published: rules.is_none() && row.is_some_and(|c| c.published.contains(&w)),
+        });
+        if contests.iter().any(|c| c.id == id) {
+            continue;
+        }
+        if let Some(rs) = rules {
+            // A VHF contest's rules name its bands only where they price them.
+            let bands: Vec<&str> = match rs.scoring.qso_points {
+                PointsRule::ByBandGroup(rows) if rs.bands.is_empty() => {
+                    rows.iter().flat_map(|p| p.bands).copied().collect()
+                }
+                _ => rs.bands.to_vec(),
+            };
+            contests.push(CalendarContestDto {
+                id: id.to_string(),
+                name: rs.meta.name.to_string(),
+                short: rs.meta.short.to_string(),
+                sponsor: rs.meta.sponsor.to_string(),
+                modes: words(rs.meta.modes),
+                bands: words(&bands),
+                url: rs.meta.rules_url.to_string(),
+                logged: true,
+                needs_build: rs.too_new().map(str::to_string),
+                exchange: String::new(),
+                quote: String::new(),
+                read: String::new(),
+            });
+        } else if let Some(c) = row {
+            contests.push(CalendarContestDto {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                short: c.short.clone(),
+                sponsor: c.sponsor.clone(),
+                modes: c.modes.clone(),
+                bands: c.bands.clone(),
+                url: c.url.clone(),
+                logged: false,
+                needs_build: None,
+                exchange: c.exchange.clone(),
+                quote: c.quote.clone(),
+                read: c.read.clone(),
+            });
+        }
+    }
+    ContestCalendarDto { contests, runs }
+}
+
 /// [`get_fd_ruleset`]'s answer for one engine: the ruleset facts plus the role, exchange,
 /// refusal or warning the saved settings would start the contest with.
 fn fd_ruleset_preview(eng: &tempo_app::engine::Engine) -> FdRulesetDto {
@@ -39379,6 +39486,8 @@ fn panel_default_inner(slug: &str) -> (f64, f64) {
         "spots" => (960.0, 660.0),
         // The Logbook: its toolbar on one line (English, from 1240 wide) over a screenful of contacts.
         "logbook" => (1280.0, 720.0),
+        // The contest calendar: the month beside the picked contest.
+        "calendar" => (1280.0, 720.0),
         "waterfall" => (900.0, 300.0), // a wide, short monitoring strip
         // The received-picture viewer. Opens big enough to show the widest raster Nexus
         // decodes (PD-290 is 800×616) at 1:1 with its details strip beside the picture,
@@ -39475,6 +39584,7 @@ async fn open_panel_window(
         "contestlog" => "Nexus — Contest logger".to_string(),
         "contestscreen" => "Nexus — Contest screen".to_string(),
         "pota" => "Nexus — POTA / SOTA".to_string(),
+        "calendar" => "Nexus — Contest Calendar".to_string(),
         "activation" => "Nexus — Activation".to_string(),
         "operatemap" => "Nexus — Map".to_string(),
         "waterfall" => "Nexus — Waterfall".to_string(),
@@ -67535,6 +67645,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_fd_ruleset,
         preview_fd_ruleset,
         contest_windows,
+        contest_calendar_between,
         list_contests,
         contest_domains,
         list_custom_contests,
@@ -71023,6 +71134,43 @@ mod tests {
                 "{n} lost:\n{text}"
             );
         }
+    }
+
+    /// ⭐ The Calendar screen's answer: both kinds of contest in one list, told apart, each run once,
+    /// the first weekend of January 2027 as the sponsors have it.
+    #[test]
+    fn the_calendar_answers_both_kinds_of_contest() {
+        // 2027-01-02 00:00 to 2027-01-08 00:00 UTC.
+        let (from, to) = (1_798_848_000, 1_799_366_400);
+        let got = super::contest_calendar_between(from, to);
+        let contest = |id: &str| got.contests.iter().find(|c| c.id == id).unwrap();
+        let runs = |id: &str| {
+            let of = got.runs.iter().filter(|r| r.id == id);
+            of.map(|r| (r.start_unix, r.end_unix, r.published))
+                .collect::<Vec<_>>()
+        };
+        let sat_1800 = from + 18 * 3600;
+        let roundup = contest("arrlrtty");
+        assert!(roundup.logged && roundup.url.starts_with("https://"));
+        assert_eq!(roundup.name, "ARRL RTTY Roundup");
+        assert_eq!(runs("arrlrtty"), [(sat_1800, sat_1800 + 30 * 3600, false)]);
+        let kids = contest("arrl_kids_day_jan");
+        assert!(!kids.logged && !kids.quote.is_empty() && !kids.read.is_empty());
+        assert_eq!(runs("arrl_kids_day_jan").len(), 1);
+        // A weekly test is one contest with each of its sessions.
+        assert_eq!(runs("cwt").len(), 4);
+        assert_eq!(got.contests.iter().filter(|c| c.id == "cwt").count(), 1);
+        for r in &got.runs {
+            assert!(r.start_unix < to && r.end_unix > from, "{}", r.id);
+            contest(&r.id);
+        }
+        // A VHF contest says its bands, though its rules name them only by their points.
+        let all = super::contest_calendar_between(from, from + 365 * 86_400);
+        let vhf = all.contests.iter().find(|c| c.id == "arrlvhf_jan").unwrap();
+        assert!(vhf.bands.iter().any(|b| b == "2m") && !vhf.bands.iter().any(|b| b == "10m"));
+        // However far it is asked, the answer covers at most 400 days.
+        let far = super::contest_calendar_between(from, u64::MAX);
+        assert!(far.runs.iter().all(|r| r.start_unix < from + 400 * 86_400));
     }
 
     /// ⭐ An operator's own contest is listed with its window, as every rules-data contest is.
