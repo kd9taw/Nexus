@@ -15,13 +15,16 @@
 //! ITU-R P.843-1, "Communication by meteor-burst propagation" (1997), cited below as P.843 with its
 //! equation numbers. The sporadic sources: M. D. Campbell-Brown, Icarus 196 (2008), table 1. The
 //! showers' dates, radiants and rates: the International Meteor Organization's 2027 Meteor Shower
-//! Calendar. The count of mirror points in a cell ([`Link::new`]) is this module's own derivation.
+//! Calendar. That a trail's density goes as the cosine of its meteor's angle from overhead: T. R.
+//! Kaiser, Monthly Notices of the RAS 114 (1954) 39 and 121 (1960) 284. The count of mirror points in
+//! a cell ([`Link::new`]) is this module's own derivation.
 //!
 //! **Three numbers are this module's own judgment, not a source's:** a tenth of the sporadic meteors
 //! come from everywhere ([`DIFFUSE_SHARE`], which holds the contrast of a day near the published
-//! 4 to 6); the southern sources mirror the northern ones, which the radar could not see; and how a
-//! shower's visual rate carries over to radio ([`RADIO_FAINTER_MAG`]), good to a factor of two or
-//! three. So a shower's hours can be told and its size cannot.
+//! 4 to 6); the southern sources mirror the northern ones, because that radar, far north, caught few
+//! of the southern meteors (the paper does not compare its raw north and south; corrected, its two apex
+//! sources are equal); and how a shower's visual rate carries over to radio ([`RADIO_FAINTER_MAG`]),
+//! good to a factor of two or three. So a shower's hours can be told and its size cannot.
 //!
 //! **What it never says.** No pings an hour and no percentages: an hour is only compared with the best
 //! hour of the same day. The antennas are a stand-in, a small Yagi 10 m up at both ends, which reads
@@ -56,7 +59,7 @@ const DIFFUSE_SHARE: f64 = 0.10;
 
 struct Shower {
     name: &'static str,
-    /// The sun's ecliptic longitude at the peak (degrees).
+    /// The sun's ecliptic longitude at the peak (degrees), for the equinox of 2000 as in the calendar.
     peak: f64,
     /// The radiant's right ascension and declination (degrees).
     ra: f64,
@@ -78,12 +81,15 @@ const fn shower(name: &'static str, peak: f64, ra: f64, dec: f64, zhr: f64, r: f
     }
 }
 
-/// The eight showers the Band ladder names, and the Arietids, which come by day.
-const SHOWERS: [Shower; 9] = [
+/// The big showers, by one rule: the calendar's working list (its table 5) gives a rate of 10 or more
+/// and a peak. That leaves out one shower at 10, the Puppid-Velids, whose date there is "not
+/// necessarily a true maximum", and those that come only in some years, which have no rate.
+const SHOWERS: [Shower; 10] = [
     shower("Quadrantids", 283.15, 230.0, 49.0, 80.0, 2.1),
     shower("Lyrids", 32.32, 271.0, 34.0, 18.0, 2.1),
     shower("Eta Aquariids", 45.5, 338.0, -1.0, 50.0, 2.4),
     shower("Arietids", 76.7, 43.0, 24.0, 30.0, 2.8),
+    shower("Southern Delta Aquariids", 128.0, 340.0, -16.0, 25.0, 2.5),
     shower("Perseids", 140.0, 48.0, 58.0, 110.0, 2.2),
     shower("Orionids", 208.0, 95.0, 16.0, 20.0, 2.5),
     shower("Leonids", 235.27, 152.0, 22.0, 15.0, 2.5),
@@ -92,6 +98,8 @@ const SHOWERS: [Shower; 9] = [
 ];
 /// A shower counts within this much solar longitude of its peak: about a day.
 const SHOWER_WINDOW_DEG: f64 = 1.0;
+/// How far the equinox moves along the ecliptic in a day (degrees): 1.397 a century.
+const PRECESSION_DEG_PER_DAY: f64 = 1.397 / 36_525.0;
 /// The radius a shower's radiant is given (degrees).
 const SHOWER_RADIUS_DEG: f64 = 5.0;
 /// All the sporadics in a shower's units: the calendar gives the antihelion source a rate of 4, and
@@ -338,7 +346,8 @@ impl Link {
             let first = trails.len();
             for &(sin, cos) in &directions {
                 let from = mix(e1, cos, e2, sin);
-                // The meteor comes from above the horizon, and a steeper one leaves a denser trail.
+                // The meteor comes from above the horizon, and a steeper one leaves a denser trail
+                // (Kaiser).
                 let steep = dot(from, up);
                 if steep <= 0.0 {
                     continue;
@@ -514,8 +523,11 @@ fn sky_at(unix: i64) -> Vec<Radiant> {
             shower: None,
         }
     }));
-    let near =
-        |s: &&Shower| ((sun - s.peak + 540.0).rem_euclid(360.0) - 180.0).abs() <= SHOWER_WINDOW_DEG;
+    // The sun's longitude is of date and the calendar's are for the equinox of 2000.
+    let sun_2000 = sun - PRECESSION_DEG_PER_DAY * (unix as f64 / 86_400.0 - 10_957.5);
+    let near = |s: &&Shower| {
+        ((sun_2000 - s.peak + 540.0).rem_euclid(360.0) - 180.0).abs() <= SHOWER_WINDOW_DEG
+    };
     sky.extend(SHOWERS.iter().filter(near).map(|s| Radiant {
         at: Some((
             earth(direction(s.dec, s.ra)),
@@ -854,6 +866,118 @@ mod tests {
         assert_eq!(b.turn, None);
         assert_eq!(b.hours[0].word, HourWord::Good);
         assert_eq!(b.hours[4].word, HourWord::Poor);
+    }
+
+    /// The first and the last half hour from `from` on in which this shower counts.
+    fn window(name: &str, from: i64) -> (i64, i64) {
+        let counted: Vec<i64> = (0..30 * 48)
+            .map(|k| from + k * 1800)
+            .filter(|t| {
+                let sky = sky_at(*t);
+                sky.iter().any(|r| r.shower.is_some_and(|s| s.name == name))
+            })
+            .collect();
+        (counted[0], counted[counted.len() - 1])
+    }
+
+    #[test]
+    fn a_shower_counts_from_a_day_before_to_a_day_after_the_hour_the_calendar_prints() {
+        // The hours of the peaks (UTC) as the IMO's 2027 Meteor Shower Calendar prints them, to the
+        // nearest hour. Its hour for the Eta Aquariids is left out: it is six hours from the
+        // longitude printed beside it.
+        for (name, month, day, hour) in [
+            ("Quadrantids", 1, 4, 3),
+            ("Lyrids", 4, 23, 2),
+            ("Perseids", 8, 13, 8),
+            ("Leonids", 11, 18, 6),
+            ("Geminids", 12, 14, 20),
+            ("Ursids", 12, 23, 4),
+        ] {
+            let peak = at(2027, month, day, hour);
+            let (first, last) = window(name, peak - 15 * 86_400);
+            let (before, after) = ((peak - first) / 3600, (last - peak) / 3600);
+            assert!(
+                (22..=26).contains(&before) && (22..=26).contains(&after),
+                "{name}: {before} h before the peak to {after} h after"
+            );
+        }
+    }
+
+    #[test]
+    fn the_calendars_longitudes_stay_those_of_the_year_2000() {
+        // The equinox moves 0.70 degrees along the ecliptic in 50 years, which the sun takes 17 hours over.
+        for (year, moved) in [(2000, 0.0), (2050, 0.70)] {
+            let (first, last) = window("Geminids", at(year, 12, 1, 0));
+            let of_date = sun_at((first + last) / 2).ecliptic_lon_deg;
+            assert!(
+                (of_date - 262.2 - moved).abs() < 0.05,
+                "{year}: {of_date:.2}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_night_after_the_perseids_peak_still_has_their_hours() {
+        // The peak is 13 August about 08 UTC.
+        let ask = |day, hour| {
+            let (me, dx) = (grid("EN52"), grid("FM18"));
+            meteor_hours(me, dx, MeteorBand::Two, at(2027, 8, day, hour)).unwrap()
+        };
+        let evening = ask(13, 20);
+        let best: Vec<i64> = evening
+            .hours
+            .iter()
+            .filter(|h| h.word == HourWord::Best)
+            .map(|h| (h.unix / 3600) % 24)
+            .collect();
+        assert_eq!(best, [3, 4, 5, 6, 7]);
+        assert_eq!(ask(14, 0).shower.unwrap().name, "Perseids");
+        assert_eq!(ask(14, 12).shower, None);
+    }
+
+    #[test]
+    fn the_southern_delta_aquariids_are_named_south_of_the_equator() {
+        // Sydney to the north-west, 800 km. At the sun's longitude of 128 degrees a radiant at 340
+        // degrees of right ascension is highest 14 hours after the sun: 02 local solar time, 16 UTC.
+        let start = at(2027, 7, 31, 0);
+        let a = meteor_hours((-33.9, 151.2), (-28.7, 145.3), MeteorBand::Two, start).unwrap();
+        assert_eq!(
+            a.shower,
+            Some(ShowerNote {
+                name: "Southern Delta Aquariids",
+                overhead_unix: Some(start + 16 * 3600),
+            })
+        );
+    }
+
+    #[test]
+    fn every_shower_the_calendar_rates_at_ten_or_more_is_in_the_list_and_no_weaker_one() {
+        // The calendar's working list (table 5) in its order, with the rate at the peak; 0 where it
+        // gives none, for a shower that comes only in some years.
+        const CALENDAR: &str = "Quadrantids 80, Gamma Ursae Minorids 3, Alpha Centaurids 6, \
+            Lyrids 18, Pi Puppids 0, Eta Aquariids 50, Eta Lyrids 3, Arietids 30, June Bootids 0, \
+            July Pegasids 3, July Gamma Draconids 5, Alpha Capricornids 5, \
+            Southern Delta Aquariids 25, Eta Eridanids 3, Perseids 110, Kappa Cygnids 3, \
+            Aurigids 6, September Epsilon Perseids 8, September Lyncids 3, Sextantids 5, \
+            October Camelopardalids 5, Draconids 5, Epsilon Geminids 3, Orionids 20, \
+            Leonis Minorids 2, Southern Taurids 7, Northern Taurids 5, Leonids 15, \
+            Alpha Monocerotids 0, November Orionids 3, Phoenicids 0, Andromedids 5, \
+            Puppid-Velids 10, Monocerotids 3, Sigma Hydrids 7, Geminids 150, Ursids 10, \
+            Comae Berenicids 3";
+        let big: Vec<(&str, f64)> = CALENDAR
+            .split(", ")
+            .map(|row| row.rsplit_once(' ').unwrap())
+            .map(|(name, rate)| (name, rate.parse().unwrap()))
+            // No peak to be near: the calendar's date for these is "not necessarily a true maximum".
+            .filter(|(name, rate)| *rate >= 10.0 && *name != "Puppid-Velids")
+            .collect();
+        let mut listed: Vec<(&str, f64)> = SHOWERS.iter().map(|s| (s.name, s.zhr)).collect();
+        // The calendar's year begins in January, the longitudes at the March equinox.
+        listed.sort_by(|a, b| {
+            let place = |n: &str| big.iter().position(|(name, _)| *name == n);
+            place(a.0).cmp(&place(b.0))
+        });
+        assert_eq!(listed, big);
     }
 
     #[test]

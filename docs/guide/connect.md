@@ -841,7 +841,9 @@ The answer covers the 24 hours from now:
   the trails and the hour it changes. It says "Point straight at them" unless turning both beams would
   add a quarter or more. Then it gives both headings. A turn helps only if the other station turns too.
 - **The shower.** Within about a day of a big shower's peak, its name and its own hours on this path.
-  They are often not the hours when the shower stands highest, because meteors from overhead give little.
+  Big means that the meteor calendar gives it 10 or more meteors an hour and a firm date for its peak.
+  The hours are often not those when the shower stands highest, because meteors from overhead give
+  little.
 
 In the box, a bar for each UTC hour shows the whole day, with the side under it. Point at a bar to read
 its hour. The card beside a call has the distance, the hours, the side and the heading.
