@@ -903,7 +903,8 @@ pub struct JttyTxState {
     pub refusal: Option<String>,
     /// The Tx offset, Hz (WSJT-X's Tx spin box for JTTY).
     pub tx_hz: f32,
-    /// The contest serial number (`%E` / `%N`).
+    /// The serial number the next send carries (`%N`, and `%E` outside a contest): the contest
+    /// log's in a contest that sends one, else JTTY's own.
     pub serial: u32,
     /// JTTY audio is on the air.
     pub sending: bool,
@@ -923,8 +924,11 @@ pub struct JttyTxState {
     pub log_prompt: Option<JttyLogPrompt>,
     /// WSJT-X's "Message style": which of the two F-key sets F1-F8 send.
     pub style: crate::settings::JttyMessageStyle,
-    /// The eight templates F1-F8 send in that style (the keys' captions).
+    /// The eight templates F1-F8 send in that style: the messages Edit keys edits.
     pub fkeys: Vec<String>,
+    /// The keys' captions: the templates, in a contest with the exchange they send in place of
+    /// `%E`.
+    pub fkey_captions: Vec<String>,
 }
 
 /// WSJT-X's Log QSO prompt after a JTTY send starting "TU " goes out (`logQSOTimer`): whom the

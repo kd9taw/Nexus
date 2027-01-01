@@ -2938,7 +2938,8 @@ export interface JttyTxState {
   refusal: string | null
   /** The Tx frequency, Hz. */
   txHz: number
-  /** The contest serial number. */
+  /** The serial number the next send carries: the contest log's in a contest that sends one, else
+   *  JTTY's own. */
   serial: number
   /** JTTY audio is on the air. */
   sending: boolean
@@ -2960,8 +2961,11 @@ export interface JttyTxState {
   /** WSJT-X's "Message style": which of the two F-key sets F1-F8 send. Absent in an older
    *  fixture, which reads as Contest. */
   style?: JttyMessageStyle
-  /** The eight templates F1-F8 send in that style: the keys' captions. */
+  /** The eight templates F1-F8 send in that style: the messages Edit keys edits. */
   fkeys?: string[]
+  /** The keys' captions: the templates, in a contest with the exchange they send in place of `%E`.
+   *  Absent in an older fixture, which shows the templates. */
+  fkeyCaptions?: string[]
 }
 
 /** The Log QSO prompt after a JTTY "TU " send (`tempo_app::dto::JttyLogPrompt`). */

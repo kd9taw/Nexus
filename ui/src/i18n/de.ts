@@ -10098,6 +10098,7 @@ export const DE: PartialCatalog = {
   "jtty.hisCall.placeholder": "Call",
   "jtty.hisCall.aria": "Rufzeichen der Gegenstation (%H)",
   "jtty.serial.title": "Contest-Seriennummer (%E). Sie zählt nach einer Nachricht weiter, die mit TU beginnt, wie in WSJT-X.",
+  "jtty.serial.contest.title": "Contest-Seriennummer. In diesem Contest zählt sie das Contest-Log: Sie zählt weiter, wenn du einen Kontakt loggst.",
   "jtty.serial.aria": "Seriennummer",
   "jtty.live.on.label": "Live",
   "jtty.live.on.title": "Live-Aussendung starten: Die Eingabe geht beim Tippen hinaus, Füllzeichen halten den Sender dazwischen (Alt+J in WSJT-X)",

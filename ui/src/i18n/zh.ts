@@ -11107,6 +11107,7 @@ export const ZH: PartialCatalog = {
   "jtty.hisCall.placeholder": "呼号",
   "jtty.hisCall.aria": "对方呼号（%H）",
   "jtty.serial.title": "竞赛序号（%E）。与 WSJT-X 一致，在以 TU 开头的消息之后它才前进。",
+  "jtty.serial.contest.title": "竞赛序号。本竞赛中由竞赛日志计数：记录一次通联后前进。",
   "jtty.serial.aria": "序号",
   "jtty.live.on.label": "实时",
   "jtty.live.on.title": "开始实时发射：你输入什么就发什么，中间由填充内容维持发射（WSJT-X 的 Alt+J）",

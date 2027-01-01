@@ -10,7 +10,8 @@
 //
 // `?edit=1` presses Edit keys once the dock is drawn. `&control=1` is the CONTROL: a box laid over the
 // Messages box and the prompt's Log QSO, which the probe must see as covered. `&zoom=<n>` sets the UI scale
-// (`--ui-zoom`): the app's own fit on the floor screen is 0.65. `&reach=1` judges the parts as the operator reaches
+// (`--ui-zoom`): the app's own fit on the floor screen is 0.65. `&contest=1` gives the keys Winter Field Day's
+// captions, as the engine sends them: F2's and F8's must be whole, not cut at the key's edge. `&reach=1` judges the parts as the operator reaches
 // them on a frame taller than its window: on screen and topmost at SOME position of the frame's own scroll (a folded
 // dock's rows are the frame's flow items); the send line's Live and Esc Stop are still judged where they stand. `&hide=1` is the REACH CONTROL: the prompt's words
 // left unpainted, which no scroll can bring on screen.
@@ -28,6 +29,7 @@ const params = new URLSearchParams(location.search)
 const control = params.get('control') === '1'
 const edit = params.get('edit') === '1'
 const reach = params.get('reach') === '1'
+const contest = params.get('contest') === '1'
 if (params.get('zoom')) document.documentElement.style.setProperty('--ui-zoom', params.get('zoom')!)
 if (params.get('hide') === '1') document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.jtty-log-prompt [role="status"] { visibility: hidden }' }))
 
@@ -69,6 +71,7 @@ const STATE: JttyState = {
     logPrompt: { id: 1, call: 'W1AW', serial: 7, atUtcMs: NOW, replaced: 'K1ABC' },
     style: 'contest',
     fkeys: ['CQ %M CQ', '%H %E', '%H TU CQ %M CQ', '%M', '%H', 'TU NOW %Q %E', '%H AGN?', '%E'],
+    ...(contest ? { fkeyCaptions: ['CQ %M CQ', '%H 2O WI', '%H TU CQ %M CQ', '%M', '%H', 'TU NOW %Q 2O WI', '%H AGN?', '2O WI'] } : {}),
   },
 }
 
@@ -168,7 +171,9 @@ function measure() {
   const esc = parts.escStop as Element | null
   seen.promptInLogBox = prompt?.closest('.kbd-dock .kbd-log') != null
   seen.liveBesideEscStop = live != null && esc != null && live.nextElementSibling === esc && live.closest('.cockpit-txdock-keep') != null
-  return { viewport: document.documentElement.dataset.viewport, keys: (parts.keys as Element[]).length, seen, refused: [...refused] }
+  // The eight keys' captions, each whole or cut at its key's edge (an ellipsis).
+  const captions = [...(dock?.querySelectorAll('.jtty-macros .cw-macro-label') ?? [])].map((l) => ({ text: l.textContent, whole: l.scrollWidth <= l.clientWidth }))
+  return { captions, viewport: document.documentElement.dataset.viewport, keys: (parts.keys as Element[]).length, seen, refused: [...refused] }
 }
 ;(window as unknown as { __jttyProbe: () => unknown }).__jttyProbe = () => (document.querySelector('.jtty-log-prompt') ? measure() : null)
 

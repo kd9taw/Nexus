@@ -535,6 +535,8 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     if (Number.isFinite(v) && Math.round(v) !== txHz) commitTx(v)
   }
   const [serialDraft, setSerialDraft] = useState<string | null>(null)
+  // In a contest that sends a serial the contest log gives the number: the box shows it, and is not typed in.
+  const contestSerial = snap?.fieldDay?.sendsSerial === true
   const commitSerial = () => {
     if (serialDraft == null) return
     const v = Math.round(Number(serialDraft))
@@ -568,6 +570,8 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // press, so a key sends what it shows. Editing never sends.
   const style: JttyMessageStyle = tx?.style ?? 'contest'
   const fkeys = tx?.fkeys ?? FKEY_DEFAULTS[style]
+  // What the keys show: in a contest the exchange itself, as the engine sends it, in place of `%E`.
+  const captions = tx?.fkeyCaptions ?? fkeys
   const [editingKeys, setEditingKeys] = useState(false)
   editingRef.current = editingKeys
   const [keyDrafts, setKeyDrafts] = useState<Record<number, string>>({})
@@ -1011,6 +1015,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           <div className="cw-macros rtty-macros jtty-macros dock-fkeys" role="group" aria-label={t('jtty.macros.aria')}>
             {FKEY_NAMES.map((name, i) => {
               const template = fkeys[i] ?? ''
+              const caption = captions[i] ?? template
               return editingKeys ? (
                 <label key={name} className="jtty-fkey-edit">
                   <span className="cw-macro-key">{name}</span>
@@ -1037,10 +1042,10 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
                   className={`cw-macro${template.trim() ? '' : ' rtty-macro-empty'}`}
                   onClick={() => sendFkey(i + 1)}
                   disabled={!template.trim()}
-                  title={template.trim() ? t('jtty.fkey.title', { key: name, template }) : t('jtty.fkey.empty.title', { key: name })}
+                  title={template.trim() ? t('jtty.fkey.title', { key: name, template: caption }) : t('jtty.fkey.empty.title', { key: name })}
                 >
                   <span className="cw-macro-key">{name}</span>
-                  <span className="cw-macro-label">{template.trim() ? template : t('jtty.fkey.empty.label')}</span>
+                  <span className="cw-macro-label">{template.trim() ? caption : t('jtty.fkey.empty.label')}</span>
                 </button>
               )
             })}
@@ -1061,7 +1066,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
             />
     </>
   const jttyFixed = <>
-            <label className="jtty-serial" title={t('jtty.serial.title')}>
+            <label className="jtty-serial" title={contestSerial ? t('jtty.serial.contest.title') : t('jtty.serial.title')}>
               <span>{SERIAL_LABEL}</span>
               <input
                 className="settings-input jtty-serial-input"
@@ -1070,6 +1075,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
                 max={SERIAL_MAX}
                 step={1}
                 aria-label={t('jtty.serial.aria')}
+                disabled={contestSerial}
                 value={serialDraft ?? String(serial)}
                 onFocus={() => setSerialDraft(String(serial))}
                 onChange={(e) => setSerialDraft(e.target.value)}

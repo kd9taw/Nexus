@@ -11109,6 +11109,7 @@ export const ZH_HANT: PartialCatalog = {
   "jtty.hisCall.placeholder": "呼號",
   "jtty.hisCall.aria": "對方呼號（%H）",
   "jtty.serial.title": "競賽序號（%E）。與 WSJT-X 一致，在以 TU 開頭的訊息之後它才前進。",
+  "jtty.serial.contest.title": "比賽序號。本比賽由比賽日誌計數：記錄一次通聯後前進。",
   "jtty.serial.aria": "序號",
   "jtty.live.on.label": "即時",
   "jtty.live.on.title": "開始即時發射：你輸入什麼就發什麼，中間由填充內容維持發射（WSJT-X 的 Alt+J）",

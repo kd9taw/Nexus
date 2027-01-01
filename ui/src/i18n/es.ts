@@ -7107,6 +7107,7 @@ export const ES: PartialCatalog = {
   "jtty.hisCall.placeholder": "Call",
   "jtty.hisCall.aria": "Indicativo de la otra estación (%H)",
   "jtty.serial.title": "Número de serie del concurso (%E). Avanza tras un mensaje que empieza por TU, como en WSJT-X.",
+  "jtty.serial.contest.title": "Número de serie del concurso. En este concurso lo lleva el registro del concurso: avanza cuando registras un contacto.",
   "jtty.serial.aria": "Número de serie",
   "jtty.live.on.label": "En directo",
   "jtty.live.on.title": "Iniciar una transmisión en directo: lo que escribes sale mientras lo escribes, y el relleno mantiene el transmisor entre medias (Alt+J de WSJT-X)",

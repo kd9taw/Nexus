@@ -93,14 +93,17 @@ The dock at the bottom of the screen is WSJT-X's JTTY transmitter.
   `CQ %M %G`, F7 and F8 empty). Click one or press its key. **Edit keys** turns the eight keys
   into their messages to edit, as WSJT-X's message boxes; each set keeps its own, and
   **Defaults** puts the set back to WSJT-X's. While you edit, F1 to F8 send nothing and say so;
-  they send again once you finish. A message in one of WSJT-X's contest forms (the
+  they send again once you finish. In a contest a key shows the exchange itself where `%E`
+  stands (`%H 2O WI`), which is what it sends. A message in one of WSJT-X's contest forms (the
   defaults, `%H %G`, `599 %G`, `%H 599 %N`, `TU NOW %Q 599 %N`, `599 %N`, `%G`, and a request
   such as `AGN?`, `NR?` or `QSL TU`) goes in JTTY's compact form; a call in it must be a standard
   callsign, and a key whose call is not one is refused, never sent as text. Any other message
   goes as text, as typed text does.
 - **The Call box** — the other station. Clicking a confirmed call in a pane fills it.
 - **The serial number** — what `%E` and `%N` send outside a contest, `001` and up. It moves on
-  by one when a message starting `TU` goes out, as in WSJT-X, and is kept between sessions.
+  by one when a message starting `TU` goes out, as in WSJT-X, and is kept between sessions. In a
+  contest that sends a serial number the contest log counts instead: the box shows its number and
+  cannot be typed in.
 - **Live** — keeps the transmitter up while you type: your words go out as you finish them, and
   JTTY's filler holds the carrier between them. **Sign off** sends `DE <your call> K` and ends it.
   A live session ends at ten minutes whatever you are typing.
@@ -122,9 +125,19 @@ transmission never counts as hearing a station.
 
 In **ARRL Field Day**, `%E` is your class and section, and F2, F6 and F8 send them in JTTY's
 compact exchange form, as WSJT-X does in its Field Day mode. **Winter Field Day** allows JTTY
-for 2027. Its classes (H, I, O and M) do not fit that form, so type the exchange out
-(`K1ABC 1O WI`): it goes as text, and a WSJT-X station reads it the same way. In any other
-contest, `%E` is the serial number.
+for 2027, and the same keys send its class and section (`K1ABC 2O WI`). Its classes (H, I, O
+and M) do not fit the compact form, so it goes as text, and a WSJT-X station reads it the same
+way.
+
+In every other contest, F2, F6 and F8 send that contest's exchange, the one the RTTY and PSK keys
+send: your grid in a VHF contest, `599` and your state in a state QSO party. Where it is `599` and
+a serial number, the number is the contest log's own, and it reads `599 001`. `%E` in a message you
+write yourself is the exchange without the `599`. F6 (`TU NOW`) gives the next station the number
+of the contact you are in, as WSJT-X does: in a contest with serial numbers, log first and answer
+with F2.
+
+With Contest mode on and no exchange to send (the class or section is empty, or another screen
+took Nexus out of the contest), these keys send nothing and say so.
 
 ## Calls you can click
 
