@@ -8,14 +8,19 @@
 // ticks are technical tokens and stay here; every word is a catalog entry.
 import { useMemo } from 'react'
 import { sampleLut } from '../colormaps'
+import { needColor } from '../features/mapMarks'
 import { t } from '../i18n'
+import type { NeedTag } from '../types'
 
 /** `reach`: the Reach from here rings are drawn, so the legend says what they are, and that they are modelled.
  *  `glow`: the 3-D globe's stations are soft light, not dots, so each color's sample is a small glow there. */
 export function MapLegend({ reach = false, glow = false }: { reach?: boolean; glow?: boolean } = {}) {
-  const dot = (hex: string) => (
-    <span className={glow ? 'map-legend-dot glow' : 'map-legend-dot'} style={{ background: glow ? `radial-gradient(circle, ${hex} 0 18%, transparent 72%)` : hex }} />
-  )
+  const dot = (tag: NeedTag) => {
+    const hex = needColor(tag)!
+    // "Confirm" is gray, as worked is: an open ring, the mark the flat map draws for it.
+    const flat = tag === 'Confirm' ? { background: 'transparent', boxShadow: `inset 0 0 0 2px ${hex}` } : { background: hex }
+    return <span className={glow ? 'map-legend-dot glow' : 'map-legend-dot'} style={glow ? { background: `radial-gradient(circle, ${hex} 0 18%, transparent 72%)` } : flat} />
+  }
   const stops = useMemo(() => {
     return Array.from({ length: 6 }, (_, i) => {
       const [r, g, b] = sampleLut('inferno', i / 5)
@@ -25,19 +30,20 @@ export function MapLegend({ reach = false, glow = false }: { reach?: boolean; gl
   return (
     <div className="map-legend" aria-hidden="true">
       <span className="map-key">
-        {dot('#ff5d8f')}
+        {dot('NewEntity')}
         <span>{t('map.legend.newDxcc')}</span>
       </span>
       <span className="map-key">
-        {dot('#f5a524')}
+        {dot('NewBand')}
         <span>{t('map.legend.newBand')}</span>
       </span>
       <span className="map-key">
-        {dot('#b07cff')}
+        {dot('NewZone')}
+        {dot('NewMode')}
         <span>{t('map.legend.zoneMode')}</span>
       </span>
       <span className="map-key">
-        {dot('#4ea3ff')}
+        {dot('Confirm')}
         <span>{t('map.legend.confirm')}</span>
       </span>
       <span className="map-key">

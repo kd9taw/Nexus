@@ -46,7 +46,8 @@ import {
   saveMapStyle,
   useMapStyle,
 } from './mapStyle'
-import { BAND_COLOR, GETTING_OUT, GREYLINE_INK, NIGHT_INK, PATH_RX, needColor, nightShadeFor } from '../components/MapView'
+import { BAND_COLOR, GETTING_OUT, GREYLINE_INK, NIGHT_INK, PATH_RX, nightShadeFor } from '../components/MapView'
+import { needColor } from './mapMarks'
 import type { NeedTag } from '../types'
 
 beforeEach(() => localStorage.clear())

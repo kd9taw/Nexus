@@ -84,7 +84,7 @@ vi.mock('react-globe.gl', async () => {
 import Globe3D from './Globe3D'
 import * as ReactGlobe from 'react-globe.gl'
 import * as THREE from 'three'
-import { needColor } from './MapView'
+import { needColor } from '../features/mapMarks'
 import { bandColor } from '../bandColors'
 import { auroraCurtainInks } from '../alertColors'
 import { AMBIENT_RATES, CURTAIN_TALL } from '../features/globeLight'
@@ -357,7 +357,7 @@ describe('the key under the globe', () => {
   it('shows each station color as a small glow, the mark the globe draws, not as a dot', async () => {
     const r = await mount({ stations: ROSTER })
     const samples = [...r.container.querySelectorAll('.globe3d-keys .map-legend-dot')]
-    expect(samples).toHaveLength(5)
+    expect(samples).toHaveLength(6) // zone and mode are a pair
     for (const s of samples) expect(s.classList.contains('glow')).toBe(true)
     expect((samples[0] as HTMLElement).style.background).toContain('radial-gradient')
   })

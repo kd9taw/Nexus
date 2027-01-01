@@ -1,5 +1,5 @@
 // WHAT THE FLAT MAPS AND THE 3-D GLOBE SHOW ALIKE about a station's mark. Both call these, so the two cannot drift.
-import type { GridRarity, Presence } from '../types'
+import type { GridRarity, NeedTag, Presence } from '../types'
 
 /** How much of its light a decoded station keeps by when it was last heard. */
 export const presenceFade = (p: Presence) => (p === 'idle' ? 0.75 : p === 'stale' ? 0.5 : 1)
@@ -22,3 +22,28 @@ export function drawRarityRing(ctx: CanvasRenderingContext2D, x: number, y: numb
   ctx.stroke()
   ctx.setLineDash([])
 }
+
+/** Need tier → a dot color (matches the decode/roster palette). `null` = no
+ * specific need (fall back to worked/SNR coloring). */
+export function needColor(tag: NeedTag | undefined): string | null {
+  // Matches the shared --need-* palette (styles.css) so the map, roster, and
+  // decode feed speak ONE color language for what's needed.
+  switch (tag) {
+    case 'NewEntity':
+      return '#f23ec0' // magenta — all-time-new one (ATNO)
+    case 'NewIota':
+      return '#fb7185' // coral — new IOTA island group
+    case 'NewZone':
+      return '#c084fc' // violet — new zone
+    case 'NewBand':
+      return '#f59e0b' // orange — new band-slot
+    case 'NewMode':
+      return '#22d3ee' // cyan — new mode
+    case 'Confirm':
+      return '#9ca3af' // grey — worked, needs a confirmation
+    default:
+      return null
+  }
+}
+/** The needs, the strongest first: which one a place with several shows. */
+export const NEED_ORDER: readonly NeedTag[] = ['NewEntity', 'NewIota', 'NewZone', 'NewBand', 'NewMode', 'Confirm']

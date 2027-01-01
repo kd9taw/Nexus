@@ -47,7 +47,7 @@ import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from '.
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
 import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
-import { drawRarityRing, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
+import { drawRarityRing, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
@@ -420,29 +420,6 @@ const SUN_FADE = 'rgba(255, 170, 60, 0)'
 const FULL_KEY = 'nexus.connect.mapfull'
 function loadFull(): boolean {
   return surfaceHasOwn(FULL_KEY) && surfaceGet(FULL_KEY) === '1'
-}
-
-/** Need tier → a dot color (matches the decode/roster palette). `null` = no
- * specific need (fall back to worked/SNR coloring). */
-export function needColor(tag: NeedTag | undefined): string | null {
-  // Matches the shared --need-* palette (styles.css) so the map, roster, and
-  // decode feed speak ONE color language for what's needed.
-  switch (tag) {
-    case 'NewEntity':
-      return '#f23ec0' // magenta — all-time-new one (ATNO)
-    case 'NewIota':
-      return '#fb7185' // coral — new IOTA island group
-    case 'NewZone':
-      return '#c084fc' // violet — new zone
-    case 'NewBand':
-      return '#f59e0b' // orange — new band-slot
-    case 'NewMode':
-      return '#22d3ee' // cyan — new mode
-    case 'Confirm':
-      return '#9ca3af' // grey — worked, needs a confirmation
-    default:
-      return null
-  }
 }
 
 /** Each layer's NAME, looked up when the panel renders rather than at import — the

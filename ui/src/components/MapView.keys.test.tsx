@@ -30,6 +30,8 @@ vi.mock('../api', () => ({
 }))
 
 import { MapView } from './MapView'
+import { MapLegend } from './MapLegend'
+import { needColor } from '../features/mapMarks'
 
 class RO {
   observe() {}
@@ -67,14 +69,15 @@ describe('the keys under the map', () => {
     }
   })
 
-  it('every sample is in a group of its own with its words', async () => {
+  it('every sample is in a group of its own with its words, zone and mode as a pair', async () => {
     const c = await mount({ muf: { visible: true }, reach: { visible: true } })
     const samples = [...c.querySelectorAll('.map-legend-dot, .map-legend-line, .map-legend-bar')]
-    expect(samples).toHaveLength(10)
+    expect(samples).toHaveLength(11)
     for (const s of samples) {
       const group = s.closest('.map-key')
       expect(group, `${s.className} stands alone`).not.toBeNull()
-      expect(group!.querySelectorAll('.map-legend-dot, .map-legend-line, .map-legend-bar')).toHaveLength(1)
+      const both = group!.textContent === EN['map.legend.zoneMode']
+      expect(group!.querySelectorAll('.map-legend-dot, .map-legend-line, .map-legend-bar')).toHaveLength(both ? 2 : 1)
       expect(group!.textContent!.trim()).not.toBe('')
     }
   })
@@ -89,6 +92,40 @@ describe('the keys under the map', () => {
     expect(off.querySelector('.map-legend')).not.toBeNull()
     expect(off.querySelector('.map-legend-line.reach, .map-legend-line.skip')).toBeNull()
     expect(off.querySelector('.muf-legend')).toBeNull()
+  })
+})
+
+// THE KEY'S COLORS ARE THE MAP'S: both read `needColor`, so the two cannot part. "Confirm" is gray, as worked is, so
+// its sample is the open ring the flat map draws.
+describe('the need colors in the key are the map’s own', () => {
+  const inkOf = (css: string) => {
+    const e = document.createElement('i')
+    e.style.color = css
+    return e.style.color
+  }
+  const samples = (c: HTMLElement, words: string) => {
+    const key = [...c.querySelectorAll('.map-key')].find((k) => k.textContent === words)
+    return [...key!.querySelectorAll<HTMLElement>('.map-legend-dot')].map((s) => s.style.background + s.style.boxShadow)
+  }
+  const KEY = { 'map.legend.newDxcc': ['NewEntity'], 'map.legend.newBand': ['NewBand'], 'map.legend.zoneMode': ['NewZone', 'NewMode'], 'map.legend.confirm': ['Confirm'] } as const
+  for (const glow of [false, true])
+    it(glow ? 'on the 3-D globe, as glows' : 'on the flat maps, as dots', () => {
+      const { container } = render(<MapLegend glow={glow} />)
+      for (const [words, tags] of Object.entries(KEY)) {
+        const seen = samples(container, EN[words as keyof typeof KEY])
+        expect(seen, words).toHaveLength(tags.length)
+        tags.forEach((tag, i) => {
+          const ink = needColor(tag)!
+          expect(seen[i].split(ink).join(inkOf(ink)), `${words}: ${tag}`).toContain(inkOf(ink))
+        })
+      }
+    })
+
+  it('confirm is an open ring on the flat maps, and no other sample is', () => {
+    const { container } = render(<MapLegend />)
+    const rings = [...container.querySelectorAll<HTMLElement>('.map-legend-dot')].filter((s) => s.style.boxShadow.includes('inset'))
+    expect(rings.map((s) => s.closest('.map-key')!.textContent)).toEqual([EN['map.legend.confirm']])
+    expect(rings[0].style.background).toBe('transparent')
   })
 })
 
