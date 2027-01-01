@@ -341,30 +341,26 @@ fn a_weak_plain_tempo_decode_is_not_marked() {
 }
 
 /// JS8 has no a-priori decodes, and JS8Call marks by quality alone: its `?` stays. (Its spots go
-/// another way, so `spotted` says nothing here.)
+/// another way, never through `build_spot`, so `spotted` says nothing here.)
 #[test]
 fn a_weak_js8_decode_keeps_its_mark() {
     let js8 = |qual| told(cq_in(ModeKind::JS8_NORMAL, 0, qual));
-    assert_eq!(
-        js8(0.10),
-        Told {
-            spotted: true,
-            ..MARKED
-        }
-    );
+    assert_eq!(js8(0.10), MARKED);
     assert_eq!(js8(0.17), PLAIN, "CONTROL: at the line");
 }
 
 /// A line another program marked, heard over UDP, keeps the mark it came with, on the list and
-/// when it is passed on. Its spot is as it was.
+/// when it is passed on, and is not spotted, as that program itself does not (`pskPost`,
+/// mainwindow.cpp:7567). In Q65 too: a mark WSJT-X does not print there was put there by a program
+/// that meant it.
 #[test]
-fn a_mark_another_program_sent_is_kept() {
-    let from_wsjtx = |low_confidence| {
+fn a_mark_another_program_sent_is_kept_and_the_line_is_not_spotted() {
+    let from_another = |mode, low_confidence| {
         let datagram = tempo_net::wsjtx::encode_decode(
             "WSJT-X",
             &WsjtxDecode {
                 low_confidence,
-                ..build_decode("CQ K1ABC FN42", -20, 0.1, 1500.0, "~", 0, false)
+                ..build_decode("CQ K1ABC FN42", -20, 0.1, 1500.0, mode, 0, false)
             },
         );
         let mut src = tempo_core::modes::WsjtxUdpSource::new();
@@ -372,12 +368,9 @@ fn a_mark_another_program_sent_is_kept() {
         let req = tempo_core::modes::DecodeRequest::full_band(&[]);
         tempo_core::modes::SignalSource::decode(&mut src, &req).remove(0)
     };
-    assert_eq!(
-        told(from_wsjtx(true)),
-        Told {
-            spotted: true,
-            ..MARKED
-        }
-    );
-    assert_eq!(told(from_wsjtx(false)), PLAIN, "CONTROL: unmarked");
+    for mode in ["~", "+", ":"] {
+        assert_eq!(told(from_another(mode, true)), MARKED, "{mode}");
+        let unmarked = told(from_another(mode, false));
+        assert_eq!(unmarked, PLAIN, "CONTROL: unmarked, {mode}");
+    }
 }

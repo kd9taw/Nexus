@@ -28836,7 +28836,8 @@ fn build_decode<'a>(
 ///   lib/decoder.f90; `isLowConfidence`, :7567). On an a-priori Q65 or JT65 line WSJT-X prints none
 ///   (`q65_decoded`, lib/decoder.f90:1907-1953; `jt65_decoded`, :1502-1548, where it is for the deep
 ///   search, which Nexus does not run), so those are spotted. With "Enable VHF features" on, where
-///   WSJT-X writes other flags on a JT65 line, Nexus's JT65 makes no a-priori decode;
+///   WSJT-X writes other flags on a JT65 line, Nexus's JT65 makes no a-priori decode. A line
+///   another program sent marked (`Decode::NAP_UNTOLD`) is not spotted in any mode;
 /// - never our own signal heard back: a line holding
 ///   our base call and our grid's first four characters (:7568). WSJT-X tests that with no grid
 ///   set too, where an empty string is in every line; here it needs both;
@@ -28854,12 +28855,15 @@ fn build_spot(
     time_secs: u32,
     me: (&str, &str),
 ) -> Option<Spot> {
-    // `> 0`: a line another program sent already marked (`Decode::NAP_UNTOLD`) is spotted.
-    let wsjtx_marks_none = matches!(
-        d.mode,
-        Some(tempo_core::modes::ModeKind::Q65 { .. } | tempo_core::modes::ModeKind::Jt65 { .. })
-    );
-    if d.nap > 0 && !wsjtx_marks_none && d.low_confidence() {
+    // `> 0`: our own decoder's a-priori line, not one another program marked.
+    let wsjtx_marks_none = d.nap > 0
+        && matches!(
+            d.mode,
+            Some(
+                tempo_core::modes::ModeKind::Q65 { .. } | tempo_core::modes::ModeKind::Jt65 { .. }
+            )
+        );
+    if d.low_confidence() && !wsjtx_marks_none {
         return None;
     }
     let (mycall, mygrid) = me;
