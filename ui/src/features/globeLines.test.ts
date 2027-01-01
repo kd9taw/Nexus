@@ -112,6 +112,39 @@ describe('the colors, and never white', () => {
   })
 })
 
+describe('a full globe is drawn lighter than a few lines', () => {
+  const some = (n: number) => Array.from({ length: n }, (_, i) => line(-40 + i * 1.7, -170 + i * 5.3, i % 2 === 0))
+  const crowd = (mesh: ReturnType<typeof lineMesh>) => mesh.material.uniforms.crowd.value as number
+  it('a few lines have their full strength; sixty, the look’s share of it; between, evenly', () => {
+    const mesh = lineMesh()
+    const [few, many, share] = LINE_LOOK.crowd
+    setLines(mesh, ME, some(few), null)
+    expect(crowd(mesh)).toBe(1)
+    setLines(mesh, ME, some(60), null)
+    expect(crowd(mesh)).toBeCloseTo(share, 6)
+    setLines(mesh, ME, some((few + many) / 2), null)
+    expect(crowd(mesh)).toBeCloseTo((1 + share) / 2, 6)
+    expect(share).toBeGreaterThan(0.4)
+    expect(share).toBeLessThan(1)
+  })
+  it('one that is going does not count, and the last line alone is at full strength again', () => {
+    const mesh = lineMesh()
+    setLines(mesh, ME, some(60), null)
+    expect(setLines(mesh, ME, [BERLIN], 100)).toBe(true)
+    expect(count(mesh)).toBe(61)
+    expect(crowd(mesh)).toBe(1)
+  })
+  it('the strength is a number in the one shader, so a fuller globe compiles nothing', () => {
+    const mesh = lineMesh()
+    expect(mesh.material.fragmentShader).toMatch(/uniform float crowd;/)
+    expect(mesh.material.fragmentShader).toMatch(/\* crowd \*/)
+    const mat = mesh.material, version = mat.version
+    setLines(mesh, ME, some(60), null)
+    expect(mesh.material).toBe(mat)
+    expect(mat.version).toBe(version)
+  })
+})
+
 describe('no two lines in step', () => {
   const far = Array.from({ length: 30 }, (_, i) => line(20 + i * 1.3, -60 + i * 6.1))
   it('each has its own pace, within the look’s, and its own place in it', () => {

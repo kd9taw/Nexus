@@ -40,8 +40,16 @@ export interface SignalLine {
  *     shortest and longest; each line has its own between them.
  *   · `near`: the degrees from my station over which a line comes up to its strength (a short line: under half its
  *     length), so a full fan is no knot there.
+ *   · `crowd`: a full globe is drawn lighter than a few lines, so that a busy band's bundle toward one continent stays
+ *     lines and is no band of color: up to the first count every line has its full strength, from the second on the
+ *     third number's share of it, evenly between.
  */
-export const LINE_LOOK = { rise: 0.07, riseMost: 0.12, px: 1, swellPx: 0.8, rest: 0.36, swell: 0.85, reach: 0.1, pace: [14, 22], near: 9 } as const
+export const LINE_LOOK = { rise: 0.07, riseMost: 0.12, px: 0.75, swellPx: 0.5, rest: 0.3, swell: 0.72, reach: 0.1, pace: [14, 22], near: 9, crowd: [8, 40, 0.6] } as const
+/** The strength of each line when `count` are on the globe (`LINE_LOOK.crowd`). */
+export const crowded = (count: number): number => {
+  const [few, many, share] = LINE_LOOK.crowd
+  return 1 - (1 - share) * Math.min(1, Math.max(0, (count - few) / (many - few)))
+}
 /** The most a line's opacity is, whatever lies on it. */
 export const LINE_CAP = 0.9
 /** Seconds a line takes to come or go. */
@@ -93,6 +101,7 @@ uniform float rest;
 uniform float swell;
 uniform float reach;
 uniform float near;
+uniform float crowd;
 varying vec4 vTint;
 varying vec4 vAt;
 varying vec4 vLife;
@@ -109,7 +118,7 @@ void main() {
   float lift = exp(-pow((way - head) / reach, 2.0));
   float half_ = (px + swellPx * lift) * ratio * 0.5;
   float across = 1.0 - smoothstep(half_ - 0.5, half_ + 0.5, abs(vSide) * vHalf);
-  float a = min(mix(rest, swell, lift) * vTint.a * ends * across * vShown, ${LINE_CAP.toFixed(2)});
+  float a = min(mix(rest, swell, lift) * crowd * vTint.a * ends * across * vShown, ${LINE_CAP.toFixed(2)});
   gl_FragColor = vec4(vTint.rgb * a, a);
 }`
 
@@ -136,6 +145,7 @@ export function lineMesh(): LineMesh {
       swell: { value: look.swell },
       reach: { value: look.reach },
       near: { value: look.near },
+      crowd: { value: 1 },
       time: { value: 0 },
       now: { value: 0 },
     },
@@ -184,6 +194,7 @@ export function setLines(mesh: LineMesh, me: { lat: number; lng: number } | null
   const drawn: { line: SignalLine; came: number; went: number }[] = lines.map((l) => ({ line: l, came: now !== null && !was.has(keyOf(l)) ? now : -1, went: -1 }))
   if (now !== null) for (const [k, l] of was) if (!next.has(k)) drawn.push({ line: l, came: -1, went: now })
   mesh.userData.lines = next
+  mesh.material.uniforms.crowd.value = crowded(next.size)
   const fading = drawn.some((d) => d.came >= 0 || d.went >= 0)
 
   const per = (PIECES + 1) * 2

@@ -100,7 +100,7 @@ const SKIES = {
   proton: { kp: 2, watch: 0, aurora: 0, spots: [lone(), spot(45, -70, '20m', 60)], decodes: [], openings: [], protons: 1.4, from: [76, -88], clock: Date.UTC(2026, 5, 21, 6) },
   // Nothing moves but the aurora: the frames it asks for.
   shimmer: { kp: 2, watch: 1, aurora: 1, spots: [lone()], decodes: [], openings: [] },
-  // One station that hears me, and nothing else that is light but its own spot: the frames the signal line asks for.
+  // One station that hears me: its line, and its spot's pool of light under the far end (which asks for the same slow frames by itself).
   signal: { kp: 2, watch: 0, aurora: 0, spots: [{ ...spot(...HEARS_ME, '20m', 60), heardMe: true, call: 'TF1HM' }], decodes: [], openings: [] },
   marks: { kp: 2, watch: 0, aurora: 0, spots: [{ ...spot(...FOLLOWED, '40m', 60), call: 'DL1RR' }, { ...spot(48.5, 1, '40m', 2400), call: 'F1OLD' }, { ...spot(...HEARS_ME, '20m', 60), heardMe: true, call: 'TF1HM' }], openings: [],
     decodes: [heard('DL1RR', ['JO62']), heard('K0AA', ORDINARY), heard('K0AB', ORDINARY), heard('K0AC', ORDINARY), heard('K4SEA', WATER, 'ultraRare'), heard('K7ISL', SLIVER, 'rare'), heard('VK6ISL', FAR, 'rare')] },
@@ -564,7 +564,7 @@ try {
     const p = await open('signal', { reduced, card })
     const clock = () => p.evaluate(`__glow.named(/^light:lines$/)[0]?.material.uniforms.time.value ?? null`)
     const from = await clock(), n = await frames(p, 10), to = await clock(), moved = to !== from
-    say(`a signal line alone${reduced ? ', reduced motion' : ''}, a card that needs ${card} ms a frame: ${n} frames in 10 s, its light ${moved ? 'moved' : 'stood still'}`)
+    say(`a signal line and its station's pool${reduced ? ', reduced motion' : ''}, a card that needs ${card} ms a frame: ${n} frames in 10 s, its light ${moved ? 'moved' : 'stood still'}`)
     if (from == null) red('SIGNAL: there is no line of light to the station that hears me')
     if (reduced ? n > 0 : n > RATE * 10 + 2) red(`FRAMES: the signal line asks for ${n} frames in 10 s${reduced ? ' with reduced motion' : ''} (at most ${RATE} a second)`)
     if (!reduced && card === 1 && (n < 5 || !moved)) red(`FRAMES: the light along the signal line does not move (${n} frames in 10 s)`)
