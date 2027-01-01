@@ -212,6 +212,8 @@ const MIGRATED = [
   // The graphics card choice (#670) — born migrated: the command it names is a named constant.
   'components/SettingsGraphicsCard.tsx',
   'components/SettingsOwnLogbook.tsx',
+  // The button that takes the club's class and section, born migrated.
+  'components/ClubTakeExchange.tsx',
   'features/ownLogbook.ts',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
