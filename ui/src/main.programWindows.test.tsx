@@ -6,6 +6,12 @@ import { expect, it, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
 
 const order = vi.hoisted(() => [] as string[])
+/** The shell's first answer, which the entry waits for: given once another program has written. */
+const shell = vi.hoisted(() => {
+  let answer = () => {}
+  const asked = new Promise<null>((done) => (answer = () => done(null)))
+  return { asked, answer: () => answer() }
+})
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
   const auto: Record<string, unknown> = {}
@@ -13,7 +19,7 @@ vi.mock('./api', async (importOriginal) => {
   return {
     ...auto,
     isTauri: () => true,
-    clientStatus: async () => null,
+    clientStatus: () => shell.asked,
     uiStateLoad: async () => (order.push('reads the file'), { 'nexus.watchlist': '[]' }),
     mailDev: async () => false,
   }
@@ -34,6 +40,7 @@ const { durableGet } = await import('./features/durableStore')
 await import('./main')
 // Another program writes while this window is still starting.
 other('["starting"]')
+shell.answer()
 
 it('hears its own program before the file is read, and never another one', async () => {
   await waitFor(() => expect(document.querySelector('[data-testid="up"]')).not.toBeNull())
