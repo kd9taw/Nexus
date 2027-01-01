@@ -52984,7 +52984,7 @@ mod upload_record_tests {
                 "reference,name\nUS-4567,Pepper State Park\nUS-9999,My Own Park\n",
             );
             let _ = crate::N3FJP_PARKS.set(std::sync::Arc::new(std::sync::Mutex::new(parks)));
-            let mut sent = |tags: &str| {
+            let sent = |tags: &str| {
                 let rec = tempo_core::logbook::parse_adif(&format!(
                     "<CALL:5>K1PRK<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW{tags}<EOR>"
                 ))
