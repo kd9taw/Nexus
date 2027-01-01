@@ -553,7 +553,7 @@ The file is written with crash-safe headers, and a recording you forget stops it
 
 To keep a short recording of every contact without pressing anything, turn on
 **Save a WAV per logged QSO** in
-[Settings ▸ Logbook ▸ Recordings of contacts](settings-reference.md#recordings-of-contacts): on each log, Nexus saves about the last 60 seconds of receive audio.
+[Settings ▸ Logbook ▸ Recordings of contacts](settings-reference.md#recordings-of-contacts): on each log, Nexus saves about the last 60 seconds of receive audio, with RADEV2 on the decoded voice.
 
 ![The Save a WAV per logged QSO switch in Settings.](../img/manual/phone-qso-recording.webp)
 
