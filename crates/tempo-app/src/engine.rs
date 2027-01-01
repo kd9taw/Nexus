@@ -22030,7 +22030,11 @@ impl Engine {
         })?;
         let name = if self.settings.fd_event_name.trim().is_empty() {
             // An unnamed event still needs an on-air label for the beacon.
-            if crate::fdevent::is_field_day_id(rs.event) {
+            // Shown, never matched: a position finds its host by address, and the journal's
+            // file is named by the setting, blank here.
+            if rs.event == "wfd" {
+                format!("{} Winter Field Day", self.settings.mycall)
+            } else if crate::fdevent::is_field_day_id(rs.event) {
                 format!("{} Field Day", self.settings.mycall)
             } else {
                 format!("{} {}", self.settings.mycall, rs.contest_id)

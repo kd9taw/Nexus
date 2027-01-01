@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { classifyGrab, grabAt, tokenAt } from './rttyGrab'
 import { contestDomain } from './contestDomains'
+import { isFdClass } from '../fdEvent'
 
 // Only example callsigns here (W1AW, K1ABC, W9XYZ, N0CALL and compounds of them) — this is
 // the table a public repo publishes.
@@ -209,6 +210,73 @@ describe('the ARRL RTTY Roundup: a state or a serial, into its own box', () => {
   it('Alaska and Hawaii are not on its list (they are DXCC entities here), so they are not grabbed as a state', () => {
     expect(classifyGrab('AK', rru)).toBeNull()
     expect(classifyGrab('HI', rru)).toBeNull()
+  })
+})
+
+describe('the two Field Days: a class as sent, into the Class box', () => {
+  // What the cockpit passes: the session's two slots, the section list, and its event's classes.
+  const fieldDay = (event: string) => ({
+    slots: [
+      { key: 'CLASS', kind: 'pattern', required: true },
+      { key: 'SECTION', kind: 'enum', required: true, domain: 'fd_sections' },
+    ],
+    knownCode: (domain: string | undefined, v: string) => contestDomain(domain)?.codes.has(v) ?? false,
+    isClass: (v: string) => isFdClass(event, v),
+  })
+  const winter = fieldDay('wfd')
+  const june = fieldDay('arrlfd')
+  const cls = (value: string) => ({ kind: 'exchange', slot: 'CLASS', value })
+
+  it.each(['1H', '12O', '3I', '2M', '1O', '6M', '10I', '25O'])('winter: %s → Class', (v) => {
+    expect(classifyGrab(v, winter)).toEqual(cls(v))
+    expect(classifyGrab(v.toLowerCase() + ',', winter)).toEqual(cls(v))
+  })
+
+  it.each(['2A', '1D', '3F', '1B', '4C', '1E', '12E', '28A'])('June: %s → Class', (v) => {
+    expect(classifyGrab(v, june)).toEqual(cls(v))
+  })
+
+  it('a blank event is ARRL Field Day, as everywhere else', () => {
+    expect(classifyGrab('2A', fieldDay(''))).toEqual(cls('2A'))
+    expect(classifyGrab('1H', fieldDay(''))).toBeNull()
+  })
+
+  it('only with that contest on: never the other event’s class, and none in another contest or outside one', () => {
+    for (const v of ['1H', '12O', '3I', '2M']) expect(classifyGrab(v, june), v).toBeNull()
+    for (const v of ['2A', '1D', '3F']) expect(classifyGrab(v, winter), v).toBeNull()
+    for (const v of ['1H', '2M', '2A', '1D']) {
+      expect(classifyGrab(v), `${v} outside a contest`).toBeNull()
+      expect(classifyGrab(v, fieldDay('ilqp')), `${v} in another contest`).toBeNull()
+      // A contest that receives no class has no box for one.
+      expect(classifyGrab(v, { ...winter, slots: [winter.slots[1]] }), `${v} with no Class box`).toBeNull()
+    }
+  })
+
+  it('a call is a call, a section a section, and a report nothing', () => {
+    for (const ctx of [winter, june]) {
+      for (const call of ['W1H', 'W1AW', 'K1ABC', 'W1AW/1', 'N0CALL/M', 'K2M']) {
+        expect(classifyGrab(call, ctx), call).toEqual({ kind: 'call', value: call })
+      }
+      for (const section of ['WI', 'EPA', 'IL']) {
+        expect(classifyGrab(section, ctx), section).toEqual({ kind: 'exchange', slot: 'SECTION', value: section })
+      }
+      // 59O and 33E are 599 and 333 with the last figure printed on the letters plane.
+      for (const report of ['599', '5NN', 'TOO', '59O', '57I', '33E']) expect(classifyGrab(report, ctx), report).toBeNull()
+      expect(classifyGrab('DX', ctx)).not.toEqual(cls('DX'))
+    }
+  })
+
+  it('a band is no class: 40M could be either, so it is left to type', () => {
+    for (const band of ['10M', '15M', '20M', '40M', '80M', '160M']) expect(classifyGrab(band, winter), band).toBeNull()
+    for (const band of ['2M', '6M', '40M']) expect(classifyGrab(band, june), band).toBeNull()
+  })
+
+  it('garbled text takes nothing', () => {
+    // EA is 3A and QH is 1H with the figures shift lost: two letters, which could be anything.
+    for (const v of ['EA', 'QH', 'H1', '1HH', '1H2', '123H', '0H', '00O', '1-H', 'H', '1']) {
+      expect(classifyGrab(v, winter), v).toBeNull()
+      expect(classifyGrab(v, june), v).toBeNull()
+    }
   })
 })
 
