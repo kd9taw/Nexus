@@ -31,6 +31,7 @@ import type {
   CatProbeResult,
   CwDecodeResult,
   MeterReadout,
+  RxLevelAdvice,
   SkimHit,
   PskState,
   KeyboardMacroProfile,
@@ -7008,6 +7009,17 @@ export async function getFastPower(sinceSeq: number): Promise<FastPowerSample[]>
  * poll feeds every meter widget instead of riding the 300 ms snapshot (see `LiveMeters`). */
 export async function getMeters(): Promise<MeterReadout> {
   return invoke<MeterReadout>('get_meters')
+}
+
+/** Whether the receive audio is too quiet, good, too loud or clipping. Lock-free like `getMeters`, and
+ *  judged only while it is asked for. `fresh`: forget what was heard so far (an over has just ended). */
+export async function getRxLevelAdvice(fresh: boolean): Promise<RxLevelAdvice> {
+  return invoke<RxLevelAdvice>('get_rx_level_advice', { fresh })
+}
+
+/** Open this computer's own sound settings. Nexus changes nothing there. */
+export async function openSoundSettings(): Promise<void> {
+  await invoke('open_sound_settings')
 }
 
 // ---------------------------------------------------------------------------

@@ -37,6 +37,7 @@ use crate::backend::AudioBackend;
 use crate::capture_resample::CaptureResampler;
 use crate::monitor::{Monitor, SpscRing};
 use crate::resample::resample_linear;
+use crate::rxtap::RawPeak;
 use crate::usbplace::PlacedDevice;
 
 const MODEM_RATE: u32 = 12_000;
@@ -1483,6 +1484,8 @@ pub struct CpalBackend {
     /// Wait-free tee of the capture stream feeding the waterfall producer (see rxtap.rs). The
     /// caller publishes this to the RxTap after a successful open.
     spectrum_tap: Arc<SpscRing>,
+    /// The loudest sample of any channel, for the level advice — see `rxtap::RawPeak`.
+    raw_peak: Arc<RawPeak>,
     capture_input: Option<crate::receive_audio::CaptureInput>,
     /// Device capture rate, so the consumer can build its own resampler.
     in_rate: u32,
@@ -1650,6 +1653,13 @@ struct RxTaps {
     mon_tx_mute: Arc<AtomicBool>,
     rx_gain: Arc<AtomicU32>,
     rx_level: Arc<AtomicU32>,
+    /// The card's own loudest sample, while the level is being judged.
+    raw_peak: Arc<RawPeak>,
+}
+
+/// The loudest sample of a block, whichever channel it is on.
+fn loudest<T: DeviceSample>(data: &[T]) -> f32 {
+    data.iter().fold(0.0, |m, s| m.max(s.to_unit().abs()))
 }
 
 /// The stream config a CAPTURE stream opens with — the supported config's own, except that on
@@ -1828,6 +1838,9 @@ fn build_rx_stream<T: DeviceSample + Send + 'static>(
                     }
                 }
                 update_rx_meter(&taps.rx_level, sum_sq, n);
+                if taps.raw_peak.wanted() {
+                    taps.raw_peak.note(loudest(data));
+                }
                 record_rx_drops(dropped);
             },
             err,
@@ -2118,6 +2131,7 @@ impl CpalBackend {
         // producer never blocks, so a consumer that stalls just loses the excess. Lives in the
         // STREAM (not in RxTap) so each open owns exactly one producer — see rxtap.rs.
         let tap_ring = Arc::new(SpscRing::new((in_rate as usize).max(12_000)));
+        let raw_peak = Arc::new(RawPeak::default());
         let mon_enabled = Arc::new(AtomicBool::new(false));
         // MUTED WHILE KEYED. The monitor plays what the capture callback hears, and while the rig
         // is transmitting that is not the band — it is whatever the codec emits during TX, which on
@@ -2139,6 +2153,7 @@ impl CpalBackend {
             mon_tx_mute: mon_tx_mute.clone(),
             rx_gain: rx_gain.clone(),
             rx_level: rx_level.clone(),
+            raw_peak: raw_peak.clone(),
         };
         let in_stream = dispatch_format!(
             in_cfg.sample_format(),
@@ -2188,6 +2203,7 @@ impl CpalBackend {
             tx_level,
             monitor: Monitor::new(mon_ring, mon_enabled, mon_tx_mute, mon_level, in_rate),
             spectrum_tap: tap_ring,
+            raw_peak,
             capture_input,
             in_rate,
             voice_mic: None,
@@ -2649,6 +2665,7 @@ impl CpalBackend {
             rx_gain: unity(),
             tx_level: unity(),
             spectrum_tap: small(),
+            raw_peak: Arc::new(RawPeak::default()),
             capture_input: None,
             in_rate,
             monitor: Monitor::new(small(), off(), off(), unity(), in_rate),
@@ -2687,6 +2704,9 @@ impl AudioBackend for CpalBackend {
     }
     fn spectrum_tap(&self) -> Option<(Arc<SpscRing>, u32)> {
         Some((self.spectrum_tap.clone(), self.in_rate))
+    }
+    fn raw_peak(&self) -> Option<Arc<RawPeak>> {
+        Some(self.raw_peak.clone())
     }
 
     fn capture_input(&self) -> Option<crate::receive_audio::CaptureInput> {
@@ -4389,6 +4409,15 @@ mod format_tests {
     /// A stand-in builder: it builds nothing, it just proves the dispatch has an arm for `T`.
     fn probe_format<T: DeviceSample>() -> Result<&'static str, String> {
         Ok(std::any::type_name::<T>())
+    }
+
+    /// The level advice looks at the channels by themselves: with one dead, the fold into one channel
+    /// shows half of what the live one is at.
+    #[test]
+    fn the_loudest_sample_is_found_on_either_channel() {
+        assert_eq!(super::loudest(&[0i16, -32_768, 0, 900, 0, 12]), 1.0);
+        assert_eq!(super::loudest(&[-32_768i16, 0, 900, 0, 12, 0]), 1.0);
+        assert_eq!(super::loudest::<f32>(&[]), 0.0);
     }
 
     /// ⭐ THE TWO LISTS ARE TIED, MECHANICALLY. `DEVICE_FORMATS` is what the monitor's config

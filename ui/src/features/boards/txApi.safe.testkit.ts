@@ -54,7 +54,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   // The shared station log: its state, and sharing turned on and off. The log only; nothing reaches the radio.
   'logToStation', 'sharedLogNotTaken', 'sharedLogOverview', 'shareStationLog', 'stopLoggingToHome', 'stopSharingStationLog',
   'getDisplayMetrics', 'getDxccChart', 'getDxccEntities', 'getDxccEntityContinents', 'getDxccEntityLocations',
-  'getDxccEntityNames', 'getDxpedWindows', 'getFastPower', 'getFccStatesStatus', 'getFdRulesStatus', 'getFdRuleset',
+  'getDxccEntityNames', 'getDxpedWindows', 'getFastPower', 'getRxLevelAdvice', 'getFccStatesStatus', 'getFdRulesStatus', 'getFdRuleset',
   'getFeedHealth', 'getFreedvListStatus', 'getFreqMarkers', 'getGettingOut', 'getIotaGroups', 'getIotaIslands', 'getIotaListStatus',
   'getIotaOffer', 'getIssPass', 'getJourney', 'getJs8State', 'getJttyState', 'getKc2gMuf', 'getKpForecast',
   'getLicensedBandPlan', 'getLogStats', 'getLogTimeline', 'getLotwUsersStatus', 'getMeters', 'getMoonStatus',
@@ -79,7 +79,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'logActivations', 'logCurrentQso', 'logOperators', 'logPathGrades', 'logQso', 'logbookSaveChoice', 'lookupPark',
   'lookupParkLive', 'lotwFixSatBands', 'lotwSatBandFixes', 'lotwSatNames', 'lotwTestConnection', 'mailDev', 'markLotwUploaded',
   'markQslCardById', 'markQslSentById', 'markSetupWizardSeen', 'mergeLogDuplicates', 'n3fjpTestConnection',
-  'noteActivationExported', 'notifyErase', 'openDownloadPage', 'openDxpedPage', 'openExternalUrl',
+  'noteActivationExported', 'notifyErase', 'openDownloadPage', 'openDxpedPage', 'openExternalUrl', 'openSoundSettings',
   'openLanStationsWindow', 'openPanelWindow', 'openQrzPage', 'openQslLabels', 'osNotify', 'osnAntennaKind', 'parkStateReview',
   'parksCount', 'pathGradingStatus', 'pickBand', 'pickDataFolder', 'pickJs8SoundFile', 'playJs8SoundHere',
   'pointRotator', 'pointRotatorAtCall', 'pointRotatorElevation', 'postSpot', 'prepareUpdateInstall',

@@ -30383,6 +30383,32 @@ button.sat-chip:disabled {
   gap: var(--space-1);
   margin-bottom: var(--space-3);
 }
+/* The receive level under the sound cards (SetupWizard.tsx): the meter, and what it asks for. */
+.wizard-rxlevel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+/* The sentence under the receive level (RxAdvice.tsx), and the two ways to where it is set. Two lines
+   are kept for it, so a longer sentence does not push the page down as it changes. */
+.rx-advice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rx-advice-words {
+  margin: 0;
+  min-height: 2.7em;
+  font-size: calc(13px * var(--text-scale));
+  line-height: 1.35;
+  color: var(--text);
+}
+.rx-advice-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .wizard-detect {
   display: flex;
   flex-direction: column;

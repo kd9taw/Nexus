@@ -3821,6 +3821,7 @@ pub fn run_radio(engine: Arc<Mutex<Engine>>, mut cfg: RadioConfig) -> Result<(),
                 backend.capture_input(),
             ),
         );
+        cfg.rx_tap.set_raw_peak(backend.raw_peak());
     }
     crate::rxdsp::spawn(
         cfg.rx_tap.clone(),
@@ -9780,15 +9781,18 @@ impl RadioLoop {
             // The sound card back on the tap, unless it already has another source.
             if on_the_tap(&rx.ring) {
                 match backend.spectrum_tap() {
-                    Some((ring, rate)) => self.rx_tap.publish_card_with_origin(
-                        ring,
-                        rate,
-                        crate::receive_audio::ReceiveOrigin::from_open(
-                            self.remote_radio_id,
-                            &self.applied.audio_in,
-                            backend.capture_input(),
-                        ),
-                    ),
+                    Some((ring, rate)) => {
+                        self.rx_tap.publish_card_with_origin(
+                            ring,
+                            rate,
+                            crate::receive_audio::ReceiveOrigin::from_open(
+                                self.remote_radio_id,
+                                &self.applied.audio_in,
+                                backend.capture_input(),
+                            ),
+                        );
+                        self.rx_tap.set_raw_peak(backend.raw_peak());
+                    }
                     None => self.rx_tap.clear_card(),
                 }
             }
@@ -17187,6 +17191,7 @@ impl RadioLoop {
                                     backend.capture_input(),
                                 ),
                             );
+                            self.rx_tap.set_raw_peak(backend.raw_peak());
                         }
                         // ⚠️ AN OPEN IS NOT A RECOVERY — the banner stays up until the card
                         // DELIVERS. Clearing it here (which is what this did) reported success

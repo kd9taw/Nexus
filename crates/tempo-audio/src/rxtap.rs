@@ -27,7 +27,7 @@
 //! deadline can elapse on it. Reintroducing this bug would require adding a handle that has no
 //! reason to be there.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::monitor::SpscRing;
@@ -42,6 +42,37 @@ pub struct RxSource {
     /// Bumped on every publish. The consumer rebuilds its resampler and clears its window when
     /// this changes, so an audio-device swap can never smear two sample rates together.
     pub epoch: u64,
+    /// The loudest sample of any channel, where the source is a sound card. `None` for audio that
+    /// came over the network.
+    pub raw_peak: Option<Arc<RawPeak>>,
+}
+
+/// The loudest sample of any channel as the sound card delivered it: before the channels are folded
+/// into one and before RX Gain, which both hide a card at full scale. The capture callback writes it,
+/// and only while the level is being judged (`rxjudge`); otherwise it costs the callback one load.
+/// Atomics only, like everything else that callback touches.
+#[derive(Default)]
+pub struct RawPeak {
+    wanted: AtomicBool,
+    bits: AtomicU32,
+}
+
+impl RawPeak {
+    pub fn want(&self, on: bool) {
+        self.wanted.store(on, Ordering::Relaxed);
+    }
+    pub fn wanted(&self) -> bool {
+        self.wanted.load(Ordering::Relaxed)
+    }
+    pub fn note(&self, peak: f32) {
+        if peak > f32::from_bits(self.bits.load(Ordering::Relaxed)) {
+            self.bits.store(peak.to_bits(), Ordering::Relaxed);
+        }
+    }
+    /// The loudest since the last call.
+    pub fn take(&self) -> f32 {
+        f32::from_bits(self.bits.swap(0, Ordering::Relaxed))
+    }
 }
 
 /// The RX tap: what the capture callback tees into.
@@ -96,13 +127,25 @@ impl RxTap {
             .fetch_add(1, Ordering::AcqRel)
             .wrapping_add(1);
         if let Ok(mut g) = self.card.lock() {
-            *g = Some(RxSource { ring, rate, epoch });
+            *g = Some(RxSource {
+                ring,
+                rate,
+                epoch,
+                raw_peak: None,
+            });
             self.audio
                 .replace_source_with_origin(Some(ReceiveSource { epoch, rate }), origin);
             if !self.dax_holds_tci() {
                 self.tci_audio
                     .replace_source(Some(ReceiveSource { epoch, rate }));
             }
+        }
+    }
+
+    /// The published sound card's own loudest sample, right after it was published.
+    pub fn set_raw_peak(&self, raw_peak: Option<Arc<RawPeak>>) {
+        if let Some(source) = self.card.lock().ok().as_mut().and_then(|g| g.as_mut()) {
+            source.raw_peak = raw_peak;
         }
     }
 

@@ -3529,6 +3529,14 @@ export interface SpectrumFrameWire {
   bins: number[]
 }
 
+/** What the receive audio's level asks of the operator (`get_rx_level_advice`): mirrors
+ *  tempo-app's `dto::RxLevelAdvice`. */
+export interface RxLevelAdvice {
+  state: 'checking' | 'nothing' | 'quiet' | 'good' | 'loud' | 'clipping'
+  /** Too loud, or clipping, only through Nexus's own RX Gain. */
+  byGain: boolean
+}
+
 /** Live meter readout (`get_meters`) — polled fast; lock-free backend-side, so a
  * CAT stall can never freeze it (unlike the snapshot, whose engine lock the radio loop holds
  * across blocking CAT). */

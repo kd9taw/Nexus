@@ -9871,6 +9871,26 @@ export const EN = {
   'settings.audio.rxGain.aria': 'RX capture gain',
   'settings.audio.rxGain.hint':
     'Boost a quiet interface until RX Level reads around 30 dB — the meter responds as you release the slider. Leave at ×1.0 unless the meter reads low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much.',
+  // The one line under the receive level (components/RxAdvice). {{control}} is the radio's own screen
+  // text, from its maker's manual (features/rxControl); {{radio}} its model name. Neither is translated.
+  "rxAdvice.checking": "Listening…",
+  "rxAdvice.onAir": "Not checked while transmitting.",
+  "rxAdvice.nothing": "No sound arrives. Check the cable, the radio and the input picked above.",
+  "rxAdvice.squelch": "Little or no sound arrives. On FM a closed squelch does that too: open it, then look again.",
+  "rxAdvice.quiet": "Too quiet. Turn up the receive level on your radio or interface.",
+  "rxAdvice.quiet.named": "Too quiet. Turn up {{control}} on your {{radio}}.",
+  "rxAdvice.good": "Good. Leave it as it is. A quiet band is not a fault.",
+  "rxAdvice.loud": "Too loud. Turn down the receive level on your radio or interface.",
+  "rxAdvice.loud.named": "Too loud. Turn down {{control}} on your {{radio}}.",
+  "rxAdvice.loud.gain": "Too loud. Turn down RX Gain in Nexus.",
+  "rxAdvice.clipping": "Clipping. Turn down the receive level on your radio or interface.",
+  "rxAdvice.clipping.named": "Clipping. Turn down {{control}} on your {{radio}}.",
+  "rxAdvice.clipping.gain": "Clipping. Turn down RX Gain in Nexus.",
+  "rxAdvice.defaultInput": "Nexus hears this computer's default input. Pick your radio's sound card above.",
+  "rxAdvice.notYet.apply": "Press Apply and test to hear the input picked above.",
+  "rxAdvice.notYet.test": "Press Test CAT to hear the input picked above.",
+  "rxAdvice.soundSettings": "Sound settings",
+  "rxAdvice.soundSettings.failed": "Could not open this computer's sound settings",
   // The computer microphone for Phone, per radio (crates/tempo-app/src/engine/pc_mic.rs).
   'settings.computerSound.legend': 'This computer: microphone and headphones',
   'settings.audio.pcMic.title': 'Computer microphone (Phone)',

@@ -139,7 +139,7 @@ import { allTxtLocation, diagLogLocation, recordingsLocation, revealAllTxt, reve
 import { drivesAnotherStation } from '../features/durableStore'
 import { ShackFilesSave } from './ShackFilesSave'
 import { type CloudlogStation } from '../api'
-import { findDaxDevices, flexDaxAudioMissing, isDaxPaired } from '../features/dax'
+import { findDaxDevices, flexClientServes, flexDaxAudioMissing, isDaxPaired } from '../features/dax'
 import type { AppSnapshot, AssistanceEvent, ClubFirewall, ClubLink, ConnEvent, CredStatus, DecodeLoad, FieldDayStatus, FreedvState, ParsecPresence } from '../types'
 import { SettingsStation } from './SettingsStation'
 import { SettingsHomeTab } from './SettingsHomeTab'
@@ -182,6 +182,7 @@ import type { ClusterNodes } from '../types'
 import { SetupHealth } from './SetupHealth'
 import type { PaletteRoleId, PaletteSelection } from '../features/paletteRoles'
 import { LiveLevelMeter, LiveRxLevelDb, SmeterStatsLine } from './LiveMeters'
+import { RxAdvice } from './RxAdvice'
 import { TxMeters } from './TxMeters'
 import { MiniSpectrum } from './MiniSpectrum'
 import { SettingsGroup, SettingsLanding, SettingsOpenTarget, type Landed } from './SettingsGroup'
@@ -2042,6 +2043,8 @@ export function SettingsPanel({
    * already marks precisely the moments the form equals what is stored.
    */
   const savedRef = useRef<Settings | null>(null)
+  /** The RX Gain slider: the button under the receive level goes to it. */
+  const rxGainRef = useRef<HTMLInputElement>(null)
   /** The station's settings as the save under way found them, and what that save replaced (Undo). */
   const liveRef = useRef<Settings | null>(null)
   // An Undo on its way to the station, asked once more by the very read its write is made from. True: it may be written.
@@ -5872,6 +5875,25 @@ export function SettingsPanel({
                   <span className="settings-value"><LiveRxLevelDb /></span>
                 </span>
                 <LiveLevelMeter label={t('settings.audio.rxLevel.meter')} variant="full" />
+                {/* Advice on the sound card picked above, so only where that card is what Nexus hears: not
+                    for another radio than the one in use, nor while the audio comes over TCI or from the
+                    Flex itself. A card that did not open says why below. */}
+                {!editingOtherRadio && !tciAudioOn && !(flexClientServes(form) && form.flexNativeAudio) && !radio?.audioError && (
+                  <RxAdvice
+                    radio={radio}
+                    model={form.rigModel}
+                    card={`${form.audioIn} ${audioLabel(form.audioIn, 'input')}`}
+                    instead={
+                      form.audioIn !== (savedRef.current?.audioIn ?? form.audioIn)
+                        ? t('rxAdvice.notYet.apply')
+                        : form.audioIn === '' ? t('rxAdvice.defaultInput') : null
+                    }
+                    onRxGain={() => {
+                      rxGainRef.current?.scrollIntoView({ block: 'nearest' })
+                      rxGainRef.current?.focus({ preventScroll: true })
+                    }}
+                  />
+                )}
                 <Help k="settings.audio.rxLevel.hint" />
                 {radio?.audioError && (
                   <span className="cat-result fail" role="alert">✗ {radio.audioError}</span>
@@ -5942,6 +5964,7 @@ export function SettingsPanel({
                   <span className="settings-value">×{(form.rxGain ?? 1).toFixed(1)}</span>
                 </span>
                 <input
+                  ref={rxGainRef}
                   className="settings-slider"
                   type="range"
                   min="1"
