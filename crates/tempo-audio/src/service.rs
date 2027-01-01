@@ -2606,6 +2606,9 @@ const SAT_PASS_PTT_POLL_MS: f64 = 200.0;
 /// reading the dial only on the 750 ms health cadence). A single `F`-read is cheap on a healthy
 /// serial link, and the transport-aware read deadline bounds a stalled one.
 const FREQ_POLL_MS: f64 = 180.0;
+/// The memory Hamlib gets back after an Icom's split ([`RadioLoop::read_dial`]): what rigctld gives
+/// itself from 4.6 on (before that, half of it).
+const HAMLIB_MEMORY_MS: u32 = 1000;
 /// How often to re-read the CAT S-meter on a healthy link (display liveliness, 2026-08-01).
 /// STRENGTH used to ride only the 750 ms heavy poll, making the S-meter a ~1.3 Hz
 /// sample-and-hold — "accurate, but slow". DELIBERATELY every OTHER dial interval
@@ -6372,6 +6375,9 @@ struct RadioLoop {
     /// ([`Self::write_operator_split_mode`]), or VFO A's new one after a mode change in Nexus. Sent
     /// on the first unkeyed tick while the split stands; dropped with the split or a new rig.
     operator_split_mode_owed: Option<String>,
+    /// Hamlib's memory was turned off for a split ([`Self::read_dial`]), on this connection
+    /// ([`Rig::connection_drops`]). `u64::MAX`: on a connection that is gone.
+    hamlib_memory_off: Option<u64>,
     /// Consecutive failed `set_mode` attempts for the current target mode. Bounds the
     /// retune retry so a rig that flatly rejects a mode (e.g. no DATA/PKT submode)
     /// gets a budget of tries (covers a rig/rigctld still settling) then we give up
@@ -7790,6 +7796,7 @@ impl RadioLoop {
             split_on_sub: false,
             operator_split_mode: None,
             operator_split_mode_owed: None,
+            hamlib_memory_off: None,
             mode_fail_count: 0,
             mode_giveup: None,
             mode_saw_reject: false,
@@ -8343,10 +8350,50 @@ impl RadioLoop {
     /// receiving on VFO A ([`Engine::split_receives_on_vfo_a`]), VFO A is read by name. A raw
     /// read that brings back no VFO A frequency falls back to the plain read, which is what this
     /// link always had.
+    ///
+    /// ⛔ WHILE A SPLIT STANDS, AN ICOM'S HAMLIB ANSWERS FROM THE RADIO, NOT FROM ITS MEMORY. In split
+    /// an Icom gives its transmit dial while it sends, and Hamlib repeated that one for up to a
+    /// second after the over: it read as a turned knob, and Nexus turned the split off. Only while
+    /// the split stands: with the memory off Hamlib asks the radio's dial before every write of it
+    /// too, and an FT over would start later by one answer of the radio.
     fn read_dial(
-        &self,
+        &mut self,
         rig: &mut Rig,
         engine: &Arc<Mutex<Engine>>,
+        deadline_ms: Option<u64>,
+    ) -> std::io::Result<u64> {
+        let split = self.icom_split_over_hamlib(engine);
+        if split == Some(true)
+            && self.hamlib_memory_off != Some(rig.connection_drops())
+            && rig.set_hamlib_memory(0, deadline_ms).is_ok()
+        {
+            self.hamlib_memory_off = Some(rig.connection_drops());
+        }
+        let read = self.read_dial_as_asked(rig, engine, deadline_ms);
+        // Given back once a dial read without the split is in that memory.
+        if split == Some(false)
+            && self.hamlib_memory_off.is_some()
+            && read.is_ok()
+            && rig.set_hamlib_memory(HAMLIB_MEMORY_MS, deadline_ms).is_ok()
+        {
+            self.hamlib_memory_off = None;
+        }
+        read
+    }
+
+    /// On an Icom behind Hamlib's rigctld, Nexus's own or another's: does a split of Nexus's stand?
+    /// `None` on any other radio.
+    fn icom_split_over_hamlib(&self, engine: &Mutex<Engine>) -> Option<bool> {
+        (crate::rigmodels::hamlib_icom_backend(self.applied.rig_model)
+            && self.rigctld_proc.as_ref().is_none_or(CatDaemon::is_hamlib))
+        .then(|| engine_lock(engine).split_tx_mhz().is_some())
+    }
+
+    /// [`Self::read_dial`]'s one question to the radio.
+    fn read_dial_as_asked(
+        &self,
+        rig: &mut Rig,
+        engine: &Mutex<Engine>,
         deadline_ms: Option<u64>,
     ) -> std::io::Result<u64> {
         let rx_query = crate::rigmodels::raw_split_rx_dial_query(self.applied.rig_model)
@@ -15341,7 +15388,9 @@ impl RadioLoop {
         self.remote_connection = None;
         // Another radio: a split Fake It last saw on was the old one's (`Self::fake_it_split`).
         self.fake_it_split.link_changed(LinkChange::Handoff);
-        // Another radio: what was put on, or owed to, the old one's VFO B is not this one's.
+        // Another radio: its Hamlib may have been left with the memory off (`Self::read_dial`).
+        self.hamlib_memory_off = Some(u64::MAX);
+        // …what was put on, or owed to, the old one's VFO B is not this one's.
         self.operator_split_mode = None;
         self.operator_split_mode_owed = None;
         // …nor is a split write the old one's dial was never read back after.
@@ -16723,6 +16772,7 @@ impl RadioLoop {
                 );
                 drop(old_rig);
                 self.forget_repeater();
+                self.hamlib_memory_off = self.hamlib_memory_off.map(|_| u64::MAX);
                 // …and nothing known or owed about its VFO B's mode.
                 self.operator_split_mode = None;
                 self.operator_split_mode_owed = None;

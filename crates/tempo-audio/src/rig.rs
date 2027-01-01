@@ -4593,6 +4593,13 @@ impl Rig {
         let reply = self.command_expecting("s\n", 2).ok()?;
         split_reply_as_said(&reply)
     }
+    /// How long Hamlib may answer a read from its memory instead of from the radio (rigctld's
+    /// `\set_cache`, Hamlib 4.0 on); 0 = never. It asks nothing of the radio. `Ok` when rigctld
+    /// answered, whatever it said: one that does not know the command has nothing to turn off.
+    pub fn set_hamlib_memory(&mut self, ms: u32, deadline_ms: Option<u64>) -> std::io::Result<()> {
+        self.command_with_deadline(&format!("\\set_cache {ms}\n"), deadline_ms)
+            .map(|_| ())
+    }
     /// Read the split (TX) frequency in Hz via rigctld `i` (get_split_freq) — the other half of
     /// what a restore needs: `set_split_freq` overwrites the TX VFO's frequency with no snapshot,
     /// so even restoring split=ON would leave the operator's TX frequency clobbered.
