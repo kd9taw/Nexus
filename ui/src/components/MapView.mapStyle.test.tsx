@@ -28,6 +28,7 @@ vi.mock('../api', () => ({
 }))
 
 import { MapView, NIGHT_INK } from './MapView'
+import { HEARD_ON_LIGHT } from '../features/mapMarks'
 import { PALETTE_EVENT } from '../usePaletteRoles'
 import { MAP_TOKENS, SKINS, STANDARD_MAP } from '../features/skins'
 import { DUSK_MAP } from '../features/mapStyle'
@@ -234,9 +235,10 @@ describe('a dark built-in theme keeps its own map until the operator picks one',
 })
 
 describe.each([
-  ['by need, a strong station heard and not needed', 'need', '--text-dim'],
-  ['by signal, a strong station', 'snr', '--snr-strong'],
-])('a Dusk map paints its markers in the dark palette: %s', (_, colorBy, token) => {
+  // By need, Atlas has its own pale dot for it, not the page's ink, which its night side swallowed.
+  ['by need, a strong station heard and not needed', 'need', '--text-dim', HEARD_ON_LIGHT],
+  ['by signal, a strong station', 'snr', '--snr-strong', undefined],
+])('a Dusk map paints its markers in the dark palette: %s', (_, colorBy, token, atlas) => {
   // The page's ink (a light theme's) on <html>; the well's (the dark palette's) on `.well`.
   const PAGE = '#1a6b2e'
   const WELL = '#4ade80'
@@ -249,9 +251,10 @@ describe.each([
   })
   afterEach(() => void root.style.removeProperty(token))
 
-  it('Atlas paints it in the page’s ink', async () => {
+  it(`Atlas paints it in ${atlas ? 'its pale dot' : 'the page’s ink'}`, async () => {
     await open()
-    expect(inks).toContain(PAGE)
+    expect(inks).toContain(atlas ?? PAGE)
+    if (atlas) expect(inks).not.toContain(PAGE)
     expect(inks).not.toContain(WELL)
   })
 
@@ -260,6 +263,7 @@ describe.each([
     await open()
     expect(inks).toContain(WELL)
     expect(inks).not.toContain(PAGE)
+    if (atlas) expect(inks).not.toContain(atlas)
   })
 })
 
