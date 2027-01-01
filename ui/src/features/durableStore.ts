@@ -47,9 +47,9 @@
 // A window for each radio (`--profile`) is a program of its own with a file of its own, but on
 // Windows they all share one `localStorage`. So its `storage` event does not say whose list it
 // carries, and in the app no list is taken from it: a window tells the others by an event of the
-// shell (`LIST_EVENT`), which never leaves the program. Key and list are one message, so there is
-// no moment at which one program's list could pass for another's. A browser page (the Remote page,
-// the TV page) has no shell, and there the `storage` event is the one that is heard.
+// shell (programWindows.ts), which never leaves the program. Key and list are one message, so there
+// is no moment at which one program's list could pass for another's. A browser page (the Remote
+// page, the TV page) has no shell, and there the `storage` event is the one that is heard.
 //
 // ── Driving another station ─────────────────────────────────────────────────────────────────
 // On a computer that drives another station, the station's keys (`STATION_KEYS`) come from that
@@ -199,17 +199,25 @@ const HEARD_MS = 10_000
 
 /** What one window of the app tells the others of the same program: a list, whole. `from` is the
  *  window, which hears its own words too. */
-const LIST_EVENT = 'nexus-list-changed'
-interface ListChange {
+export interface ListChange {
   from: string
   key: string
   value: string | null
 }
 const thisWindow = Math.random().toString(36).slice(2)
 
-/** A window of the app, not a page in a browser. */
-function inApp(): boolean {
-  return typeof window !== 'undefined' && Boolean(window.__TAURI__ || window.__TAURI_INTERNALS__)
+/** The windows of this program: to tell them a change, and to hear theirs. */
+export interface ProgramWindows {
+  tell: (change: ListChange) => void
+  hear: (told: (change: ListChange) => void) => Promise<void>
+}
+/** `null` in a browser page. */
+let program: ProgramWindows | null = null
+
+/** Handed in by the app's entry before anything awaits: this module is on a panel's graph, so it
+ *  never reads the window's backend object itself. */
+export function setProgramWindows(windows: ProgramWindows): void {
+  program = windows
 }
 
 /** Whether the readers have something new to read. Heard while the file is still being read, it waits
@@ -225,28 +233,19 @@ function takeOver(key: string, value: string | null): boolean {
 // again on the same event gets the new value.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', ({ key, newValue }) => {
-    if (key !== null && !inApp()) takeOver(key, newValue)
+    if (key !== null && !program) takeOver(key, newValue)
   })
 }
 
-/** Hear the other windows of this program. Where that fails, nothing is taken over. */
-async function hearThisProgram(): Promise<void> {
-  try {
-    await window.__TAURI__?.event?.listen?.<ListChange>(LIST_EVENT, ({ payload: { from, key, value } }) => {
-      if (from === thisWindow || !takeOver(key, value)) return
-      // The readers read again on the browser's event, and its own may have come before the list did.
-      window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }))
-    })
-  } catch {
-    // Each window then keeps its own copy until its next save reads the file.
-  }
+function hearChange({ from, key, value }: ListChange): void {
+  if (from === thisWindow || !takeOver(key, value)) return
+  // The readers read again on the browser's event, and its own may have come before the list did.
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }))
 }
 
 /** Tell the other windows of this program. As the browser does, not for a value that is the same. */
 function tellThisProgram(key: string, value: string | null): void {
-  if (!HEARD_KEYS.has(key) || !inApp() || durableGet(key) === value) return
-  const change: ListChange = { from: thisWindow, key, value }
-  void window.__TAURI__?.event?.emit?.(LIST_EVENT, change)?.catch(() => {})
+  if (program && HEARD_KEYS.has(key) && durableGet(key) !== value) program.tell({ from: thisWindow, key, value })
 }
 
 /** Put what was heard in the last `HEARD_MS` over `map`. */
@@ -299,7 +298,7 @@ export function isDurable(key: string): boolean {
  */
 export async function loadDurable(): Promise<void> {
   // First of all, so that no list is read before its changes are heard.
-  if (inApp()) await hearThisProgram()
+  await program?.hear(hearChange)
   let loaded: Record<string, string> = {}
   try {
     loaded = (await uiStateLoad()) ?? {}
@@ -502,4 +501,5 @@ export function __resetDurableForTest(): void {
   changes = 0
   remote = false
   stationLoaded = false
+  program = null
 }

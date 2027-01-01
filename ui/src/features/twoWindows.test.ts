@@ -18,6 +18,7 @@ interface Program {
 }
 const disk: Program = { file: {}, full: false }
 const apiOf = (program: Program) => () => ({
+  isTauri: () => road === 'the app',
   uiStateLoad: async () => {
     if (program.unreadable) throw new Error('unreadable')
     return { ...program.file }
@@ -31,6 +32,7 @@ const apiOf = (program: Program) => () => ({
 
 const modules = async () => ({
   store: await import('./durableStore'),
+  link: await import('../programWindows'),
   memories: await import('./memories'),
   dxped: await import('./dxpedChase'),
   dxpedAlarm: await import('./dxpedAlarm'),
@@ -111,6 +113,7 @@ async function openWindow(program = disk, { drivesAnother = false, whileOpening 
   win.close = () => m.store.__resetDurableForTest()
   opened.push(win)
   windows.push(win)
+  m.link.linkProgramWindows()
   m.store.setRemoteStation(drivesAnother)
   const loading = m.store.loadDurable()
   whileOpening()
