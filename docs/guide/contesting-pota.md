@@ -41,8 +41,11 @@ the two Field Days is picked:
 2. **Class / Category** and **ARRL Section** — these start **empty on purpose**,
    and Field Day refuses to start until you set yours. (An old default of "WI"
    sent the wrong exchange for everyone outside Wisconsin — now it's a one-time
-   deliberate step.) ARRL FD wants a class like `1D`; WFD wants its class number
-   and category letter, like `2O` (two transmitters, outdoor).
+   deliberate step.) ARRL FD wants a class like `1D` (letters A to F); WFD
+   wants its class number and category letter, like `2O` (two transmitters, outdoor; letters
+   H, I, O and M). A class the picked event does not have, such as 3A left over from June, is
+   not taken: the setup names the letters it has and waits for one. Your section may also be
+   `DX`, and `MX` in Winter Field Day; from the Yukon, set `TER`.
 3. **Power multiplier**, ARRL Field Day only — ×5 (QRP/battery ≤ 5 W), ×2 (≤ 100 W),
    or ×1 (> 100 W). It multiplies your QSO points; the engine clamps it to the legal
    values. Winter Field Day scores by its objectives instead.
@@ -53,6 +56,14 @@ Field Day is **all-mode**: once you initiate a contact, the digital sequencer
 runs the FD exchange autonomously, and the [CW](cw.md) and [Phone](phone.md)
 cockpits' log strips become FD entries with class/section and **shared dupe checking**
 — one laptop covers the whole operation.
+
+The **Section** you log is the one the other station sends. Beside the 85 ARRL/RAC sections the
+log line takes `DX` in ARRL Field Day, and `DX`, `MX` (Mexico) and `YT` (Yukon) in Winter Field
+Day; any other is refused. If their class has a letter the event does not know, the line says so
+under the boxes and still logs it.
+
+An SSTV contact you log on the Contest screen is a digital contact. Contacts on 12, 17, 30 and
+60 m do not count for Winter Field Day: Nexus does not warn you, and its points include them.
 
 ![The Contest screen at Field Day: the Field Day line with class 4A and section CO, the Scoreboard tab's counters and score line, and the sections board with nine sections ticked.](../img/manual/fieldday-scoreboard.webp)
 

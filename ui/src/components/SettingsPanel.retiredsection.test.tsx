@@ -70,11 +70,11 @@ function renderPanel() {
 }
 
 /** Mount the panel with `fdSection` already on disk, as an upgrade would find it. */
-const withStoredSection = async (fdSection: string) => {
+const withStoredSection = async (fdSection: string, over: object = {}) => {
   api
     .get('getSettings')
     .mockImplementation(() =>
-      Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', fdSection } as never),
+      Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', fdSection, ...over } as never),
     )
   renderPanel()
   fireEvent.click(await findPageRow('Contests'))
@@ -142,5 +142,38 @@ describe('a saved section ARRL has retired', () => {
   it('CONTROL: a section from the Maritime split is current and not flagged', async () => {
     const field = await withStoredSection('NS')
     expect(field.querySelector('.fd-section-warn')).toBeNull()
+  })
+})
+
+describe('your own section and class, by event', () => {
+  const sectionWarn = async (section: string, fdEvent: string) =>
+    (await withStoredSection(section, { fdEvent })).querySelector('.fd-section-warn')
+  const classWarn = async (fdClass: string, fdEvent: string) => {
+    await withStoredSection('WI', { fdEvent, fdClass })
+    return document.querySelector('#settings-field-day .fd-class-warn')?.textContent ?? null
+  }
+
+  it.each([
+    ['DX', 'wfd'],
+    ['MX', 'wfd'],
+    ['DX', 'arrlfd'],
+  ])('%s is a section of yours in %s', async (section, event) => {
+    expect(await sectionWarn(section, event)).toBeNull()
+  })
+
+  // The engine takes no YT as your own section: a Yukon station here sends TER.
+  it.each([
+    ['YT', 'wfd'],
+    ['MX', 'arrlfd'],
+  ])('%s is flagged in %s', async (section, event) => {
+    expect(await sectionWarn(section, event)).not.toBeNull()
+  })
+
+  it('a class the event does not know is flagged with the letters it has, and one it knows is not', async () => {
+    expect(await classWarn('3A', 'wfd')).toContain('H, I, O, M')
+    cleanup()
+    expect(await classWarn('2O', 'arrlfd')).toContain('A, B, C, D, E, F')
+    cleanup()
+    expect(await classWarn('2O', 'wfd')).toBeNull()
   })
 })

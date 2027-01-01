@@ -303,6 +303,7 @@ import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
 import { reloadCustomContests } from './features/customContests'
 import { ContestLargeEntry } from './components/ContestLogger'
 import { openContestLogger } from './features/contestLoggerLayout'
+import { contestSection } from './features/contestMode'
 import { ContestScreenAway, useContestScreenWindow } from './components/ContestScreenWindow'
 import { useWorkInRequests } from './features/contestWorkIn'
 import { useContestSwitch } from './contestSwitch'
@@ -4364,7 +4365,7 @@ function App() {
                 fdActive={settings?.fdActive ?? false}
                 fdRuleset={fdRuleset}
                 tier={tier}
-                section={snap.radio.operatingMode}
+                section={contestSection(snap.radio)}
                 keyboardMode={snap.radio.keyboardMode}
                 onOpenSettings={openSettingsAt}
                 onSettingsSaved={handleSettingsSaved}

@@ -40778,6 +40778,8 @@ contact yourself."
         s.radio.phone_mode = self.phone_log_mode();
         s.radio.held_log_mode = self.held_log_mode().to_string();
         s.radio.sat_section_mode = self.sat_section_mode();
+        s.radio.sstv = self.settings.operating_mode == crate::settings::OperatingMode::Phone
+            && self.section_mode_name() == Some("SSTV");
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
         s.radio.split_waiting = self

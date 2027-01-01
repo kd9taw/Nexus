@@ -16,6 +16,7 @@
 import { t, type MessageKey } from '../i18n'
 import type { ContestFieldSpec } from '../types'
 import { domainSuggestions, inDomain, resolveDomainValue } from './contestDomains'
+import { isOutsideSection } from './fieldDayExchange'
 import { codeChoice, isCountyLine, readCountyLine, resolveCountyLine } from './countyLine'
 import { customTextCaption } from './customContests'
 
@@ -201,7 +202,10 @@ function offTheLists(spec: ContestFieldSpec, value: string, entity: string | nul
  *  inside them.
  *
  *  A `oneOf` box takes what no list holds, a DX station's country, except from a call in the USA
- *  or Canada: `entity` is the country file's answer for the call in the box (`offTheLists`). */
+ *  or Canada: `entity` is the country file's answer for the call in the box (`offTheLists`).
+ *
+ *  A Field Day's section box takes the sections its event has beside the list (`event`, the session's:
+ *  DX, and in winter MX and YT). */
 /** ⭐ **What a box actually means** — the code, whether the operator typed the code or the
  *  NAME beside it in the contest's own list ("Cook" → COOK, "St. Clair" → SCLA).
  *
@@ -220,11 +224,11 @@ export function fdSlotValue(spec: ContestFieldSpec, raw: string, line?: string):
   return resolveDomainValue(spec.domains, v) ?? v
 }
 
-export function fdFieldOk(spec: ContestFieldSpec, raw: string, line?: string, entity?: string | null): boolean {
+export function fdFieldOk(spec: ContestFieldSpec, raw: string, line?: string, entity?: string | null, event?: string): boolean {
   const v = fdSlotValue(spec, raw, line)
   if (v === '') return !spec.required
   if (line && isCountyLine(v)) return readCountyLine(line, v).ok
-  if (spec.kind === 'enum') return holds(spec.domain, v)
+  if (spec.kind === 'enum') return holds(spec.domain, v) || (spec.key === 'SECTION' && isOutsideSection(event, v))
   if (spec.kind === 'number' && spec.min != null && spec.max != null) {
     return /^\d{1,3}$/.test(v) && Number(v) >= spec.min && Number(v) <= spec.max
   }

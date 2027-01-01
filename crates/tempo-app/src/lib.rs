@@ -321,6 +321,7 @@ impl AppState {
                 phone_mode: String::new(),
                 held_log_mode: String::new(),
                 sat_section_mode: false,
+                sstv: false,
                 rig_keyed: false,
                 hrd_link_up: None,
                 hrd_queued: 0,

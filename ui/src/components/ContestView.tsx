@@ -254,7 +254,7 @@ interface Props {
   /** The active digital tier (App's snap.link.tier) — the banned-mode chip
    *  checks it against the ruleset's bannedModes. */
   tier?: string
-  /** The station's operating section (`snap.radio.operatingMode`). Given, the banned-mode chip names
+  /** The station's operating section (`contestSection(snap.radio)`). Given, the banned-mode chip names
    *  the mode the station is on — the tier on the digital section, the mode its contacts log under on
    *  the others (`stationMode`) — so a station on phone at a contest that bans FT8 is not told FT8 is
    *  not permitted. Absent (the Remote page, whose observation carries no section), it reads `tier`. */

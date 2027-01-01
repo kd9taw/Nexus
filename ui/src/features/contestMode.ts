@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { getPskState } from '../api'
 import { PSK_MODE_BY_SLUG } from '../pskModes'
+import type { RadioStatus } from '../types'
 
 /** What a contest log line off the cockpits logs under: the station's operating section as the
  *  cockpit there logs it — Phone as PH, CW as CW, RTTY and the keyboard modes as DIG with the mode on
@@ -19,13 +20,16 @@ import { PSK_MODE_BY_SLUG } from '../pskModes'
  *
  *  The sections are the engine's five (`settings::OperatingMode`), and the main window's other
  *  sections are not among them: JS8 is the digital section on the JS8 tier, picking an SSTV channel
- *  claims Phone, and APRS and Satellites claim none, so the station stays on the one it was on. */
+ *  claims Phone, and APRS and Satellites claim none, so the station stays on the one it was on. SSTV is
+ *  told from Phone by the station's own word (`contestSection`). */
 export function contestLogMode(
   section: string | undefined,
   keyboardMode: string | null,
   tier?: string,
 ): { fdMode: 'CW' | 'PH' | 'DIG'; fdSubmode?: string; mode: string; defaultRst: string } {
   switch (section) {
+    case 'sstv':
+      return { fdMode: 'DIG', fdSubmode: 'SSTV', mode: 'SSTV', defaultRst: '59' }
     case 'cw':
       return { fdMode: 'CW', mode: 'CW', defaultRst: '599' }
     case 'rtty':
@@ -46,6 +50,13 @@ export function contestLogMode(
     default:
       return { fdMode: 'PH', mode: 'SSB', defaultRst: '59' }
   }
+}
+
+/** The section a contest line logs by: the station's operating section, and 'sstv' while SSTV is the
+ *  screen in use on Phone's (`radio.sstv`). An SSTV contact read off the section alone was logged as
+ *  voice, 1 point for 2. */
+export function contestSection(radio: Pick<RadioStatus, 'operatingMode' | 'sstv'> | undefined): string | undefined {
+  return radio?.sstv ? 'sstv' : radio?.operatingMode
 }
 
 /** The mode the station is on now, named as a contest's `bannedModes` names modes: on the digital
