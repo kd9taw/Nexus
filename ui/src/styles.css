@@ -5103,7 +5103,7 @@ body.resizing-row {
 .map-key {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .map-key > .map-legend-dot,
 .map-key > .map-legend-line,
@@ -5119,7 +5119,7 @@ body.resizing-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 1px 8px;
+  gap: 1px var(--space-2);
   min-width: 0;
   padding: 2px var(--space-2);
   background: var(--bg-elev);
