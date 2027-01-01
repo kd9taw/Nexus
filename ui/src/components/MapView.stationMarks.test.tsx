@@ -75,6 +75,8 @@ function recorder(canvas: HTMLCanvasElement) {
 // A map 1000 x 560 draws its marks at scale 1; on the Globe a degree at its middle is then about 5 px.
 const W = 1000
 const H = 560
+/** A degree at the Globe's middle at its opening view, px. */
+const DEGREE = 4.5
 beforeEach(() => {
   localStorage.clear()
   const off = Object.fromEntries(Object.keys(DEFAULT_LAYERS).map((k) => [k, { visible: k === 'stations' || k === 'liveSpots' }]))
@@ -145,6 +147,9 @@ const degree = (d: Drawn) => {
   return Math.min(...mid.slice(1, 9).map((c) => Math.hypot(c.x - mid[0].x, c.y - mid[0].y)))
 }
 
+/** The same at the Globe's middle after `steps` of zooming in: a step is 1.15. */
+const degreeAfter = (steps: number) => DEGREE * 1.15 ** steps
+
 describe('a crowded map fits each mark to its grid square', () => {
   const needs: Record<string, NeedTag> = { K30: 'NewBand', K4: 'NewEntity', K59: 'NewMode' }
   const ofNeed = (d: Drawn, tag: NeedTag) => d.discs.filter((c) => c.ink === needColor(tag))
@@ -163,6 +168,7 @@ describe('a crowded map fits each mark to its grid square', () => {
     const d = (await map(round(450), { needs })).now()
     const deg = degree(d)
     expect(deg, 'CONTROL: a square is smaller than a mark at its full size').toBeLessThan(6)
+    expect(deg).toBeCloseTo(DEGREE, 1)
     const seen = sizes(d.discs)
     expect(seen).toHaveLength(3) // still three sizes, still in the signal's order
     expect(2 * seen[2]).toBeLessThanOrEqual(deg)
@@ -263,5 +269,71 @@ describe('a needed station’s call is written only where there is room, the str
     expect(calls(quiet).map((w) => w.text)).toEqual(['K30'])
     const k30 = calls(quiet)[0]
     expect(quiet.plates.filter((p) => p.x0 <= k30.x && p.x1 > k30.x && p.y0 <= k30.y && p.y1 >= k30.y)).toEqual([])
+  })
+})
+
+describe('stations that share one point (every station of a square stands on its middle)', () => {
+  /** What stands on one point, in the order heard: a plain one, a worked one and two needed, the strongest neither first nor last. */
+  const SHARED = [at('K1PLAIN', 'EM48'), at('K1MODE', 'EM48'), at('K1ATNO', 'EM48'), at('K1WKD', 'EM48', { worked: true }), at('K1HRD', 'EM48')]
+  const needs: Record<string, NeedTag> = { K1ATNO: 'NewEntity', K1MODE: 'NewMode' }
+  const orders = { 'as heard': SHARED, 'the other way round': [...SHARED].reverse() }
+  const point = (d: Drawn) => d.discs.find((c) => c.ink === needColor('NewEntity'))!
+
+  for (const [name, stations] of Object.entries(orders)) {
+    it(`the strongest need is drawn last, and is the one a click and a hover take (${name})`, async () => {
+      const m = await map(stations, { needs })
+      const p = point(m.now())
+      const here = m.now().discs.filter((c) => Math.hypot(c.x - p.x, c.y - p.y) < 1).sort((a, b) => a.n - b.n)
+      expect(here.map((c) => c.ink)).toEqual([INK['--text-faint'], ...here.slice(1, -2).map(() => INK['--snr-strong']), needColor('NewMode'), needColor('NewEntity')])
+      await m.hover(p.x + 1, p.y)
+      expect(m.card()).toContain('K1ATNO')
+      await m.click(p.x + 1, p.y)
+      expect(m.picked.mock.lastCall).toEqual(['K1ATNO'])
+    })
+  }
+
+  it('with nothing needed there, the one a click takes is still the one drawn last', async () => {
+    for (const snrs of [[-10, -20, -30], [-30, -20, -10]]) {
+      const m = await map(snrs.map((snr, i) => at(`K${i}`, 'EM48', { snr })))
+      const top = m.now().discs.filter((c) => SIGNAL.includes(c.ink)).sort((a, b) => b.n - a.n)[0]
+      await m.click(top.x, top.y)
+      const call = m.picked.mock.lastCall![0] as string
+      expect({ 5: -10, 4: -20, 3: -30 }[top.r]).toBe(snrs[Number(call.slice(1))])
+      cleanup()
+    }
+  })
+
+  it('a click nearer to another point still takes that one, needed or not', async () => {
+    const m = await map([at('K1ATNO', 'EM48'), at('K1PLAIN', 'EM47')], { needs })
+    const plain = m.now().discs.find((c) => SIGNAL.includes(c.ink))!
+    await m.click(plain.x, plain.y + 1)
+    expect(m.picked.mock.lastCall).toEqual(['K1PLAIN'])
+  })
+
+  const numbers = (d: Drawn) => d.words.filter((w) => /^\d+$/.test(w.text))
+  it('a point with three or more says how many once a square is 12 px, and not before', async () => {
+    const m = await map([...SHARED, at('K2A', 'EN61'), at('K2B', 'EN61')], { needs })
+    expect(numbers(m.now())).toEqual([])
+    await m.zoomIn(5)
+    expect(degreeAfter(5), 'CONTROL: a square is still under 12 px').toBeLessThan(12)
+    expect(numbers(m.now())).toEqual([])
+    await m.zoomIn(3)
+    expect(degreeAfter(8)).toBeGreaterThan(12)
+    expect(numbers(m.now()).map((w) => w.text)).toEqual(['5'])
+  })
+
+  it('a number never lies on a call nor on another number', async () => {
+    // Four to a square, and every fifth square needed.
+    const squares = round(200)
+    const crowd = squares.flatMap((s, i) => [s, ...[1, 2, 3].map((k) => at(`${s.call}X${k}`, s.grid!, { snr: -10 - 10 * ((i + k) % 3) }))])
+    const m = await map(crowd, { needs: Object.fromEntries(squares.filter((_, i) => i % 5 === 0).map((s, i) => [s.call, (['NewBand', 'NewEntity', 'NewMode'] as const)[i % 3]])) })
+    await m.zoomIn(9)
+    const inView = (w: Word) => w.x > 0 && w.x < W && w.y > 0 && w.y < H
+    const words = m.now().words.filter((w) => inView(w) && /^K?\d+$/.test(w.text))
+    expect(words.filter((w) => w.text === '4').length).toBeGreaterThan(20)
+    expect(words.filter((w) => w.text !== '4').length).toBeGreaterThan(5)
+    const box = (w: Word) => ({ x0: w.x, x1: w.x + LETTER * w.text.length, y0: w.y - 4, y1: w.y + 4 })
+    const on = words.flatMap((a, i) => words.slice(i + 1).filter((b) => ((p, q) => p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1)(box(a), box(b))).map((b) => `${a.text} on ${b.text}`))
+    expect(on).toEqual([])
   })
 })

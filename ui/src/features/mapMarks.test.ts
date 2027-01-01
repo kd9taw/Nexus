@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drawRarityRing, markFit, presenceFade, rarityInk, spotFade } from './mapMarks'
+import { NEED_ORDER, drawRarityRing, markFit, markRank, presenceFade, rarityInk, spotFade } from './mapMarks'
 
 // The flat maps' marks, and the 3-D globe's with them (components/MapView, components/Globe3D).
 describe('what a mark shows on every map', () => {
@@ -58,5 +58,14 @@ describe('how large a mark is on a crowded flat map', () => {
       expect(at(n + 1)).toBeLessThanOrEqual(at(n))
       expect(at(n) - at(n + 1)).toBeLessThan(0.05)
     }
+  })
+})
+
+describe('which of several on one point is on top', () => {
+  it('the strongest need, then one heard, then one worked', () => {
+    const ranks = [...NEED_ORDER.map((n) => markRank(n, true)), markRank(undefined, false), markRank(undefined, true)]
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b))
+    expect(new Set(ranks).size).toBe(ranks.length)
+    expect(NEED_ORDER[0]).toBe('NewEntity')
   })
 })

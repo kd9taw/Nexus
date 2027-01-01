@@ -47,7 +47,7 @@ import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from '.
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
 import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
-import { NEED_ORDER, drawRarityRing, markFit, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
+import { drawRarityRing, markFit, markRank, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
@@ -1589,7 +1589,8 @@ export function MapView({
     if (p) setView({ zoom, rotate: null, panX: size.w / 2 - p[0], panY: size.h / 2 - p[1] })
   }
 
-  // Project all stations once per draw input (also used for hit-testing).
+  // Project all stations once per draw input (also used for hit-testing), in the order they are drawn: every station of a
+  // grid square stands on its middle, so the strongest need comes last, on top, and the hit test takes the last one too.
   const placed = useMemo(() => {
     const proj = size.w === 0 ? null : projectionFor(size.w, size.h)
     if (!proj) return [] as Array<{ s: Station; ll: LatLon; xy: [number, number] }>
@@ -1601,8 +1602,9 @@ export function MapView({
       const xy = placePoint(kind, proj, ll)
       if (xy) out.push({ s, ll, xy })
     }
-    return out
-  }, [me, kind, size, stations, view, streetView])
+    const rank = ({ s }: { s: Station }) => markRank(needByCall.get(s.call.toUpperCase()), s.worked)
+    return out.sort((a, b) => rank(b) - rank(a))
+  }, [me, kind, size, stations, view, streetView, needByCall])
   // Whether ANY decoded station has a location: the empty-map hint's question, which is not whether
   // one is on screen — on the Globe the stations behind the planet are not.
   const anyLocated = useMemo(() => stations.some((s) => !!s.grid && gridToLatLon(s.grid) != null), [stations])
@@ -3298,7 +3300,8 @@ export function MapView({
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       const byNeed = colorBy === 'need'
-      const calls: { text: string; rank: number; box: Box; x: number; y: number; ink: string; alpha: number }[] = []
+      const calls: { text: string; rank: number; box: Box; x: number; y: number; ink: string; alpha: number; count?: boolean }[] = []
+      const points = new Map<string, { x: number; y: number; n: number; r: number; called: boolean }>()
       for (const { s, xy } of placed) {
         const { v, r: baseR } = snrToken(s.snr)
         const need = needByCall.get(s.call.toUpperCase())
@@ -3346,16 +3349,34 @@ export function MapView({
           ctx.stroke()
           const [x, y] = [xy[0] + r + gap + 1.5 * ms, xy[1]]
           const box = { x0: x - 3 * ms, y0: y - 6 * ms, x1: x + ctx.measureText(s.call).width + 3 * ms, y1: y + 6 * ms }
-          calls.push({ text: s.call, rank: isSel ? -1 : NEED_ORDER.indexOf(need!), box, x, y, ink: isSel ? cssVar('--accent') : fill, alpha: layers.stations.opacity * ageF })
+          calls.push({ text: s.call, rank: isSel ? -1 : markRank(need, s.worked), box, x, y, ink: isSel ? cssVar('--accent') : fill, alpha: layers.stations.opacity * ageF })
         }
         // Rarity ring — a second dashed halo (outside the need ring) for a
         // station in a rare/water-only grid, whatever the color-by mode.
         const rar = rarityInk(s.gridRarity)
         if (rar) drawRarityRing(ctx, xy[0], xy[1], r + (ringed ? 5 : 2.5) * ms, rar, ms)
+        const key = `${xy[0]},${xy[1]}`
+        const point = points.get(key) ?? { x: xy[0], y: xy[1], n: 0, r: 0, called: false }
+        points.set(key, { ...point, n: point.n + 1, r: Math.max(point.r, ringed ? r + gap : r), called: point.called || !!ringed })
+      }
+      // How many stand on one point, from three up, once a square has room for the number; a call goes before it.
+      const callFont = ctx.font
+      const countFont = `${Math.round(8.5 * ms)}px system-ui`
+      if (degPx >= 12) {
+        ctx.font = countFont
+        for (const p of points.values()) {
+          if (p.n < 3 || !inFrame({ xy: [p.x, p.y] })) continue
+          const text = String(p.n)
+          // Up and to the right of the mark, and over its call where it has one.
+          const [x, y] = [p.x + 0.75 * p.r + 1.5 * ms, p.y - Math.max(0.75 * p.r + 3 * ms, p.called ? 10.5 * ms : 0)]
+          const box = { x0: x - ms, y0: y - 4 * ms, x1: x + ctx.measureText(text).width + ms, y1: y + 4 * ms }
+          calls.push({ text, rank: 99, box, x, y, ink: cssVar('--text-dim'), alpha: layers.stations.opacity * 0.9, count: true })
+        }
       }
       // The calls, over every dot. In a crowd each stands on a plate in its halo's ink: the halo alone is lost in it.
       for (const c of placeCalls(calls)) {
-        if (fit.crowd > 0) {
+        ctx.font = c.count ? countFont : callFont
+        if (fit.crowd > 0 && !c.count) {
           ctx.globalAlpha = c.alpha * 0.72 * fit.crowd
           ctx.fillStyle = labelHalo(c.ink)
           ctx.beginPath()
@@ -3834,7 +3855,8 @@ export function MapView({
       let best: MapHit | null = null
       for (const { s, ll, xy } of placed) {
         const d = Math.hypot(xy[0] - mx, xy[1] - my)
-        if (d < hitR && (!best || d < best.d))
+        // Of several on one point, the last: the one drawn on top.
+        if (d < hitR && (!best || d <= best.d))
           best = { kind: 'station', d, x: xy[0], y: xy[1], s, ll }
       }
       if (best) return best
