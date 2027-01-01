@@ -185,6 +185,19 @@ describe('On the air now', () => {
     expect(alarmMap()['3Y0K']).toEqual({ leadMin: 15 })
   })
 
+  it('a star set and an alarm armed in another window of Nexus are drawn here, so the next press does not take them away unseen', async () => {
+    await mount()
+    act(() => {
+      for (const [key, value] of [['nexus.dxped.chasing', '["3Y0K"]'], ['nexus.dxped.alarms', '{"3Y0K":{"leadMin":30}}']]) {
+        localStorage.setItem(key, value)
+        window.dispatchEvent(new StorageEvent('storage', { key }))
+      }
+    })
+    const row = onAir().getByRole('button', { name: '3Y0K' }).closest('tr')!
+    expect(within(row).getByRole('button', { name: '★' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(row).getByRole('button', { name: '⏰' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('a station too old to send the announcements of what is on the air still draws its rows, from its cards', async () => {
     api.getDxpedWindows.mockResolvedValue([])
     await mount(snap({ onAir: undefined }))

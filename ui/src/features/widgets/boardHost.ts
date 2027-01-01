@@ -79,12 +79,13 @@ function onStorage(e: StorageEvent) {
   state = read()
   tell()
 }
+// Also while no screen here draws a board: the next one must not draw, and arrange, the library as it was.
+if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)
 
 let unsubscribeLayout: (() => void) | null = null
 
 function subscribe(l: () => void): () => void {
   if (listeners.size === 0) {
-    if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)
     // The layout switched: the places are the other layout's now (read on the next ask), so every place draws again.
     unsubscribeLayout = subscribeLayout(tell)
   }
@@ -92,7 +93,6 @@ function subscribe(l: () => void): () => void {
   return () => {
     listeners.delete(l)
     if (listeners.size === 0) {
-      if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
       unsubscribeLayout?.()
       unsubscribeLayout = null
     }

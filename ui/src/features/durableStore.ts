@@ -38,6 +38,11 @@
 // key. With no other writer the merge is the cache itself, byte for byte. A file that cannot be
 // read is written whole, as before, which is what repairs one.
 //
+// And a list changed in another window of this computer is this window's the moment it is heard (the
+// browser's `storage` event; `HEARD_KEYS`). A list is saved whole, so a window still holding the
+// older one would put it back with its next change: a memory saved in the Memories window was gone
+// again after a save in the main one.
+//
 // ── Driving another station ─────────────────────────────────────────────────────────────────
 // On a computer that drives another station, the station's keys (`STATION_KEYS`) come from that
 // station and go back to it, and every other key stays here. This computer's own `localStorage`
@@ -138,6 +143,19 @@ export const STATION_KEYS: readonly string[] = [
   'nexus.watchlist',
 ]
 
+/** The lists an operator changes in more than one window: what another window writes to them is taken
+ *  over as it is heard (see "another window" above). The transponder kept for each satellite is
+ *  changed in two windows too and is NOT here: it decides what a pass tunes. */
+const HEARD_KEYS: ReadonlySet<string> = new Set([
+  'nexus.memory.bank.v2',
+  'nexus.watchlist',
+  'nexus.sats.chasing',
+  'nexus.sats.alarms',
+  'nexus.dxped.chasing',
+  'nexus.dxped.alarms',
+  'nexus.boards.library',
+])
+
 const durable = new Set(DURABLE_KEYS)
 const station = new Set(STATION_KEYS)
 
@@ -160,6 +178,31 @@ let flushing = false
  *  keeps its key here for the next one. */
 const dirty = new Map<string, number>()
 let changes = 0
+/** What another window of this computer wrote to a key last (`null` = removed), and when it was
+ *  heard. It reaches the file a moment after it is heard (`scheduleFlush`), so a flush of this
+ *  window in between reads the older one there: for `HEARD_MS` what was heard stands over it.
+ *  After that the file is right again, whoever wrote it (a paired computer saves only there). */
+const heard = new Map<string, { value: string | null; at: number }>()
+const HEARD_MS = 10_000
+
+// Registered before any reader's own listener (they import this module), so a reader that reads
+// again on the same event gets the new value.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', ({ key, newValue }) => {
+    if (!cache || key === null || !HEARD_KEYS.has(key) || elsewhere(key)) return
+    heard.set(key, { value: newValue, at: Date.now() })
+    putHeard(cache)
+  })
+}
+
+/** Put what was heard in the last `HEARD_MS` over `map`. */
+function putHeard(map: Record<string, string>): void {
+  for (const [key, { value, at }] of heard) {
+    if (Date.now() - at > HEARD_MS) heard.delete(key)
+    else if (value === null) delete map[key]
+    else map[key] = value
+  }
+}
 /** This computer drives another station ([`setRemoteStation`]). */
 let remote = false
 /** On such a computer: whether the station's keys have been loaded from it. Until they have, a
@@ -184,6 +227,7 @@ function elsewhere(key: string): boolean {
 }
 
 function markDirty(key: string): void {
+  heard.delete(key)
   dirty.set(key, ++changes)
 }
 
@@ -363,6 +407,7 @@ export async function flushDurable(): Promise<boolean> {
       const next: Record<string, string> = {}
       for (const [key, value] of Object.entries(merged)) if (!dirty.has(key)) next[key] = value
       for (const key of dirty.keys()) if (key in cache) next[key] = cache[key]
+      putHeard(next)
       cache = next
     }
     return landed
@@ -392,6 +437,7 @@ export function __resetDurableForTest(): void {
   flushTimer = null
   flushing = false
   dirty.clear()
+  heard.clear()
   changes = 0
   remote = false
   stationLoaded = false

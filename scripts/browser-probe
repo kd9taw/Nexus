@@ -587,7 +587,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop screenpopout a real right-click on a screen's button in the real app, from FT at 1366×768 and at 175 %: the
                         screen's window is asked for, FT stays, no menu is left and Stop TX is neither covered nor
                         moved (a sheet over it must be caught: control); the Logbook's own window at its opening and
-                        smallest size in both themes; ⧉ Pop out in the Logbook's Tools tray in every language
+                        smallest size in both themes; ⧉ Pop out in the Logbook's Tools tray in every language; and
+                        Memories in its own window beside the main one: a channel added, renamed, moved or
+                        deleted in either is so in both and in the saved file
                         (ui/probe/screenpopout-probe.mjs; it builds nothing)
   --desktop wfpopout     FT's waterfall popped out in the real app (Roster and Classic), at 3840×2160 and 1920×1080:
                         on the factory board it leaves the head and the board takes the room; closed and ticked back
