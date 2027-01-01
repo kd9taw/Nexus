@@ -47,7 +47,7 @@ import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from '.
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
 import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
-import { drawRarityRing, markFit, markRank, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
+import { HEARD_ON_LIGHT, drawRarityRing, markFit, markRank, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
@@ -913,6 +913,8 @@ export function MapView({
   // What the map paints: the pick, else the theme's default (Night under the near-black palette).
   const paintStyle = effectiveMapStyle(mapStyle, useSkinActive(), theme)
   const stylePalette = mapPaletteFor(paintStyle)
+  // A LIGHT map: Atlas, pinned or by a light theme, and the street map under a light theme (it follows the theme alone).
+  const lightMap = kind === 'street' ? theme === 'light' : paintStyle === 'atlas' || (paintStyle === null && theme === 'light')
   const inkWellRef = useRef<HTMLSpanElement>(null)
   // Opening-pulse tick: the main nowMs clock is a 60 s greyline tick, far too
   // coarse to animate the heat pulse (it froze the sine). Run a 1 s tick ONLY
@@ -3330,9 +3332,11 @@ export function MapView({
         ctx.arc(xy[0], xy[1], r, 0, Math.PI * 2)
         // "Confirm" is gray, as heard and worked are, so its shape tells it: an open ring with a dark middle.
         const open = byNeed && need === 'Confirm'
-        ctx.fillStyle = open ? MARKER_HALO : fill
+        const heard = byNeed && !nc && !s.worked
+        ctx.fillStyle = open ? MARKER_HALO : heard && lightMap ? HEARD_ON_LIGHT : fill
         ctx.fill()
-        haloStroke(fit.k)
+        // By day the edge is all that draws the pale dot, so a crowd does not thin it as far.
+        haloStroke(heard && lightMap ? Math.max(0.8, fit.k) : fit.k)
         if (open) {
           const lw = Math.max(1.2, 1.6 * ms * fit.k)
           ctx.beginPath()
@@ -4805,7 +4809,7 @@ export function MapView({
       {(!embedded || mufKey) && (
         <div className="map-keys">
           {mufKey && <MufLegend />}
-          {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} />}
+          {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} edge={lightMap ? MARKER_HALO : undefined} />}
         </div>
       )}
     </div>

@@ -29,9 +29,9 @@ vi.mock('../api', () => ({
   getPotaActivator: vi.fn(async () => ({ calls: [], parks: [] })),
 }))
 
-import { MapView } from './MapView'
+import { MARKER_HALO, MapView } from './MapView'
 import { MapLegend } from './MapLegend'
-import { needColor } from '../features/mapMarks'
+import { HEARD_ON_LIGHT, needColor } from '../features/mapMarks'
 
 class RO {
   observe() {}
@@ -42,11 +42,11 @@ class RO {
 
 const DAY: MufStation[] = [0, 90, 180, 270].map((b) => ({ ...destination(42.5, -89, b, 800), fof2Mhz: 8, mufMhz: 24, ageSecs: 300, confidence: 90 }))
 
-async function mount(layers: Record<string, { visible: boolean }>) {
+async function mount(layers: Record<string, { visible: boolean }>, theme: 'light' | 'dark' = 'dark') {
   localStorage.setItem('nexus.connect.intents', JSON.stringify({ dx: { layers } }))
   let r!: ReturnType<typeof render>
   await act(async () => {
-    r = render(<MapView myGrid="EN52" myCall="" theme={'dark' as never} stations={[]} prop={null} muf={DAY} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="aeqd" />)
+    r = render(<MapView myGrid="EN52" myCall="" theme={theme} stations={[]} prop={null} muf={DAY} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="aeqd" />)
   })
   return r.container
 }
@@ -124,6 +124,23 @@ describe('the need colors in the key are the map’s own', () => {
   it('heard is in the key, in the ink the flat map fills it with', () => {
     const { container } = render(<MapLegend />)
     expect(samples(container, EN['map.legend.heard'])).toEqual(['var(--text-dim)'])
+  })
+
+  it('on a light map heard is the map’s pale dot in its dark edge, and in the theme’s ink on a dark one', async () => {
+    const heard = async (theme: 'light' | 'dark', style?: string) => {
+      if (style) localStorage.setItem('nexus.map.style', style)
+      const c = await mount({}, theme)
+      const seen = [samples(c, EN['map.legend.heard'])[0], samples(c, EN['map.legend.confirm'])[0].split('inset')[0]]
+      cleanup()
+      localStorage.clear()
+      return seen
+    }
+    // "Confirm" has its dark middle there too, or both would be a ring round a pale middle.
+    const pale = [inkOf(HEARD_ON_LIGHT) + `0 0 0 1px ${MARKER_HALO}`, MARKER_HALO]
+    expect(await heard('light')).toEqual(pale)
+    expect(await heard('dark', 'atlas')).toEqual(pale)
+    expect(await heard('dark')).toEqual(['var(--text-dim)', 'transparent'])
+    expect(await heard('light', 'dusk')).toEqual(['var(--text-dim)', 'transparent'])
   })
 
   it('confirm is an open ring on the flat maps, and no other sample is', () => {

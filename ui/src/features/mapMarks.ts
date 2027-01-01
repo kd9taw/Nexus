@@ -45,6 +45,9 @@ export function needColor(tag: NeedTag | undefined): string | null {
       return null
   }
 }
+/** "Heard" on a light map (neither needed nor worked): pale, so it reads on the night side; by day the dark edge every mark
+ *  has draws it. A dark map has the theme's own pale ink (--text-dim). */
+export const HEARD_ON_LIGHT = '#f4f8fc'
 /** The needs, the strongest first: which one a place with several shows. */
 export const NEED_ORDER: readonly NeedTag[] = ['NewEntity', 'NewIota', 'NewZone', 'NewBand', 'NewMode', 'Confirm']
 /** Which of several stations on one point is on top, the lowest: the strongest need, then one heard, then one worked. */

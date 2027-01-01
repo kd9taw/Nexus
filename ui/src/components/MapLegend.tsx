@@ -8,13 +8,15 @@
 // ticks are technical tokens and stay here; every word is a catalog entry.
 import { useMemo, type CSSProperties } from 'react'
 import { sampleLut } from '../colormaps'
-import { needColor } from '../features/mapMarks'
+import { HEARD_ON_LIGHT, needColor } from '../features/mapMarks'
 import { t } from '../i18n'
 import type { NeedTag } from '../types'
 
 /** `reach`: the Reach from here rings are drawn, so the legend says what they are, and that they are modelled.
- *  `glow`: the 3-D globe's stations are soft light, not dots, so each color's sample is a small glow there. */
-export function MapLegend({ reach = false, glow = false }: { reach?: boolean; glow?: boolean } = {}) {
+ *  `glow`: the 3-D globe's stations are soft light, not dots, so each color's sample is a small glow there.
+ *  `edge`: given on a light flat map, the dark edge of its marks: "heard" is a pale dot in it there, and the middle of
+ *  "confirm" is as dark as on the map, so that the two are not both a ring round a pale middle. */
+export function MapLegend({ reach = false, glow = false, edge }: { reach?: boolean; glow?: boolean; edge?: string } = {}) {
   const sample = (ink: string, flat: CSSProperties = { background: ink }) => (
     <span className={glow ? 'map-legend-dot glow' : 'map-legend-dot'} style={glow ? { background: `radial-gradient(circle, ${ink} 0 18%, transparent 72%)` } : flat} />
   )
@@ -42,7 +44,7 @@ export function MapLegend({ reach = false, glow = false }: { reach?: boolean; gl
       </span>
       <span className="map-key">
         {/* Gray, as worked is: an open ring, the mark the flat map draws for it. */}
-        {sample(needColor('Confirm')!, { boxShadow: `inset 0 0 0 2px ${needColor('Confirm')}`, background: 'transparent' })}
+        {sample(needColor('Confirm')!, { boxShadow: `inset 0 0 0 2px ${needColor('Confirm')}`, background: edge ?? 'transparent' })}
         <span>{t('map.legend.confirm')}</span>
       </span>
       <span className="map-key">
@@ -51,7 +53,7 @@ export function MapLegend({ reach = false, glow = false }: { reach?: boolean; gl
       </span>
       {/* Neither needed nor worked: one pale ink on the flat maps, the globe's pale blue light on it. */}
       <span className="map-key">
-        {sample(glow ? '#69a2df' : 'var(--text-dim)')}
+        {sample(glow ? '#69a2df' : 'var(--text-dim)', edge ? { background: HEARD_ON_LIGHT, boxShadow: `0 0 0 1px ${edge}` } : undefined)}
         <span>{t('map.legend.heard')}</span>
       </span>
       {/* TX/RX path lines. A new visual encoding with no key is the exact complaint that

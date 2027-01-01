@@ -46,8 +46,9 @@ import {
   saveMapStyle,
   useMapStyle,
 } from './mapStyle'
-import { BAND_COLOR, GETTING_OUT, GREYLINE_INK, NIGHT_INK, PATH_RX, nightShadeFor } from '../components/MapView'
-import { needColor } from './mapMarks'
+import { BAND_COLOR, GETTING_OUT, GREYLINE_INK, MARKER_HALO, NIGHT_INK, PATH_RX, nightShadeFor } from '../components/MapView'
+import { terminator } from '../mapGeo'
+import { HEARD_ON_LIGHT, needColor } from './mapMarks'
 import type { NeedTag } from '../types'
 
 beforeEach(() => localStorage.clear())
@@ -267,6 +268,8 @@ function night(c: Rgb, p: Readonly<Record<MapToken, string>> = DUSK_MAP, caps = 
   const shade = nightShadeFor(p['--map-land'])
   return over(c, rgbOf(shade.ink), 1 - (1 - shade.alpha) ** caps)
 }
+/** How many of them lie on each other in full night, as the map draws them. */
+const CAPS = terminator(0).caps.length
 /** OKLab lightness: the perceptual step. WCAG's ratio adds a 0.05 flare to both sides, so it calls two
  *  near-blacks the same however far apart they look; the night side is judged by its lightness step. */
 const okL = (c: Rgb) => oklab(c)[0]
@@ -423,20 +426,36 @@ describe('the night side shows on a dark map, and everything over it still reads
     expect(faults).toEqual([])
   })
 
-  it('the pale "heard" ink reads on Atlas by day under every light theme, and on Dusk and Night by day and by night in every mode', () => {
+  it('the pale "heard" ink reads on Dusk and Night, by day and by night in every mode', () => {
     const faults: string[] = []
-    const reads = (name: string, p: Readonly<Record<MapToken, string>>, m: Mode, tokens: Map<string, string>, shaded: boolean) => {
-      for (const [g, bg] of GROUNDS(p)) {
-        const r = contrast(inkOf(tokens, '--text-dim')!, shaded ? night(bg, p) : bg)
-        if (r < 3) faults.push(`${m}: heard on ${name} ${shaded ? 'night ' : ''}${g} = ${r.toFixed(2)}:1`)
-      }
-    }
     for (const m of ALL_MODES) {
-      if (baseTheme(m) === 'light') reads('Atlas', STANDARD_MAP, m, rootTokensFrom(RULES, m), false)
-      const well = tokensAt(RULES, m, WELL)
-      for (const s of ['dusk', 'night'] as const) for (const shaded of [false, true]) reads(s, mapPaletteFor(s)!, m, well, shaded)
+      const ink = inkOf(tokensAt(RULES, m, WELL), '--text-dim')!
+      for (const s of ['dusk', 'night'] as const)
+        for (const [g, bg] of GROUNDS(mapPaletteFor(s)!))
+          for (const shaded of [false, true]) {
+            const r = contrast(ink, shaded ? night(bg, mapPaletteFor(s)!) : bg)
+            if (r < 3) faults.push(`${m}: heard on ${s} ${shaded ? 'night ' : ''}${g} = ${r.toFixed(2)}:1`)
+          }
     }
     expect(faults).toEqual([])
+  })
+
+  it('on Atlas "heard" is a pale dot in the dark edge every mark has: by day the edge stands off land and sea, by night the dot does', () => {
+    const pale = hex(HEARD_ON_LIGHT)
+    for (const [g, bg] of GROUNDS(STANDARD_MAP)) {
+      const edge = over(bg, rgbOf(MARKER_HALO), 0.9)
+      expect(contrast(edge, bg), `its edge on ${g} by day`).toBeGreaterThanOrEqual(7)
+      expect(contrast(pale, edge), `the dot in its edge on ${g}`).toBeGreaterThanOrEqual(7)
+      // Through the twilight, a cap at a time, one of the two always stands off the ground; in full night the dot does.
+      for (let caps = 1; caps <= CAPS; caps++) {
+        const dark = night(bg, STANDARD_MAP, caps)
+        expect(Math.max(contrast(pale, dark), contrast(over(dark, rgbOf(MARKER_HALO), 0.9), dark)), `${g} under ${caps} caps`).toBeGreaterThanOrEqual(3)
+      }
+      expect(contrast(pale, night(bg, STANDARD_MAP, CAPS)), `the dot on ${g} by night`).toBeGreaterThanOrEqual(4.5)
+    }
+    // CONTROL: the light theme's own ink, which it was, is lost on the night side.
+    const was = inkOf(rootTokensFrom(RULES, 'light'), '--text-dim')!
+    expect(contrast(was, night(hex(STANDARD_MAP['--map-ocean']), STANDARD_MAP, CAPS))).toBeLessThan(1.6)
   })
 
   it('every marker and label ink reads on the night side: the dark palette on Dusk in every mode, each dark theme’s own in its modes', () => {

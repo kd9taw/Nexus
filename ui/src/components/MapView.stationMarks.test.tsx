@@ -18,7 +18,7 @@ vi.mock('../api', () => ({
 }))
 
 import { MARKER_HALO, MapView, invalidateCssVarCache } from './MapView'
-import { needColor } from '../features/mapMarks'
+import { HEARD_ON_LIGHT, needColor } from '../features/mapMarks'
 import { DEFAULT_LAYERS } from '../features/mapLayerTable'
 import type { MapSpot, NeedTag, PropagationSnapshot, Station } from '../types'
 
@@ -33,7 +33,7 @@ class RO {
 /** The inks the map reads, each told from every other. */
 const INK = { '--snr-strong': '#00ff01', '--snr-marginal': '#ffff02', '--snr-weak': '#ff0003', '--text-faint': '#555504', '--text-dim': '#aaaa05', '--accent': '#0000f6', '--text': '#fffff7' }
 
-type Circle = { x: number; y: number; r: number; ink: string; alpha: number; n: number }
+type Circle = { x: number; y: number; r: number; ink: string; alpha: number; n: number; lw: number }
 type Word = { text: string; x: number; y: number; ink: string; halo: string; n: number }
 type Plate = { x0: number; y0: number; x1: number; y1: number; ink: string; alpha: number; n: number }
 interface Drawn {
@@ -61,7 +61,7 @@ function recorder(canvas: HTMLCanvasElement) {
         if (k === 'clearRect') drawn.set(canvas, empty())
         if (k === 'beginPath') arc = rect = null
         if (k === 'arc') arc = { x: a[0], y: a[1], r: a[2] }
-        if (arc && (k === 'fill' || k === 'stroke')) (k === 'fill' ? d.discs : d.rings).push({ ...arc, ink: String(k === 'fill' ? t.fillStyle : t.strokeStyle), alpha: Number(t.globalAlpha), n: n++ })
+        if (arc && (k === 'fill' || k === 'stroke')) (k === 'fill' ? d.discs : d.rings).push({ ...arc, ink: String(k === 'fill' ? t.fillStyle : t.strokeStyle), alpha: Number(t.globalAlpha), n: n++, lw: Number(t.lineWidth) })
         if (k === 'roundRect') rect = a
         if (rect && k === 'fill') d.plates.push({ x0: rect[0], y0: rect[1], x1: rect[0] + rect[2], y1: rect[1] + rect[3], ink: String(t.fillStyle), alpha: Number(t.globalAlpha), n: n++ })
         if (k === 'fillText') d.words.push({ text: String(a[0]), x: a[1], y: a[2], ink: String(t.fillStyle), halo: String(t.strokeStyle), n: n++ })
@@ -388,5 +388,50 @@ describe('by need, a station neither needed nor worked is one pale ink, "heard"'
     await act(async () => void fireEvent.click(m.r.getByRole('button', { name: 'Signal' })))
     const [strong, marginal, weak] = SIGNAL
     expect(inks(m.now()).sort()).toEqual([[strong, 5, 1], [strong, 5, 1], [strong, 5, 1], [marginal, 4, 1], [weak, 3, 1]].sort())
+  })
+})
+
+// On a light map the dark palette's pale ink is lost by day and the light palette's dark one at night, so "heard" is one
+// ink of its own there, and the dark edge every mark has draws it on the day side (features/mapStyle.test.ts has the
+// contrast). The map decides, not the theme: a light map under the dark theme has it, a dark map under the light one not.
+describe('on a light map "heard" is a pale dot in a dark edge', () => {
+  const ALL = [at('K1A', 'EM48', { snr: -5 }), at('K1B', 'EN61', { snr: -15 }), at('K1C', 'EM59', { snr: -25 }), at('K1D', 'EN31', { worked: true }), at('K1E', 'EM29')]
+  const needs: Record<string, NeedTag> = { K1E: 'NewBand' }
+  const pale = (d: Drawn) => d.discs.filter((c) => c.ink === HEARD_ON_LIGHT)
+  const light = { theme: 'light' as const }
+
+  for (const projection of ['globe', 'world', 'aeqd'] as const)
+    it(`at every signal, each in its own edge; the needed and the worked as they were (${projection})`, async () => {
+      const d = (await map(ALL, { needs, projection, ...light })).now()
+      expect(pale(d).map((c) => c.r).sort()).toEqual([3, 4, 5])
+      for (const c of pale(d)) expect(d.rings.filter((o) => o.x === c.x && o.y === c.y).map((o) => [o.r, o.ink])).toEqual([[c.r, MARKER_HALO]])
+      expect(d.discs.filter((c) => c.ink === INK['--text-dim'])).toEqual([])
+      expect(d.discs.filter((c) => c.ink === INK['--text-faint']).map((c) => c.alpha)).toEqual([0.5])
+      expect(d.discs.filter((c) => c.ink === needColor('NewBand')).map((c) => c.r)).toEqual([7.5])
+    })
+
+  it('in a crowd its edge, which is all that draws it by day, stays at 0.8 px or more', async () => {
+    const d = (await map(round(450), light)).now()
+    const small = pale(d)
+    expect(Math.max(...small.map((c) => c.r)), 'CONTROL: a crowd').toBeLessThan(3)
+    expect(small.length).toBeGreaterThan(400)
+    const edges = d.rings.filter((o) => o.ink === MARKER_HALO && small.some((c) => c.x === o.x && c.y === o.y))
+    expect(Math.min(...edges.map((o) => o.lw))).toBe(0.8)
+  })
+
+  it('the map decides, not the theme; by signal nothing changes', async () => {
+    const styled = async (style: string, theme: 'light' | 'dark') => {
+      localStorage.setItem('nexus.map.style', style)
+      const d = (await map(ALL, { needs, theme })).now()
+      cleanup()
+      return [pale(d).length, d.discs.filter((c) => c.ink === INK['--text-dim']).length]
+    }
+    expect(await styled('atlas', 'dark')).toEqual([3, 0])
+    expect(await styled('dusk', 'light')).toEqual([0, 3])
+    expect(await styled('night', 'light')).toEqual([0, 3])
+    localStorage.removeItem('nexus.map.style')
+    const m = await map(ALL, { needs, ...light })
+    await act(async () => void fireEvent.click(m.r.getByRole('button', { name: 'Signal' })))
+    expect(pale(m.now())).toEqual([])
   })
 })
