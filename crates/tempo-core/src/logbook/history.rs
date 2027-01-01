@@ -833,6 +833,17 @@ pub(crate) fn touched_after(conn: &Connection, after_seq: i64) -> Result<HashMap
     )
 }
 
+/// The contacts any change made at `at_ms` or later touched, one it deleted included, each with
+/// the latest such entry. What a file written at `at_ms` may hold as it no longer is.
+pub(crate) fn touched_since(conn: &Connection, at_ms: i64) -> Result<HashMap<RecordId, i64>> {
+    ids_with_seq(
+        conn,
+        "SELECT h.qso_id, MAX(h.seq) FROM qso_history h JOIN history_run r ON r.id = h.run_id \
+         WHERE r.at_ms >= ?1 GROUP BY h.qso_id",
+        [at_ms],
+    )
+}
+
 fn ids_with_seq(
     conn: &Connection,
     sql: &str,

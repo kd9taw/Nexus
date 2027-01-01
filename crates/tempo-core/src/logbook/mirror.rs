@@ -215,7 +215,14 @@ pub fn mirror_state(path: &Path) -> MirrorState {
     if !meta.is_file() {
         return MirrorState::Absent;
     }
-    let Some((eoh_end, recorded)) = read_marker(path) else {
+    // The marker and the length, both of the one file opened: another window's lane may put its
+    // picture in this one's place at any moment, and a length taken from the path before the
+    // open was then the old file's, which made a good picture look like another program's.
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return MirrorState::Foreign;
+    };
+    let marker = read_marker_of(&mut file);
+    let (Some((eoh_end, recorded)), Ok(meta)) = (marker, file.metadata()) else {
         return MirrorState::Foreign;
     };
     if meta.len() == eoh_end + recorded {
@@ -228,7 +235,12 @@ pub fn mirror_state(path: &Path) -> MirrorState {
 /// The marker's value, and the offset just past `<EOH>`: `None` when the header carries no
 /// marker, or one whose value is not a length.
 fn read_marker(path: &Path) -> Option<(u64, u64)> {
-    let head = read_head(path)?;
+    read_marker_of(&mut std::fs::File::open(path).ok()?)
+}
+
+/// [`read_marker`], of a file already open at its start.
+fn read_marker_of(f: &mut std::fs::File) -> Option<(u64, u64)> {
+    let head = read_head(f)?;
     let eoh_end = super::import::header_end(&head)?;
     let header = &head[..eoh_end - "<EOH>".len()];
     let needle = format!("<{MIRROR_FIELD}:").into_bytes();
@@ -244,9 +256,8 @@ fn read_marker(path: &Path) -> Option<(u64, u64)> {
     Some((eoh_end as u64, recorded))
 }
 
-fn read_head(path: &Path) -> Option<Vec<u8>> {
+fn read_head(f: &mut std::fs::File) -> Option<Vec<u8>> {
     use std::io::Read;
-    let mut f = std::fs::File::open(path).ok()?;
     let mut head = vec![0u8; HEADER_PROBE_BYTES];
     let mut n = 0;
     // `read` may return short; the header is small, so read until it is full or the file ends.
@@ -476,6 +487,9 @@ impl Drop for MirrorWriter {
     }
 }
 
+/// How many lanes this process has started ([`Written::lane`]).
+static LANES: AtomicU64 = AtomicU64::new(0);
+
 /// What the lane knows about the file between writes: the file it may replace even though it
 /// is not a pristine mirror — its own last write, or the one the store took in.
 struct Written {
@@ -487,6 +501,8 @@ struct Written {
     /// The body length of this lane's last write — what the next write expects its body to be,
     /// to within the digits of its length ([`write_streamed`]).
     last_body: Option<u64>,
+    /// This lane's number in the process: its temporary file is its own.
+    lane: u64,
 }
 
 impl Written {
@@ -527,6 +543,7 @@ fn run(
         accepted: opts.accepted,
         reported: None,
         last_body: None,
+        lane: LANES.fetch_add(1, Ordering::Relaxed),
     };
     let owe = |pending: &mut Option<u64>, rev: u64| {
         *pending = Some(pending.map_or(rev, |p| p.max(rev)));
@@ -658,10 +675,10 @@ fn write_when_ready(
     true
 }
 
-/// One replacement of the mirror file: per-PID tmp, fsync, rename, directory sync — the same
-/// sequence `Logbook::save` uses, and for the same reason. This is a full rewrite of every
-/// contact ever logged, so a rename that reaches the disk before the bytes do would leave
-/// `log.adi` pointing at an unwritten tmp.
+/// One replacement of the mirror file: a tmp of this process's and this lane's, fsync, rename,
+/// directory sync — the same sequence `Logbook::save` uses, and for the same reason. This is a
+/// full rewrite of every contact ever logged, so a rename that reaches the disk before the bytes
+/// do would leave `log.adi` pointing at an unwritten tmp.
 ///
 /// ⛔ **It refuses to replace a file it cannot account for** (see the module header), and the
 /// check is HERE, at the write, because the write is what would destroy the other writer's
@@ -702,7 +719,11 @@ fn write_once(
         .last_body
         .or_else(|| read_marker(path).map(|(_, body)| body))
         .unwrap_or(0);
-    let tmp = path.with_extension(format!("adi.mirror{}.tmp", std::process::id()));
+    let tmp = path.with_extension(format!(
+        "adi.mirror{}-{}.tmp",
+        std::process::id(),
+        written.lane
+    ));
     let result = (|| -> Result<(Option<FileStamp>, u64), String> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -1148,6 +1169,87 @@ mod tests {
         assert_eq!(
             parse_adif(&std::fs::read_to_string(d.log()).unwrap()).len(),
             7
+        );
+    }
+
+    /// A picture another window's lane puts in place while this one looks at the file is still
+    /// a picture: the length looked at and the marker read are one file's. Taken from two, a
+    /// good picture read as another program's file, and was taken in as news.
+    #[test]
+    fn a_picture_replaced_during_the_look_is_still_a_picture() {
+        let d = Dir::new("swap");
+        let (short, long) = (mirror_adif(&rows(3)), mirror_adif(&rows(9)));
+        std::fs::write(d.log(), &short).unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let tmp = d.0.join("next.tmp");
+                while !done.load(Ordering::Relaxed) {
+                    for text in [&long, &short] {
+                        std::fs::write(&tmp, text).unwrap();
+                        std::fs::rename(&tmp, d.log()).unwrap();
+                    }
+                }
+            });
+            let looks = (0..20_000)
+                .filter(|_| mirror_state(&d.log()) != MirrorState::Pristine)
+                .count();
+            done.store(true, Ordering::Relaxed);
+            assert_eq!(looks, 0, "looks that took a picture for another's file");
+        });
+    }
+
+    /// Two lanes writing AT THE SAME TIME each finish their own file: one's temporary file is
+    /// never the other's. (Two windows are two processes; two lanes in one are a test's, and
+    /// shared one temporary file, which left a `log.adi` neither could account for.)
+    #[test]
+    fn two_lanes_writing_at_once_do_not_share_a_temporary_file() {
+        /// Its rows, with a wait between two of them: until the other lane has written.
+        struct Waits(
+            Vec<Arc<QsoRecord>>,
+            Mutex<mpsc::Receiver<()>>,
+            mpsc::SyncSender<()>,
+        );
+        impl MirrorSource for Waits {
+            fn ready(&self, _: u64, _: Duration) -> Readiness {
+                Readiness::Ready
+            }
+            fn each(
+                &self,
+                each: &mut dyn FnMut(&QsoRecord) -> ControlFlow<()>,
+            ) -> Result<(), String> {
+                let _ = self.2.send(());
+                let _ = self.1.lock().unwrap().recv_timeout(Duration::from_secs(10));
+                for r in &self.0 {
+                    let _ = each(r);
+                }
+                Ok(())
+            }
+        }
+        let d = Dir::new("at-once");
+        // A picture there already, so each lane expects the right length of header.
+        std::fs::write(d.log(), mirror_adif(&rows(5))).unwrap();
+        let ((go, wait), (begun, started)) = (mpsc::channel(), mpsc::sync_channel(1));
+        let a = MirrorWriter::with_timing(
+            d.log(),
+            Arc::new(Waits(rows(3), Mutex::new(wait), begun)),
+            Duration::from_millis(5),
+            Duration::from_millis(50),
+        );
+        a.dirty(1);
+        started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("A is writing");
+        let b = writer(d.log());
+        b.submit(rows(9));
+        assert_eq!(b.flush(Duration::from_secs(10)).last_error, None);
+        go.send(()).unwrap();
+        let sa = a.flush(Duration::from_secs(10));
+        assert_eq!((sa.writes, sa.last_error), (1, None), "A's own file, whole");
+        assert_eq!(mirror_state(&d.log()), MirrorState::Pristine);
+        assert_eq!(
+            parse_adif(&std::fs::read_to_string(d.log()).unwrap()).len(),
+            3
         );
     }
 

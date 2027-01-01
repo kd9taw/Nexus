@@ -1595,6 +1595,11 @@ impl LogDb {
         super::history::touched_after(&self.conn, after_seq)
     }
 
+    /// The contacts any change made at `at_ms` or later touched ([`super::history::touched_since`]).
+    pub fn history_touched_since(&self, at_ms: i64) -> Result<HashMap<RecordId, i64>> {
+        super::history::touched_since(&self.conn, at_ms)
+    }
+
     /// Take out of the history, in one transaction, up to `limit` of the whole contacts deletes
     /// kept that were made before `before_ms` ([`super::history::trim`]). How many it took out:
     /// fewer than `limit` means none is left.

@@ -1956,7 +1956,9 @@ impl FileTakeIn {
                     },
                 )
             }
-            FileFrom::Mirror { .. } | FileFrom::Launch { .. } => plan_import(&plan, &text)
+            FileFrom::Mirror { .. } => plan_mirror_take_in(&plan, &text, stamp)
+                .map(|((added, _, merged), planned)| (planned, None, Some((added, merged)))),
+            FileFrom::Launch { .. } => plan_import(&plan, &text)
                 .map(|((added, _, merged), planned)| (planned, None, Some((added, merged)))),
         };
         // Under a share's mount point may stand another log: nothing of it comes into this one.
@@ -2532,6 +2534,37 @@ pub(crate) fn plan_import(
         let (added, skipped, merged) = log.import_adif(text);
         (added.len(), skipped, merged)
     })
+}
+
+/// [`plan_import`] for a `log.adi` found written by something else mid-session, `stamp` being the
+/// file's as it was looked at: a contact this log has changed since the file was written is not
+/// added from it. The file is an older picture of this log with something added, and holds the
+/// contact as it was: a call since corrected would come back beside the corrected one, and a
+/// contact since deleted would come back whole.
+///
+/// ⚠️ It reads the store: never under the Engine lock.
+fn plan_mirror_take_in(
+    plan: &LogPlan,
+    text: &str,
+    stamp: Option<tempo_core::logbook::mirror::FileStamp>,
+) -> Result<((usize, usize, usize), Planned), String> {
+    let written_ms = stamp
+        .and_then(|(_, at)| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as i64);
+    let (calls, ids) = calls_and_ids(text);
+    let (counts, planned) = plan_on_candidates(plan, calls, &ids, OpClass::Upgrade, |log| {
+        // Read after the log's rows were: a change committed between the two is in this.
+        let crate::logstore::LogRows::Store(reads) = &plan.rows;
+        let (changed, _) = reads
+            .read(std::time::Duration::ZERO, |db| {
+                db.history_touched_since(written_ms)
+            })
+            .map_err(|e| e.to_string())?;
+        let stale = |id| changed.contains_key(&id) || plan.pending.row(id).is_some();
+        let (added, skipped, merged) = log.import_adif_except(text, &stale);
+        Ok::<_, String>((added.len(), skipped, merged))
+    })?;
+    Ok((counts?, planned))
 }
 
 /// Every upload leg.
