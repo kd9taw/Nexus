@@ -47,6 +47,8 @@ import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from '.
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
 import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
+import { auroraLight, capLight, lightOnFlat, lightOnRound } from '../features/flatLight'
+import type { Field } from '../features/earthFields'
 import { HEARD_ON_LIGHT, drawRarityRing, markFit, markRank, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
 import type { MyPark } from '../api'
@@ -103,7 +105,7 @@ import {
   type LatLon,
 } from '../grid'
 import { heatBoost, sectorPulse } from '../features/pulse'
-import { CAP_EDGE_INK, auroraEdgeInk, auroraInk, capInk, flareInk, inkCss } from '../alertColors'
+import { CAP_EDGE_INK, auroraEdgeInk, flareInk, inkCss } from '../alertColors'
 import { txPaths, rxPaths, type MapPath } from '../features/mapPaths'
 import { ribbonFor } from '../features/pathRibbon'
 import { useMapStation } from '../features/mapStation'
@@ -187,6 +189,7 @@ import {
   onBasemapLoaded,
   paintEquirect,
   paintProjected,
+  paintPicture,
   paintRelief,
   pxPerDegree,
   reliefAlphaFor,
@@ -896,6 +899,8 @@ export function MapView({
   const heatCanvasRef = useRef<HTMLCanvasElement | null>(null)
   // Same reuse for the flare-absorption field's offscreen canvas.
   const flareCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  // The aurora and the polar cap as light, each on a canvas that is drawn again only when `deps` change.
+  const lightsRef = useRef(new Map<string, { canvas: HTMLCanvasElement; step: number; deps: readonly unknown[] }>())
   // The cached base map (see "THE BASE MAP IS CACHED" in the draw effect) and the inputs it was
   // drawn from, with where its lettering (grid names, zone numbers) stands. `lines`: on a dark map with its night side
   // shown, the coasts and borders as a picture of their own.
@@ -1787,6 +1792,12 @@ export function MapView({
   // What is drawn: OVATION while current, else nothing at all (capsNow `auroraPicture`).
   const auroraPic = useMemo(() => (auroraOn ? auroraPicture(auroraOval, nowMs) : null), [auroraOn, auroraOval, nowMs])
   const stormG = stormLevels(kn, arrival).kp
+  // THE AURORA'S LIGHT, worked out when NOAA's grid, the storm or the map's ground changes, and only while OVATION is the
+  // picture: a stale or missing oval draws nothing at all.
+  const auroraLit = useMemo(
+    () => (auroraPic?.mode === 'ovation' && auroraPts.length > 0 ? auroraLight(auroraPts, stormG, lightMap) : null),
+    [auroraPic?.mode, auroraPts, stormG, lightMap],
+  )
   useEffect(() => {
     if (!auroraOn) {
       setAuroraPts([])
@@ -1832,6 +1843,8 @@ export function MapView({
     () => (pcaOn ? capPicture(pca, noaaNow?.drap, noaaNow ? xrayLong ?? null : null, nowMs) : null),
     [pcaOn, pca, noaaNow, xrayLong, nowMs],
   )
+  const capPoints = capPic?.points
+  const capLit = useMemo(() => (capPoints && capPoints.length > 0 ? capLight(capPoints) : null), [capPoints])
   const pcaChip = pcaOn && capShown(pca, capPic)
   useEffect(() => {
     if (!pcaOn) {
@@ -2036,6 +2049,47 @@ export function MapView({
     const inFrame = ({ xy: [x, y] }: { xy: [number, number] }) => x >= 0 && y >= 0 && x <= w && y <= h
     const onScreen = (layers.stations.visible ? placed.filter(inFrame).length : 0) + (layers.liveSpots.visible ? placedSpots.filter(inFrame).length : 0)
     const fit = markFit(streetScale ? 0 : onScreen, degPx, ms)
+    /** Lay a layer's light (features/flatLight): on the World map its picture of the Earth, on the others that picture as
+     *  they show it, worked out again only when the view or the picture changes. */
+    const layLight = (name: string, light: Field, opacity: number) => {
+      const deps = kind === 'world' ? [light, kind] : [light, kind, w, h, view, streetView, me, focusLL]
+      let kept = lightsRef.current.get(name)
+      if (!kept || kept.deps.length !== deps.length || deps.some((d, i) => d !== kept?.deps[i])) {
+        const canvas = kept?.canvas ?? document.createElement('canvas')
+        const lctx = canvas.getContext('2d')
+        if (!lctx) return
+        const pic = kind === 'world' ? { ...lightOnFlat(light), step: 1 } : lightOnRound(light, proj, kind, w, h)
+        canvas.width = pic.w
+        canvas.height = pic.h
+        const img = lctx.createImageData(pic.w, pic.h)
+        img.data.set(pic.px)
+        lctx.putImageData(img, 0, 0)
+        lightsRef.current.set(name, (kept = { canvas, step: pic.step, deps }))
+      }
+      const { canvas, step } = kept
+      ctx.save()
+      ctx.globalAlpha = opacity
+      ctx.imageSmoothingEnabled = true
+      if (kind === 'world') {
+        const k = pxPerDegree(proj)
+        for (const { tx, ty, clipX0, clipX1 } of equirectCopies(proj, w, h)) {
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(clipX0, 0, clipX1 - clipX0, h)
+          ctx.clip()
+          paintPicture(ctx, canvas, tx - 180 * k, ty - 90 * k, tx + 180 * k, ty + 90 * k, w, h)
+          ctx.restore()
+        }
+      } else {
+        if (kind !== 'street') {
+          ctx.beginPath()
+          path({ type: 'Sphere' })
+          ctx.clip()
+        }
+        ctx.drawImage(canvas, 0, 0, canvas.width * step, canvas.height * step)
+      }
+      ctx.restore()
+    }
     /** One label for an edge line (the aurora edge, the cap edge): at its point nearest the equator
      *  that is on screen, in the line's ink. */
     const edgeLabel = (lines: [number, number][][], text: string, ink: string) => {
@@ -2995,22 +3049,12 @@ export function MapView({
       ctx.restore()
     }
 
-    // Aurora oval (OVATION forecast, labelled with its time on the layer row) — denser with the
-    // probability, in the color of the storm now (alertColors `auroraInk`).
+    // Aurora oval (OVATION forecast, labelled with its time on the layer row) — a band of light, denser with the
+    // probability, in the colors of the storm now (alertColors `auroraLightInks`).
     // High aurora = degraded high-lat/polar HF paths, so it's both pretty and
     // operationally meaningful. Drawn over the field layers, under spots.
     if (auroraOn && auroraPic) {
-      // Only while OVATION is the picture: a stale or missing oval draws nothing at all.
-      for (const a of auroraPic.mode === 'ovation' ? auroraPts : []) {
-        const p = placePoint(kind, proj, { lat: a.lat, lon: a.lon })
-        if (!p) continue
-        const t = Math.max(0, Math.min(1, (a.prob - 8) / (90 - 8)))
-        ctx.globalAlpha = layers.aurora.opacity * (0.25 + 0.45 * t)
-        ctx.beginPath()
-        ctx.arc(p[0], p[1], 2.5, 0, Math.PI * 2)
-        ctx.fillStyle = inkCss(auroraInk(stormG))
-        ctx.fill()
-      }
+      if (auroraLit) layLight('aurora', auroraLit, layers.aurora.opacity)
       // THE EQUATORWARD EDGE: OVATION's own 10 % line, labelled at md and up.
       const lines = auroraPic.mode === 'ovation' ? auroraPic.edge : []
       if (lines.length > 0) {
@@ -3031,19 +3075,7 @@ export function MapView({
     // Proton polar-cap absorption (PCA, D-RAP2) — violet shading over the polar
     // caps during a solar proton event; opacity tracks the 30 MHz absorption
     // (0.5 dB faint → 10 dB+ solid). Quiet sun = zero points = nothing drawn.
-    if (layers.pca.visible && capPic && capPic.points.length > 0) {
-      for (const s of capPic.points) {
-        const p = placePoint(kind, proj, { lat: s.lat, lon: s.lon })
-        if (!p) continue
-        const t = Math.max(0, Math.min(1, s.db30 / 10))
-        ctx.globalAlpha = layers.pca.opacity * (0.18 + 0.5 * t)
-        ctx.beginPath()
-        ctx.arc(p[0], p[1], 3, 0, Math.PI * 2)
-        ctx.fillStyle = inkCss(capInk(s.db30))
-        ctx.fill()
-      }
-      ctx.globalAlpha = 1
-    }
+    if (layers.pca.visible && capLit) layLight('pca', capLit, layers.pca.opacity)
     // THE CAP'S EDGE — the model's 66° − 1.2·Kp line, dashed violet, "cap edge (approx.)"; only beside
     // the model's own shading and at a measured Kp (capsNow `capPicture`).
     if (layers.pca.visible && capPic?.edge && capPic.points.length > 0) {
@@ -3629,7 +3661,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, stormG, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, station, stationOutlook, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, aprsMarks, aprsRings, aprsAges, canvasRev, units, selectedAprs, aprsFadeAfterMin, aprsTtlMin, satFav, satChaseRev, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL, selectedAprs ? aprsRoster : null])
+  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraLit, auroraOn, auroraPic, stormG, pca, capPic, capLit, cqzones, sats, reliefReady, basemapRev, prop, station, stationOutlook, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, aprsMarks, aprsRings, aprsAges, canvasRev, units, selectedAprs, aprsFadeAfterMin, aprsTtlMin, satFav, satChaseRev, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL, selectedAprs ? aprsRoster : null])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the

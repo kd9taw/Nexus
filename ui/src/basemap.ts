@@ -769,18 +769,24 @@ export function paintRelief(
   ch: number,
   alpha: number,
 ): void {
+  if (alpha <= 0) return
+  ctx.save()
+  ctx.globalCompositeOperation = 'hard-light'
+  ctx.globalAlpha = alpha
+  paintPicture(ctx, img, x0, y0, x1, y1, cw, ch)
+  ctx.restore()
+}
+
+/** A picture of the whole Earth laid from (x0, y0) to (x1, y1), of which only the part on the `cw` × `ch` canvas is drawn. */
+export function paintPicture(ctx: CanvasRenderingContext2D, img: CanvasImageSource & { width: number; height: number }, x0: number, y0: number, x1: number, y1: number, cw: number, ch: number): void {
   const vx0 = Math.max(0, x0)
   const vy0 = Math.max(0, y0)
   const vx1 = Math.min(cw, x1)
   const vy1 = Math.min(ch, y1)
-  if (!(vx1 > vx0 && vy1 > vy0 && alpha > 0 && img.width > 0)) return
+  if (!(vx1 > vx0 && vy1 > vy0 && img.width > 0)) return
   const fx = img.width / (x1 - x0)
   const fy = img.height / (y1 - y0)
-  ctx.save()
-  ctx.globalCompositeOperation = 'hard-light'
-  ctx.globalAlpha = alpha
   ctx.drawImage(img, (vx0 - x0) * fx, (vy0 - y0) * fy, (vx1 - vx0) * fx, (vy1 - vy0) * fy, vx0, vy0, vx1 - vx0, vy1 - vy0)
-  ctx.restore()
 }
 
 /** The lines, in the same order and weights whichever way they are drawn: rivers, then US states,

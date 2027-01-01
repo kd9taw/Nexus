@@ -49,6 +49,8 @@ import {
 import { BAND_COLOR, GETTING_OUT, GREYLINE_INK, MARKER_HALO, NIGHT_INK, NIGHT_LINES, PATH_RX, nightShadeFor } from '../components/MapView'
 import { terminator } from '../mapGeo'
 import { DEFAULT_LAYERS } from './mapLayerTable'
+import { AURORA_LIGHT } from './flatLight'
+import { auroraLightInks } from '../alertColors'
 import { HEARD_ON_LIGHT, needColor } from './mapMarks'
 import type { NeedTag } from '../types'
 
@@ -422,6 +424,22 @@ describe('the night side shows on a dark map, and everything over it still reads
         expect(luminance(now), `${g}, ${caps} caps`).toBeLessThanOrEqual(luminance(line(bg, 1)) + 1e-3)
         if (caps === CAPS) expect(contrast(was, dark), `CONTROL: ${g} without it`).toBeLessThan(1.5)
       }
+  })
+
+  it.each([['atlas', STANDARD_MAP] as const, ...DUSK_MAPS])('%s: the aurora’s light is there to see where its chance is full, in any storm, by day and by night', (name, p) => {
+    const pale = name === 'atlas'
+    for (const [g, bg] of GROUNDS(p))
+      for (const storm of [0, 2, 3, 4])
+        for (const caps of [0, CAPS]) {
+          const ground = caps ? night(bg, p, caps) : bg
+          const { low } = auroraLightInks(storm, pale)
+          const lit = over(ground, low, AURORA_LIGHT[pale ? 'pale' : 'dark'] * DEFAULT_LAYERS.aurora.opacity)
+          const apart = Math.hypot(...oklab(lit).map((v, i) => v - oklab(ground)[i]))
+          expect(apart, `G${storm} on ${g}, ${caps} caps`).toBeGreaterThan(0.12) // 0.02 is just seen side by side
+          if (pale && !caps && storm === 0) expect(contrast(lit, ground), g).toBeGreaterThan(1.45)
+        }
+    // CONTROL: the curtains' own green on a light sea.
+    if (pale) expect(contrast(over(hex(p['--map-ocean']), auroraLightInks(0, false).low, AURORA_LIGHT.pale * 0.85), hex(p['--map-ocean']))).toBeLessThan(1.15)
   })
 
   it.each(DUSK_MAPS)('%s: the greyline line, the arcs, the band and need colours read on the night side', (_n, p) => {

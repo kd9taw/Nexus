@@ -203,7 +203,7 @@ What some of the layers draw:
 - **Satellites (amateur)** move in real time, each with a fading trail behind and a dashed path
   ahead (about 25 minutes). A chased bird is drawn larger, with its footprint ring.
 - **Proton polar cap (PCA)** shades the polar caps only during a real S1 or stronger proton
-  event. On a quiet sun it draws nothing.
+  event, stronger where more is absorbed. On a quiet sun it draws nothing.
 - **Beam heading (rotator)** shows where your rotator points, as a near-white line from your station out
   to 12,000 km, with the beam's two sides dashed. It is off until you tick it, on the 2-D maps and in
   3D, and it is drawn only while the rotator reports a heading; without one the layer's row says
@@ -242,7 +242,8 @@ open one.
 
 Each alert has its own color, the same on every map: a flare's blackout runs from yellow to red, a proton
 event's polar cap is violet, and the aurora is green in a quiet field and a G1 storm, rose in G2, crimson in
-G3 and deep crimson from G4. The aurora goes by the storm measured now, so under a storm watch it stays green
+G3 and deep crimson from G4. On the 2-D maps the aurora is a band of light, stronger where NOAA gives a higher
+chance: the edge line and its name have the storm's color, and from G3 the band is crimson with a green rim. The aurora goes by the storm measured now, so under a storm watch it stays green
 until the storm is here.
 
 **On the 3D globe the layers are light.** The aurora stands on its oval as curtains, where NOAA gives a

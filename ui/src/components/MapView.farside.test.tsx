@@ -59,6 +59,7 @@ function recordingContext(canvas: HTMLCanvasElement) {
       return (...a: unknown[]) => {
         ops.push({ k: String(k), a, alpha: store.globalAlpha })
         if (k === 'measureText') return { width: charW * String(a[0]).length }
+        if (k === 'createImageData') return { width: a[0], data: new Uint8ClampedArray((a[0] as number) * (a[1] as number) * 4) }
         return { addColorStop() {} }
       }
     },
@@ -158,6 +159,18 @@ function drewAt(canvas: HTMLCanvasElement, x: number, y: number, kinds?: string[
           : null
     return !!xy && Math.hypot((xy[0] as number) - x, (xy[1] as number) - y) < 0.5
   })
+}
+/** How much light (0 to 255) the last picture laid on `canvas` has at (x, y): the aurora's, or the polar cap's. */
+function lightAt(canvas: HTMLCanvasElement, x: number, y: number): number {
+  for (const o of [...(opsOf.get(canvas) ?? [])].reverse()) {
+    const src = o.k === 'drawImage' ? (o.a[0] as HTMLCanvasElement) : null
+    const put = src && (opsOf.get(src) ?? []).filter((p) => p.k === 'putImageData').pop()
+    if (!src || !put) continue
+    const img = put.a[0] as { width: number; data: Uint8ClampedArray }
+    const step = (o.a[3] as number) / img.width
+    return img.data[(Math.floor(y / step) * img.width + Math.floor(x / step)) * 4 + 3]
+  }
+  return 0
 }
 /** Is one of `ops` anchored within half a pixel of (x, y)? */
 const drawAt = (ops: Op[], x: number, y: number) =>
@@ -449,8 +462,8 @@ describe('on the Globe, a far-side marker is not drawn through the planet — an
     const r = await mount()
     const far = at(FAR)
     const near = at(NEAR)
-    expect(drewAt(mapCanvas(r.container), near[0], near[1], ['arc']), 'the near aurora point').toBe(true)
-    expect(drewAt(mapCanvas(r.container), far[0], far[1], ['arc']), 'the far aurora point, through the globe').toBe(false)
+    expect(lightAt(mapCanvas(r.container), near[0], near[1]), 'the near aurora point').toBeGreaterThan(30)
+    expect(lightAt(mapCanvas(r.container), far[0], far[1]), 'the far aurora point, through the globe').toBe(0)
   })
 
   it('the proton polar cap', async () => {
@@ -460,8 +473,8 @@ describe('on the Globe, a far-side marker is not drawn through the planet — an
     const r = await mount()
     const far = at(FAR)
     const near = at(NEAR)
-    expect(drewAt(mapCanvas(r.container), near[0], near[1], ['arc']), 'the near PCA point').toBe(true)
-    expect(drewAt(mapCanvas(r.container), far[0], far[1], ['arc']), 'the far PCA point, through the globe').toBe(false)
+    expect(lightAt(mapCanvas(r.container), near[0], near[1]), 'the near PCA point').toBeGreaterThan(30)
+    expect(lightAt(mapCanvas(r.container), far[0], far[1]), 'the far PCA point, through the globe').toBe(0)
   })
 
   it('the flare field: only the sunlit samples on the face of the globe are splatted', async () => {
