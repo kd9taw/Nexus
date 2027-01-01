@@ -65,9 +65,14 @@ ignore = [
     # for Nexus the worst case is the one above: one notification does not appear, or one folder
     # does not open. Nothing is exposed, nothing comes over the network. Accepted for a few days,
     # so that a version hours old and its new helper crate (zcheapstr) are not taken in at once.
-    # Update zbus from 2027-01-05 on, and remove both lines and 0724, which that update fixes too.
+    # Update zbus from 2027-01-05 on, to 5.19.3 or newer, and remove both lines, 0724 and 0752, which
+    # that update fixes too.
     "RUSTSEC-2026-0740", # zbus 5 before 5.19.2
     "RUSTSEC-2026-0741", # zvariant before 5.15.2
+    # The notice of 2026-12-31, fixed in zbus 5.19.3 (the same day): a program that OFFERS a D-Bus
+    # service can lock up. Nexus offers none, and neither do the two plugins: they only call the
+    # desktop's own services. LINUX only. Goes with the three above, in the same update.
+    "RUSTSEC-2026-0752", # zbus 5 before 5.19.3
     # ---- Unmaintained class again. ----
     # chrono: flagged unmaintained (all versions; no safe upgrade). Reached through sgp4's
     # TLE date handling in the propagation crate (satellite passes), where it parses dates
