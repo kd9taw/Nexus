@@ -504,10 +504,9 @@ address (or types the host's address into **Join event at** and saves).
   section. The host's Contest screen names the laptop too. If it is the host
   that is wrong, correct it there; a class this event does not have, such as
   June's 3A in winter, is never offered to a laptop. **RTTY Auto** sends the
-  new class from its next contact, unless its CQ or a contact is under way at
-  the press: then it keeps the old class, for the contacts after that one too,
-  while the log takes the new one, until you turn Auto off and on. A laptop or
-  host on an earlier release says nothing of it.
+  new class from its next contact; one under way at the press ends with the
+  class it began with and is logged with that one. A laptop or host on an
+  earlier release says nothing of it.
 - **Find club events** listens for 5 seconds. The host announces itself once a
   second on every network it is on, so a laptop with Wi-Fi and a cable, or with
   the virtual adapters WSL, Hyper-V or a VPN add, is found on each of them.

@@ -21738,9 +21738,6 @@ impl Engine {
         );
         self.settings.fd_class = class;
         self.settings.fd_section = section;
-        // RTTY Auto sends the copy it was armed with, so a resting one takes the new values here,
-        // as it does on a save: the contact is logged with the session's.
-        self.rtty_reconcile_auto_exchange();
         Ok(self.settings.clone())
     }
 
@@ -36523,6 +36520,14 @@ contact yourself."
                 None => return,
             };
             let before = seq.state();
+            // A contact sends the class and section set when it BEGINS, to its end: read where
+            // one is started and while a CQ waits (it names neither), never during a contact.
+            if matches!(op, RttyOp::StartCq | RttyOp::Answer(_))
+                || before == tempo_core::rtty::SeqState::CallingCq
+            {
+                seq.set_my_field("CLASS", &self.settings.fd_class);
+                seq.set_my_field("SECTION", &self.settings.fd_section);
+            }
             match op {
                 RttyOp::StartCq => seq.start_cq(now),
                 RttyOp::Answer(call) => seq.answer(&call, now),
@@ -36583,7 +36588,27 @@ contact yourself."
                     // A repeat of a station already worked on this band+class is
                     // logged too, marked a dupe and worth nothing: the contact was
                     // made (`DupeRule::log_dupes`). Err is unreachable: FD is the mode.
+                    //
+                    // The row says what was SENT: Auto's copy, bound to this station for the
+                    // log, because the session's moves when a class or section is taken
+                    // during the contact.
+                    if let (Mode::FieldDay { station, .. }, Some(seq)) =
+                        (&mut self.mode, &self.rtty_seq)
+                    {
+                        let session = &mut station.log.session;
+                        let mine = seq.my_exchange().iter();
+                        session.in_flight = Some(tempo_core::contest::InFlightQso {
+                            peer: call.clone(),
+                            tx: mine
+                                .filter_map(|(k, v)| session.exchange.copied(k, v))
+                                .collect(),
+                            since_unix: now_unix_secs(),
+                        });
+                    }
                     let _ = self.fd_log_manual_submode(&call, &class, &section, "DIG", "RTTY");
+                    if let Mode::FieldDay { station, .. } = &mut self.mode {
+                        station.log.session.logged(&call);
+                    }
                     return;
                 }
                 // The popup opens by itself with Auto-log on OR off, as FT8/FT4's does;

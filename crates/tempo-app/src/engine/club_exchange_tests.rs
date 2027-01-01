@@ -137,6 +137,164 @@ fn a_contact_rtty_auto_has_under_way_goes_on_as_it_began() {
     assert!(sent.contains("1H WI"), "{sent:?}");
 }
 
+/// What RTTY Auto sent and what the log says of it: each contact's class as it went out, its
+/// repeats with it, and as logged.
+#[derive(Debug, PartialEq)]
+struct OnAir {
+    sent: Vec<Vec<&'static str>>,
+    logged: Vec<String>,
+}
+
+/// Auto works W1AW, who asks for our exchange once more, and then K2DEF, with "Use 3O WI" pressed
+/// at the step `press`. `running`: on our own CQ, else answering theirs.
+fn worked_with_the_press_at(press: &str, running: bool) -> OnAir {
+    let mut e = auto_on_the_wrong_class();
+    let mut sent = Vec::new();
+    for (call, last) in [("W1AW", false), ("K2DEF", true)] {
+        let mut overs = Vec::new();
+        // One over: on the air, then out. The press never changes the over it falls in.
+        let mut over = |e: &mut Engine, step: &str| {
+            let text = e.poll_rtty_one().expect(step);
+            e.set_rtty_sending(true);
+            overs.extend(["1H WI", "3O WI"].into_iter().filter(|x| text.contains(x)));
+            for (at, on_air) in [("on the air", true), ("out", false)] {
+                if !on_air {
+                    e.set_rtty_sending(false);
+                    e.rtty_auto_service();
+                }
+                if !last && press == format!("{step} {at}") {
+                    let before = e.rtty_state().seq_state;
+                    take(e, "3O");
+                    assert_eq!(e.poll_rtty_one(), None, "{press}: the press keyed");
+                    assert_eq!(e.rtty_state().seq_state, before, "{press}: cut short");
+                }
+            }
+        };
+        if !last && press == "at rest" {
+            take(&mut e, "3O");
+        }
+        if running {
+            e.rtty_auto_cq().unwrap();
+            over(&mut e, "CQ");
+            copies(&mut e, &format!("W9ABC DE {call} {call} K\n"));
+        } else {
+            e.rtty_auto_answer(call).unwrap();
+            over(&mut e, "call");
+            copies(&mut e, &format!("W9ABC DE {call} 2O EMA 2O EMA K\n"));
+        }
+        over(&mut e, "exchange");
+        copies(&mut e, "W9ABC AGN AGN\n");
+        over(&mut e, "repeat");
+        if running {
+            copies(&mut e, &format!("W9ABC DE {call} R 2O EMA 2O EMA K\n"));
+        } else {
+            copies(&mut e, "W9ABC QSL TU 73\n");
+        }
+        over(&mut e, "TU");
+        assert_eq!(e.rtty_state().seq_state, "done", "premise: {press}");
+        sent.push(overs);
+    }
+    let logged = logged(&e);
+    OnAir { sent, logged }
+}
+
+/// ⭐ **The log says what RTTY Auto sent, wherever in a contact the class is taken.** The contact
+/// under way ends with the class it began with, its repeat too, and is logged with that one; every
+/// contact begun after the press sends the new one and is logged with it. A CQ names no class, so
+/// the station that answers it gets the new one.
+#[test]
+fn rtty_auto_logs_the_class_it_sent_wherever_the_press_falls() {
+    let (new, old) = ("3O WI", "1H WI");
+    let mut wrong = Vec::new();
+    for (press, running, first) in [
+        ("at rest", true, new),
+        ("CQ on the air", true, new),
+        ("CQ out", true, new),
+        ("exchange on the air", true, old),
+        ("exchange out", true, old),
+        ("repeat on the air", true, old),
+        ("repeat out", true, old),
+        ("TU on the air", true, old),
+        ("TU out", true, old),
+        ("at rest", false, new),
+        ("call on the air", false, old),
+        ("call out", false, old),
+        ("exchange on the air", false, old),
+        ("exchange out", false, old),
+        ("repeat out", false, old),
+        ("TU on the air", false, old),
+        ("TU out", false, old),
+    ] {
+        let got = worked_with_the_press_at(press, running);
+        println!("running {running}, press {press}: {got:?}");
+        let want = OnAir {
+            // The exchange as `{EXCH} {EXCH}` in one over, then its repeat.
+            sent: vec![vec![first; 2], vec![new; 2]],
+            logged: vec![first.into(), new.into()],
+        };
+        if got != want {
+            wrong.push(format!("running {running}, press {press}: {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// ⭐ A run that gives a silent station up and calls CQ again by itself sends the next station the
+/// class taken meanwhile, and so does one whose CQ nobody answers for a while.
+#[test]
+fn a_run_that_calls_cq_again_by_itself_sends_the_new_class() {
+    for answered in [true, false] {
+        let mut e = auto_on_the_wrong_class();
+        e.rtty_auto_cq().unwrap();
+        over(&mut e);
+        if answered {
+            copies(&mut e, "W9ABC DE W1AW W1AW K\n");
+            assert!(over(&mut e).contains("1H WI"), "CONTROL");
+        }
+        take(&mut e, "3O");
+        e.rtty_seq.as_mut().unwrap().cfg.timeout_ms = 0; // nobody comes back
+        while !e.poll_rtty_one().is_some_and(|t| t.contains("CQ FD")) {
+            e.rtty_auto_service();
+        }
+        e.rtty_seq.as_mut().unwrap().cfg.timeout_ms = 30_000;
+        copies(&mut e, "W9ABC DE K2DEF K2DEF K\n");
+        let sent = over(&mut e);
+        assert!(sent.contains("3O WI"), "answered {answered}: {sent:?}");
+        copies(&mut e, "W9ABC DE K2DEF R 2O EMA 2O EMA K\n");
+        assert_eq!(logged(&e), ["3O WI"], "answered {answered}");
+    }
+}
+
+/// The same for "I moved", and for a section saved in Settings, on a laptop in no club: the
+/// contact under way ends, and is logged, in the section it began in, and the next one sends the
+/// new section.
+#[test]
+fn i_moved_during_an_rtty_auto_contact_reaches_the_next_one() {
+    for saved in [false, true] {
+        let mut e = laptop("wfd", "1H");
+        save(&mut e, |s| s.fd_join_addr = String::new());
+        e.set_operating_mode("rtty", false);
+        e.set_rtty_auto(true).unwrap();
+        for (call, section) in [("W1AW", "WI"), ("K2DEF", "IL")] {
+            e.rtty_auto_cq().unwrap();
+            over(&mut e);
+            copies(&mut e, &format!("W9ABC DE {call} {call} K\n"));
+            let sent = over(&mut e);
+            assert!(sent.contains(&format!("1H {section}")), "{sent:?}");
+            if saved {
+                save(&mut e, |s| s.fd_section = "IL".into());
+            } else {
+                e.contest_i_moved(vec![("SECTION".into(), "IL".into())])
+                    .expect("IL is a section");
+            }
+            copies(&mut e, &format!("W9ABC DE {call} R 2O EMA 2O EMA K\n"));
+            over(&mut e);
+            let last = logged(&e).last().cloned();
+            assert_eq!(last, Some(format!("1H {section}")), "saved {saved}");
+        }
+    }
+}
+
 /// ⭐ **A host is judged by its own settings, never by its last club line**: for up to a heartbeat
 /// after it corrects its class that line still says the old one, and its screen offered to undo
 /// the correction. CONTROL: a class saved while the contest runs is what the host tells the club,
