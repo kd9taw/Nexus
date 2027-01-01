@@ -1,18 +1,27 @@
-import type { AppSnapshot, TxLockReason } from '../types'
+import type { AppSnapshot, LicenseClass, TxLockMode, TxLockReason } from '../types'
 import { t } from '../i18n'
 
 /** 7.125, 14.150, 5.3515: kilohertz always, a fourth place only where it says something. */
 const mhzWords = (mhz: number) => mhz.toFixed(4).replace(/0$/, '')
 
-const MODE = { cw: 'txLock.mode.cw', digital: 'txLock.mode.digital', phone: 'txLock.mode.phone' } as const
-const CLASS = {
-  novice: 'setup.finish.license.novice',
-  technician: 'setup.finish.license.technician',
-  general: 'setup.finish.license.general',
-  advanced: 'setup.finish.license.advanced',
-  extra: 'setup.finish.license.extra',
-  open: 'setup.finish.license.open',
-} as const
+function modeWords(mode: TxLockMode): string {
+  switch (mode) {
+    case 'cw': return t('txLock.mode.cw')
+    case 'digital': return t('txLock.mode.digital')
+    case 'phone': return t('txLock.mode.phone')
+  }
+}
+
+function classWords(c: LicenseClass): string {
+  switch (c) {
+    case 'novice': return t('setup.finish.license.novice')
+    case 'technician': return t('setup.finish.license.technician')
+    case 'general': return t('setup.finish.license.general')
+    case 'advanced': return t('setup.finish.license.advanced')
+    case 'extra': return t('setup.finish.license.extra')
+    case 'open': return t('setup.finish.license.open')
+  }
+}
 
 /** What is wrong: nothing to add where the way out says it (`pastAnEdge`). */
 function whyWords(r: TxLockReason, mode: string): string | undefined {
@@ -22,8 +31,9 @@ function whyWords(r: TxLockReason, mode: string): string | undefined {
     case 'outsideBands':
       return t('txLock.why.outside')
     case 'classTooLow': {
-      const said = { mode, needs: t(CLASS[r.needs ?? 'extra']), class: t(CLASS[r.class]) }
-      return r.needs === 'extra' ? t('txLock.why.classExtra', said) : t('txLock.why.class', said)
+      const needs = classWords(r.needs ?? 'extra')
+      const own = classWords(r.class)
+      return r.needs === 'extra' ? t('txLock.why.classExtra', { mode, needs, class: own }) : t('txLock.why.class', { mode, needs, class: own })
     }
     case 'wrongMode':
       switch (r.here.join()) {
@@ -37,10 +47,10 @@ function whyWords(r: TxLockReason, mode: string): string | undefined {
 
 function wayWords(r: TxLockReason, mode: string): string {
   const mhz = mhzWords(r.wayMhz ?? 0)
-  const own = { mode, mhz, class: t(CLASS[r.class]) }
+  const own = classWords(r.class)
   switch (r.way) {
-    case 'startsAt': return r.why === 'classTooLow' ? t('txLock.way.startsAtFor', own) : t('txLock.way.startsAt', { mode, mhz })
-    case 'endsAt': return r.why === 'classTooLow' ? t('txLock.way.endsAtFor', own) : t('txLock.way.endsAt', { mode, mhz })
+    case 'startsAt': return r.why === 'classTooLow' ? t('txLock.way.startsAtFor', { class: own, mode, mhz }) : t('txLock.way.startsAt', { mode, mhz })
+    case 'endsAt': return r.why === 'classTooLow' ? t('txLock.way.endsAtFor', { class: own, mode, mhz }) : t('txLock.way.endsAt', { mode, mhz })
     case 'tuneUp': return t('txLock.way.tuneUp', { mode, mhz })
     case 'tuneDown': return t('txLock.way.tuneDown', { mode, mhz })
     case 'sixtyMeters': return t('txLock.way.sixtyMeters')
@@ -52,7 +62,7 @@ function wayWords(r: TxLockReason, mode: string): string {
 /** The license lock in whole sentences: what is wrong and the way out (the engine's `txLockReason`), and first the
  *  frequency where it is not the dial shown (split, XIT, a repeater's input). */
 function licenseLockWords(radio: AppSnapshot['radio'], r: TxLockReason): string {
-  const mode = t(MODE[r.mode])
+  const mode = modeWords(r.mode)
   const on = radio.txEmissionMhz
   const elsewhere = on != null && Math.abs(on - radio.dialMhz) > 1e-6
   return [
