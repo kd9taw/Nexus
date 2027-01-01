@@ -18,6 +18,7 @@ vi.mock('../api', () => ({
 }))
 
 import { MARKER_HALO, MapView, invalidateCssVarCache } from './MapView'
+import { bandColor } from '../bandColors'
 import { HEARD_ON_LIGHT, needColor } from '../features/mapMarks'
 import { DEFAULT_LAYERS } from '../features/mapLayerTable'
 import type { MapSpot, NeedTag, PropagationSnapshot, Station } from '../types'
@@ -349,6 +350,26 @@ describe('stations that share one point (every station of a square stands on its
     const box = (w: Word) => ({ x0: w.x, x1: w.x + LETTER * w.text.length, y0: w.y - 4, y1: w.y + 4 })
     const on = words.flatMap((a, i) => words.slice(i + 1).filter((b) => ((p, q) => p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1)(box(a), box(b))).map((b) => `${a.text} on ${b.text}`))
     expect(on).toEqual([])
+  })
+})
+
+describe('live spots that share one point (spots without a grid all stand on the middle of their country)', () => {
+  it('a hover and a double click take the one drawn on top, in whichever order they came', async () => {
+    const spot = (call: string, band: string, freqMhz: number) => ({ call, lat: 20.5, lon: -99, band, heardMe: false, ageSecs: 60, approx: true, freqMhz, mode: 'CW', entity: 'Mexico' }) as unknown as MapSpot
+    const pair = [spot('XE1A', '40m', 7.01), spot('XE1B', '20m', 14.01)]
+    for (const spots of [pair, [...pair].reverse()]) {
+      const work = vi.fn()
+      const m = await map([], { prop: { source: 'live', asOf: 1, spots, openings: [], dxpeditions: { workableNow: [] } } as unknown as PropagationSnapshot, onWorkSpot: work })
+      const here = m.now().discs.filter((c) => spots.some((s) => bandColor(s.band) === c.ink)).sort((a, b) => a.n - b.n)
+      expect(here).toHaveLength(2)
+      const top = spots.find((s) => bandColor(s.band) === here[1].ink)!
+      await m.hover(here[1].x, here[1].y)
+      expect(m.card()).toContain(top.call)
+      const canvas = m.r.container.querySelector('.map-canvas-wrap > canvas') as HTMLCanvasElement
+      await act(async () => void fireEvent.doubleClick(canvas, { clientX: here[1].x, clientY: here[1].y }))
+      expect(work.mock.lastCall?.[0]).toMatchObject({ call: top.call, freqMhz: top.freqMhz })
+      cleanup()
+    }
   })
 })
 

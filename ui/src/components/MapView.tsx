@@ -4002,8 +4002,8 @@ export function MapView({
       for (const { sp, xy } of placedSpots) {
         const d = Math.hypot(xy[0] - mx, xy[1] - my)
         // Generous 10 px target on a ~3 px dot — small dots were genuinely
-        // hard to hit (operator report).
-        if (d < hitR && (!best || d < best.d)) best = { kind: 'spot', d, x: xy[0], y: xy[1], sp }
+        // hard to hit (operator report). Of several on one point, the last: the one drawn on top.
+        if (d < hitR && (!best || d <= best.d)) best = { kind: 'spot', d, x: xy[0], y: xy[1], sp }
       }
       if (best) return best
     }
