@@ -15729,10 +15729,12 @@ impl Engine {
     }
 
     /// ⛔ A SPLIT CHANGE UNDER A KEY MAY BE ANSWERED "OK" AND NEVER SENT: Hamlib does so with split on and off
-    /// while it knows of the key. So the end of a satellite's uplink, and the first uplink of a bird,
-    /// wait for the key to go up ([`Self::hold_split_changes`]): kept until then, no "OK" is taken for
-    /// a change that did not happen. A step of the uplink that stands goes into the over, as ever.
-    pub fn sat_split_waits_for_a_key_up(&self) -> bool {
+    /// while it knows of the key. And one it does send moves the voice onto the receive frequency, in a
+    /// pile-up the DX's own. So the end of a satellite's uplink, SPLIT pressed off, and the first uplink
+    /// of a bird wait for the key to go up ([`Self::hold_split_changes`]): kept until then, no "OK" is
+    /// taken for a change that did not happen. A step of the uplink that stands goes into the over, as
+    /// ever, and so does the split off of a QSY: with a PTT read stuck at keyed it is the way out.
+    pub fn split_change_waits_for_a_key_up(&self) -> bool {
         // The one kept is the newer.
         let Some(asked) = self
             .held_split()
@@ -15741,9 +15743,9 @@ impl Engine {
             return false;
         };
         match asked {
-            None => self
-                .split_standing
-                .is_some_and(|s| s.sat_uplink_acked_hz.is_some()),
+            None => self.split_standing.is_some_and(|s| {
+                s.sat_uplink_acked_hz.is_some() || s.qsy_gen == self.split_qsy_gen
+            }),
             Some(mhz) => self.is_sat_uplink(mhz) && !self.own_sat_uplink_stands(),
         }
     }

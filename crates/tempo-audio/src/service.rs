@@ -6343,13 +6343,13 @@ struct RadioLoop {
     split_on_sub: bool,
     /// The mode the operator's own split last put on VFO B, and the connection it went out on
     /// ([`Rig::connection_drops`]); `None` once anything may have changed VFO B's mode since:
-    /// VFO A's mode changing (an FT session's `PKTUSB`, a sideband change), split going off, a
-    /// reconnection. A press that finds this standing sends no `X`
+    /// VFO A's mode changing (VFO B is then owed the new one), split going off, a reconnection. A
+    /// press that finds this standing sends no `X`
     /// ([`Self::write_operator_split_mode`]).
     operator_split_mode: Option<(String, u64)>,
-    /// A [`Self::write_operator_split_mode`] the press could not send because the transmitter
-    /// was keyed: the mode VFO A was in then. Sent on the first unkeyed tick while the split
-    /// stands and VFO A's mode is unchanged; dropped with the split, a mode change or a new rig.
+    /// The mode VFO B is owed: that of a press that found the transmitter keyed
+    /// ([`Self::write_operator_split_mode`]), or VFO A's new one after a mode change in Nexus. Sent
+    /// on the first unkeyed tick while the split stands; dropped with the split or a new rig.
     operator_split_mode_owed: Option<String>,
     /// Consecutive failed `set_mode` attempts for the current target mode. Bounds the
     /// retune retry so a rig that flatly rejects a mode (e.g. no DATA/PKT submode)
@@ -14232,7 +14232,7 @@ impl RadioLoop {
     }
 
     /// Put VFO B in VFO A's mode `md` after the operator's own split press (a cockpit's SPLIT
-    /// and +/-, a spot's "UP 5"), with the width left alone (`-1`).
+    /// and +/-, a spot's "UP 5"), or a mode picked while it stands, with the width left alone (`-1`).
     ///
     /// ⭐ THE PRESS SET VFO B'S FREQUENCY AND NEVER ITS MODE, so the radio transmitted in whatever
     /// mode VFO B was left in: DATA-U after an FT8 session with Split Operation = Rig (whose
@@ -14260,13 +14260,17 @@ impl RadioLoop {
     /// turning split off and swapping VFOs, mid-over, onto VFO A, where the licence check did not
     /// judge it; the Icom `26 01` reaches the selected VFO's partner while VFO B transmits. A
     /// keyed press OWES it ([`Self::operator_split_mode_owed`]), sent on the first unkeyed tick.
+    ///
+    /// ⛔ ONE MISSED ANSWER IS TRIED AGAIN HERE, not on the next tick: a key asked for meanwhile goes
+    /// out in this one, in the old sideband. Missed twice, the answer is the line for the operator,
+    /// and nothing more is sent until another mode, or a press on the split.
     fn write_operator_split_mode(
         &mut self,
         engine: &Mutex<Engine>,
         rig: &mut Rig,
         md: &str,
         now: f64,
-    ) {
+    ) -> Option<String> {
         self.operator_split_mode_owed = None;
         let (wanted, cw_sending) = {
             let eng = engine_lock(engine);
@@ -14282,7 +14286,7 @@ impl RadioLoop {
         };
         if !wanted {
             self.operator_split_mode = None;
-            return;
+            return None;
         }
         // CW counts as keyed while words are still queued, and for the radio's hang time after the
         // last one (`CW_HANG_MS`): on the CAT keyer and the WinKeyer `cw_keying_until` is the
@@ -14296,7 +14300,7 @@ impl RadioLoop {
             || (self.cw_keying_until > 0.0 && now < self.cw_keying_until + CW_HANG_MS);
         if keyed && !md.trim().is_empty() {
             self.operator_split_mode_owed = Some(md.to_string());
-            return;
+            return None;
         }
         let drops = rig.connection_drops();
         if md.trim().is_empty()
@@ -14305,17 +14309,28 @@ impl RadioLoop {
                 .as_ref()
                 .is_some_and(|(m, d)| m == md && *d == drops)
         {
-            return;
+            return None;
         }
-        match rig.set_split_mode_where_available(md, -1) {
-            Ok(true) => self.operator_split_mode = Some((md.to_string(), drops)),
+        let told = rig
+            .set_split_mode_where_available(md, -1)
+            .or_else(|_| rig.set_split_mode_where_available(md, -1));
+        match told {
+            Ok(true) => self.operator_split_mode = Some((md.to_string(), rig.connection_drops())),
             // No `X` on this link (OmniRig, TCI): nothing to remember, nothing to say.
             Ok(false) => {}
-            Err(e) => crate::civ::diag::note(&format!(
-                "split: the radio did not take {md} for VFO B ({e}); it transmits in the mode \
-                 VFO B was in"
-            )),
+            Err(e) => {
+                crate::civ::diag::note(&format!(
+                    "split: the radio did not take {md} for VFO B ({e}); it transmits in the mode \
+                     VFO B was in"
+                ));
+                // On no connection: the next mode is followed, and a press on the split asks again.
+                self.operator_split_mode = Some((md.to_string(), u64::MAX));
+                return Some(format!(
+                    "the TX mode was not set — put VFO B in {md} by hand"
+                ));
+            }
         }
+        None
     }
 
     /// Note that an over engaged Rig split, on `dial`: the band it was turned on for.
@@ -15933,8 +15948,11 @@ impl RadioLoop {
                 // ⭐ ON AN OMNIRIG RADIO A SPLIT CHANGE WAITS FOR THE KEY TO GO UP (operator decision):
                 // every one, whoever asked, a satellite's uplink steps included. OmniRig may drop one
                 // written now and say it was done. Only the last one asked for is sent, on the first
-                // tick after. A CW message is one transmission, the gaps between its words included.
-                self.split_waits_for_cw = self.applied.is_omnirig()
+                // tick after. A CW message is one transmission, the gaps between its words included:
+                // for SPLIT pressed off (and a satellite's uplink, below) on every radio. Without it
+                // the change held back the next word, and went out in the gap that made.
+                self.split_waits_for_cw = (self.applied.is_omnirig()
+                    || (rig.has_control() && eng.split_change_waits_for_a_key_up()))
                     && eng.cw_sending()
                     && now < self.cw_keying_until + CW_WORD_GAP_MS;
                 // …AND ON ANY RADIO A SPLIT THAT NEEDS VFO A SELECTED AHEAD OF IT: no select goes
@@ -15951,10 +15969,10 @@ impl RadioLoop {
                     || (rig.has_control()
                         && !self.may_move_the_vfo(&eng, now)
                         && eng.split_change_needs_vfo_a(own_civ.is_some()))
-                    // …and the end of a satellite's uplink, and a bird's first one.
+                    // …and the end of a satellite's uplink, SPLIT pressed off, and a bird's first uplink.
                     || (rig.has_control()
                         && (rig.keyed || !self.may_move_the_vfo(&eng, now))
-                        && eng.sat_split_waits_for_a_key_up());
+                        && eng.split_change_waits_for_a_key_up());
                 eng.hold_split_changes(hold_split);
                 self.hold_split = hold_split;
                 self.split_write_pending = eng.split_request_pending();
@@ -20603,21 +20621,14 @@ impl RadioLoop {
             // Apply a pending SPLIT request (after the dial/mode retune so the TX
             // VFO programs against the fresh dial). Pile-up spots ("UP 2") set it;
             // any plain QSY clears it back to simplex.
-            // VFO A's mode moved on (an FT session, a sideband change): VFO B's may have too, and
-            // a mode owed from a keyed press is no longer the one wanted.
-            if self
-                .operator_split_mode
-                .as_ref()
-                .is_some_and(|(m, _)| *m != md)
-            {
+            // ⭐ VFO A'S MODE MOVED ON UNDER THE SPLIT: VFO B IS OWED THE NEW ONE. Only a press in
+            // Nexus gets here (a mode button, another screen, a picture): the radio's own knob ends
+            // the split, and its mode key is not followed. Left as it was, VFO B transmitted in the
+            // old sideband. WSJT-X sets both VFOs too (`HamlibTransceiver::do_mode`).
+            let on_b = self.operator_split_mode.as_ref().map(|(m, _)| m);
+            if (on_b.or(self.operator_split_mode_owed.as_ref())).is_some_and(|m| *m != md) {
                 self.operator_split_mode = None;
-            }
-            if self
-                .operator_split_mode_owed
-                .as_ref()
-                .is_some_and(|m| *m != md)
-            {
-                self.operator_split_mode_owed = None;
+                self.operator_split_mode_owed = Some(md.clone());
             }
             // The split off a refused split still owes, at a quiet point ([`Self::settle_refused_split`]).
             // A split asked for this tick decides instead.
@@ -20636,10 +20647,15 @@ impl RadioLoop {
             if can_retune && split_req.is_none() {
                 split_req = self.ask_for_the_uplink_again(engine, rig, now);
             }
-            // A mode a keyed press owes VFO B goes out on the first unkeyed tick. A split press this
-            // tick does its own write below; the split going off drops it there.
-            if can_retune && split_req.is_none() && self.operator_split_mode_owed.is_some() {
-                self.write_operator_split_mode(engine, rig, &md, now);
+            // A mode owed to VFO B goes out on the first unkeyed tick, once VFO A has it. A split
+            // press this tick does its own write below; the split going off drops it there.
+            if can_retune
+                && split_req.is_none()
+                && self.operator_split_mode_owed.is_some()
+                && self.last_mode == md
+            {
+                let missed = self.write_operator_split_mode(engine, rig, &md, now);
+                retune_note = missed.or(retune_note);
             }
             if can_retune {
                 // Asked for before the radio was changed, in this tick's dial or mode write: it goes
@@ -20830,9 +20846,12 @@ impl RadioLoop {
                                     // after an FT8 Rig split's `X PKTUSB` (the FTDX10 reports:
                                     // CW "split disables break-in", Phone split stuck in DATA-U).
                                     // [`Self::operator_split_mode`] says when, and who serves it.
-                                    if set.is_ok() && tx_vfo == "VFOB" && rig.has_control() {
-                                        self.write_operator_split_mode(engine, rig, &md, now);
-                                    }
+                                    let missed =
+                                        if set.is_ok() && tx_vfo == "VFOB" && rig.has_control() {
+                                            self.write_operator_split_mode(engine, rig, &md, now)
+                                        } else {
+                                            None
+                                        };
                                     let ok = set.is_ok();
                                     retune_note = Some(if ok {
                                         self.split_on_sub = tx_vfo == "Sub";
@@ -20858,7 +20877,9 @@ impl RadioLoop {
                                                 }
                                             }
                                         }
-                                        format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
+                                        missed.unwrap_or_else(|| {
+                                            format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
+                                        })
                                     } else {
                                         // The desired state must not outlive the rejection —
                                         // a SPLIT badge claiming a split the rig isn't
@@ -31492,6 +31513,7 @@ mod tests {
     mod smeter_reader;
     mod smeter_reader_keys;
     mod smeter_reader_roads;
+    mod split_mode_follows;
     mod split_on_a_memory_channel;
     mod split_overs;
     mod stale_audio;
