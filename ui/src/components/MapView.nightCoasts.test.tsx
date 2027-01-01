@@ -33,9 +33,9 @@ class RO {
   disconnect() {}
 }
 
-/** What a canvas took since it was last cleared. `clips`: how many clips held then, `within` the first one's path, and
- *  `holes` the circles and boxes cut out of it. */
-type Op = { k: string; ink: string; alpha: number; src?: HTMLCanvasElement; clips: number; holes: number[][]; path: string; within: string }
+/** What a canvas took since it was last cleared. `mode`: how it was laid on, `clips`: how many clips held then, and `holes`
+ *  the circles and boxes cut out of them. */
+type Op = { k: string; mode: string; ink: string; alpha: number; src?: HTMLCanvasElement; clips: number; holes: number[][]; path: string }
 const opsOf = new Map<HTMLCanvasElement, { ops: Op[]; clears: number }>()
 function recorder(canvas: HTMLCanvasElement) {
   const log = { ops: [] as Op[], clears: 0 }
@@ -43,7 +43,7 @@ function recorder(canvas: HTMLCanvasElement) {
   const t: Record<string | symbol, unknown> = { globalAlpha: 1 }
   let arcs: number[][] = []
   let path: string[] = []
-  let state = { clips: 0, holes: [] as number[][], within: '' }
+  let state = { clips: 0, holes: [] as number[][] }
   const stack: [typeof state, unknown][] = []
   return new Proxy(t, {
     get: (_, k) => {
@@ -60,9 +60,9 @@ function recorder(canvas: HTMLCanvasElement) {
         if (k === 'rect' && (a[0] || a[1])) arcs.push(a as number[])
         if (k === 'save') stack.push([state, t.globalAlpha])
         if (k === 'restore') [state, t.globalAlpha] = stack.pop()!
-        if (k === 'clip') state = { clips: state.clips + 1, within: state.within || path.join(' '), holes: a[0] === 'evenodd' ? [...state.holes, ...arcs] : state.holes }
+        if (k === 'clip') state = { clips: state.clips + 1, holes: a[0] === 'evenodd' ? [...state.holes, ...arcs] : state.holes }
         if (k === 'fill' || k === 'stroke' || k === 'drawImage')
-          log.ops.push({ k, ink: String(k === 'fill' ? t.fillStyle : t.strokeStyle), alpha: Number(t.globalAlpha), src: k === 'drawImage' ? (a[0] as HTMLCanvasElement) : undefined, clips: state.clips, holes: state.holes, within: state.within, path: path.join(' ') })
+          log.ops.push({ k, mode: String(t.globalCompositeOperation ?? 'source-over'), ink: String(k === 'fill' ? t.fillStyle : t.strokeStyle), alpha: Number(t.globalAlpha), src: k === 'drawImage' ? (a[0] as HTMLCanvasElement) : undefined, clips: state.clips, holes: state.holes, path: path.join(' ') })
         return k === 'measureText' ? { width: 30 } : { addColorStop() {} }
       }
     },
@@ -71,7 +71,7 @@ function recorder(canvas: HTMLCanvasElement) {
 
 const NOW = Date.UTC(2026, 11, 31, 23, 0)
 beforeEach(() => {
-  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setInterval', 'clearInterval'] })
   localStorage.clear()
   opsOf.clear()
   feeds.sats = null
@@ -106,6 +106,11 @@ async function map({ on = ['daynight', 'coast', 'states'], opacity = {}, ...over
     main: () => opsOf.get(canvas)!,
     /** The pictures the map is laid from, each with the coast strokes it holds. */
     kept: () => [...new Set(opsOf.get(canvas)!.ops.flatMap((o) => (o.src ? [o.src] : [])))].map((c) => ({ c, coasts: strokes(c), clears: opsOf.get(c)!.clears })),
+    /** The whole lines a picture cut to the night was made from. */
+    of: (cut: HTMLCanvasElement) => {
+      const c = opsOf.get(cut)!.ops.find((o) => o.src)!.src!
+      return { c, coasts: strokes(c), clears: opsOf.get(c)!.clears }
+    },
     again: (more: object) => act(async () => r.rerender(el(more))),
     wheel: () => act(async () => void fireEvent.wheel(canvas, { deltaY: -100 })),
   }
@@ -121,20 +126,24 @@ describe('a dark map lays its coasts and borders once more over its night side',
       expect(caps).toHaveLength(CAPS)
       const laid = ops.flatMap((o, i) => (o.k === 'drawImage' && i > caps[CAPS - 1] ? [i] : []))
       expect(laid).toHaveLength(1)
-      expect(ops[laid[0]]).toMatchObject({ alpha: NIGHT_LINES, clips: 1, holes: [] })
+      expect(ops[laid[0]]).toMatchObject({ alpha: NIGHT_LINES, clips: 0, holes: [] })
       const line = ops.findIndex((o) => o.k === 'stroke' && o.ink === GREYLINE_INK)
       expect(line).toBeGreaterThan(laid[0])
-      expect(ops[laid[0]].within.length, 'CONTROL: a path').toBeGreaterThan(100)
-      expect(ops[laid[0]].within, 'the whole night side, to the day/night line').toBe(ops[line].path)
+      // What is laid is the lines cut to the night, not a clip at every redraw.
+      const cut = opsOf.get(ops[laid[0]].src!)!.ops
+      expect(cut.map((o) => [o.k, o.mode, o.alpha])).toEqual([['drawImage', 'source-over', 1], ['fill', 'destination-in', 1]])
+      expect(cut[1].path.length, 'CONTROL: a path').toBeGreaterThan(100)
+      expect(cut[1].path, 'the whole night side, to the day/night line').toBe(ops[line].path)
       // It is the lines alone: the coasts and borders, and no ground.
-      const lines = opsOf.get(ops[laid[0]].src!)!.ops
+      const lines = opsOf.get(cut[0].src!)!.ops
       expect(lines.length).toBeGreaterThan(0)
       expect(lines.every((o) => o.k === 'stroke' && [DUSK_MAP['--map-coast'], DUSK_MAP['--map-state']].includes(o.ink as never))).toBe(true)
     })
 
   it('each line is drawn once: on that picture, which the base map itself is laid from', async () => {
     const m = await map()
-    const [base, lines] = m.kept()
+    const [base, cut] = m.kept()
+    const lines = m.of(cut.c)
     const without = (await (cleanup(), map({ on: ['coast', 'states'] }))).kept()
     expect(without).toHaveLength(1)
     expect(base.coasts).toBe(0)
@@ -151,6 +160,17 @@ describe('a dark map lays its coasts and borders once more over its night side',
     expect(m.kept().map((k) => k.clears)).toEqual(first)
     await m.wheel()
     expect(m.kept().map((k) => k.clears)).toEqual(first.map((n) => n + 1))
+  })
+
+  it('as the night moves on the lines are cut again, and neither they nor the base map are drawn again', async () => {
+    const m = await map()
+    const [base, cut] = m.kept()
+    const [lines, path] = [m.of(cut.c), opsOf.get(cut.c)!.ops[1].path]
+    await act(async () => void vi.advanceTimersByTime(40 * 60_000))
+    const [base2, cut2] = m.kept()
+    expect(opsOf.get(cut.c)!.ops[1].path, 'the night of 40 minutes later').not.toBe(path)
+    expect([base2.clears, m.of(cut.c).clears]).toEqual([base.clears, lines.clears])
+    expect(cut2.clears).toBeGreaterThan(cut.clears)
   })
 
   it('fainter with the day/night layer’s strength', async () => {

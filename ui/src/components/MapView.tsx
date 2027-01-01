@@ -904,10 +904,12 @@ export function MapView({
   const lightsRef = useRef(new Map<string, { canvas: HTMLCanvasElement; step: number; deps: readonly unknown[] }>())
   // The cached base map (see "THE BASE MAP IS CACHED" in the draw effect) and the inputs it was
   // drawn from, with where its lettering (grid names, zone numbers) stands. `lines`: on a dark map with its night side
-  // shown, the coasts and borders as a picture of their own.
-  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; lines: HTMLCanvasElement | null; deps: readonly unknown[]; letters: Box[] }>({
+  // shown, the coasts and borders as a picture of their own, and `cut` the same cut to the night of `cutAt`.
+  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; lines: HTMLCanvasElement | null; cut: HTMLCanvasElement | null; cutAt: number | null; deps: readonly unknown[]; letters: Box[] }>({
     canvas: null,
     lines: null,
+    cut: null,
+    cutAt: null,
     deps: [],
     letters: [],
   })
@@ -2464,6 +2466,7 @@ export function MapView({
         if (lines && lines.height !== devH) lines.height = devH
         const lctx = lines?.getContext('2d')
         cache.lines = lctx ? lines : null
+        cache.cutAt = null
         lctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
         lctx?.clearRect(0, 0, w, h)
         drawBase(bctx, geoPath(proj, bctx), cache.letters, lctx ?? undefined)
@@ -2743,18 +2746,35 @@ export function MapView({
     if (layers.daynight.visible) {
       const term = terminator(skyMs)
       ctx.fillStyle = shade.ink
-      // The widest last (they are of one ink, so their order shows nowhere): it is the whole night side, still the path below.
-      for (const cap of [...term.caps].reverse()) {
+      for (const cap of term.caps) {
         ctx.globalAlpha = layers.daynight.opacity * shade.alpha // stacks: twilight → core
         ctx.beginPath()
         path(cap)
         ctx.fill()
       }
       // ON A DARK MAP the shading takes the coasts and borders down with the land, so they are laid over it once more, round
-      // the marks and names already drawn (the satellites' and the APRS stations').
-      if (nightLines && cache.lines) {
+      // the marks and names already drawn (the satellites' and the APRS stations'). They are cut to the night once, when
+      // they or the sky change: a clip along the day/night line at every redraw cost more than the shading.
+      if (nightLines && cache.lines && cache.cutAt !== skyMs) {
+        const cut = cache.cut ?? document.createElement('canvas')
+        if (cut.width !== devW) cut.width = devW
+        if (cut.height !== devH) cut.height = devH
+        const cctx = cut.getContext('2d')
+        cache.cut = cctx ? cut : null
+        if (cctx) {
+          cctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          cctx.clearRect(0, 0, w, h)
+          cctx.drawImage(cache.lines, 0, 0, w, h)
+          cctx.globalCompositeOperation = 'destination-in'
+          cctx.beginPath()
+          geoPath(proj, cctx)(term.caps[0]) // the widest: the whole night side
+          cctx.fill()
+          cctx.globalCompositeOperation = 'source-over'
+          cache.cutAt = skyMs
+        }
+      }
+      if (nightLines && cache.lines && cache.cut) {
         ctx.save()
-        ctx.clip()
         for (const m of marks) {
           ctx.beginPath()
           ctx.rect(0, 0, w, h)
@@ -2769,7 +2789,7 @@ export function MapView({
           ctx.clip('evenodd')
         }
         ctx.globalAlpha = layers.daynight.opacity * NIGHT_LINES
-        ctx.drawImage(cache.lines, 0, 0, w, h)
+        ctx.drawImage(cache.cut, 0, 0, w, h)
         ctx.restore()
       }
       ctx.globalAlpha = layers.daynight.opacity * 0.85
