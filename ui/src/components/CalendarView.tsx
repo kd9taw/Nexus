@@ -321,7 +321,7 @@ export function CalendarView({
               <button type="button" className="export-btn" aria-label={t('calendar.month.prev')} onClick={() => setMonth(monthStart(month, -1))}>
                 ‹
               </button>
-              <b aria-live="polite">{dayWords(month, { month: 'long', year: 'numeric' })}</b>
+              <b aria-live="polite">{dayWords(month, { month: 'long', year: 'numeric' })} UTC</b>
               <button type="button" className="export-btn" aria-label={t('calendar.month.next')} onClick={() => setMonth(monthStart(month, 1))}>
                 ›
               </button>

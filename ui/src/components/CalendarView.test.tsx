@@ -155,11 +155,11 @@ describe('the month', () => {
     expect(detail().getByRole('heading', { name: 'The DX Contest' })).toBeTruthy()
     press('Next month')
     await settle()
-    expect(screen.getByText('February 2027')).toBeTruthy()
+    expect(screen.getByText('February 2027 UTC')).toBeTruthy()
     expect(api.ask[api.ask.length - 1]).toEqual([at('02-01'), at('03-01')])
     cleanup()
     await open()
-    expect(screen.getByText('January 2027')).toBeTruthy()
+    expect(screen.getByText('January 2027 UTC')).toBeTruthy()
   })
 })
 
