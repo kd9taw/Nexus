@@ -1,5 +1,6 @@
-//! REC through the real loop and into the file: with RADEV2 on, the voice that comes out of the radio's
-//! audio and not that audio, and in every other mode the radio's audio as ever.
+//! REC through the real loop and into the file, and the recording of a logged contact: with RADEV2 on, the
+//! voice that comes out of the radio's audio and not that audio, and in every other mode the radio's audio
+//! as ever.
 use super::*;
 use crate::freedv_proc::tests::answers::{serve_station, served_program};
 use std::path::PathBuf;
@@ -26,8 +27,10 @@ struct Scene {
     /// The card as the receivers beside the loop hear it.
     card: crate::rxtap::RxSource,
     due: Instant,
-    /// What the card gave on each tick of the recording.
+    /// What the card gave on each tick of the recording, REC's or a contact's.
     gave: Vec<f32>,
+    /// A contact is being made, with REC off.
+    contact: bool,
     /// A station is there.
     station: bool,
     /// Samples of its voice so far, at 48 kHz.
@@ -63,6 +66,7 @@ impl Scene {
             card,
             due: Instant::now(),
             gave: vec![],
+            contact: false,
             station: false,
             said: 0,
         }
@@ -76,7 +80,7 @@ impl Scene {
     fn tick(&mut self) {
         let audio = radio(self.gave.len() / TICK);
         self.state.rx_tap.publish_audio(&self.card, &audio);
-        if self.state.qso_recording.is_some() {
+        if self.contact || self.state.qso_recording.is_some() {
             self.gave.extend_from_slice(&audio);
         }
         self.backend.queue_capture(audio);
@@ -151,6 +155,12 @@ impl Scene {
     }
 }
 
+/// The samples of a recording of a logged contact, from audio at the engine's scale.
+fn pcm(audio: &[f32]) -> Vec<i16> {
+    let scaled = audio.iter().map(|x| (x.clamp(-1.0, 1.0) * 32_767.0) as i16);
+    scaled.collect()
+}
+
 /// What comes before the samples: the rate, the length and the rest of what makes it a whole file.
 const HEAD: usize = 44;
 
@@ -159,18 +169,24 @@ fn samples(file: &[u8]) -> Vec<i16> {
     pairs.map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
 }
 
-/// RADEV2 picked in the middle of a recording, a station that comes and goes, and RADEV2 left again: one
-/// good file, as long as it took, with the radio, silence, the voice, silence and the radio. There is no
-/// speaker here at all: REC needs none.
-#[test]
-fn rec_writes_the_decoded_voice_and_not_the_radio() {
-    let mut s = Scene::new("voice");
-    s.rec();
+/// Where each part of a recording begins.
+struct Parts {
+    usb: usize,
+    on: usize,
+    came: usize,
+    silent: usize,
+    off: usize,
+}
+
+/// RADEV2 picked in the middle of a recording, a station that comes and goes, and RADEV2 left again.
+/// There is no speaker here at all: a recording needs none.
+fn a_station_comes_and_goes(s: &mut Scene) -> Parts {
     let usb = s.ticks(25);
     s.radev2(true);
     let on = s.gave.len();
     s.ready();
     let nobody = s.ticks(25);
+    assert!(nobody > on, "premise");
     s.station = true;
     let came = s.gave.len();
     while s.said < 48_000 {
@@ -178,31 +194,37 @@ fn rec_writes_the_decoded_voice_and_not_the_radio() {
         assert!(s.gave.len() < came + 60 * 12_000, "said {}", s.said);
     }
     s.station = false;
-    let gone = s.ticks(25);
+    s.ticks(25);
     let silent = s.ticks(25);
     s.radev2(false);
     let off = s.ticks(25);
-    let (file, radio) = s.stop();
-    assert_eq!(file[..HEAD], radio[..HEAD], "one whole file");
-    let (file, radio) = (samples(&file), samples(&radio));
+    Parts {
+        usb,
+        on,
+        came,
+        silent,
+        off,
+    }
+}
 
-    assert_eq!(file.len(), s.gave.len(), "as long as it took");
+/// As long as it took, with the radio, silence, the voice, silence and the radio. `said`: samples of the
+/// voice.
+fn is_what_was_heard(file: &[i16], radio: &[i16], said: usize, at: &Parts) {
+    assert_eq!(file.len(), radio.len(), "as long as it took");
     // The mode is read once a tick, so it may be that of the tick before.
     let late = 3 * TICK;
-    assert_eq!(file[usb..on], radio[usb..on], "USB before");
+    assert_eq!(file[at.usb..at.on], radio[at.usb..at.on], "USB before");
     let quiet = |from: usize, to: usize| file[from..to].iter().all(|x| *x == 0);
-    assert!(quiet(on + late, came), "RADEV2 with nobody there");
-    assert!(nobody > on, "premise");
-    assert!(quiet(silent, off), "the station has gone");
-    assert_eq!(file[off + late..], radio[off + late..], "USB after");
+    assert!(quiet(at.on + late, at.came), "RADEV2 with nobody there");
+    assert!(quiet(at.silent, at.off), "the station has gone");
+    assert_eq!(file[at.off + late..], radio[at.off + late..], "USB after");
 
     // What was said, at its own pitch and speed: a second or a little more of 1 kHz, but for the 100 ms
     // that can stay behind where a busy computer brings the last of it late.
-    let voice = &file[came..silent];
+    let voice = &file[at.came..at.silent];
     let first = voice.iter().position(|x| *x != 0).expect("no voice");
-    assert!(gone > came && first < 60 * TICK, "{first}");
+    assert!(first < 60 * TICK, "{first}");
     let written = voice.iter().filter(|x| **x != 0).count();
-    let said = s.said / 4;
     assert!(
         (said - 1_300..said + 100).contains(&written),
         "{written} of {said}"
@@ -217,7 +239,72 @@ fn rec_writes_the_decoded_voice_and_not_the_radio() {
     assert!((15_000..18_500).contains(&peak), "{peak}");
 }
 
-/// In every other mode the file is what it has always been, to the last byte.
+#[test]
+fn rec_writes_the_decoded_voice_and_not_the_radio() {
+    let mut s = Scene::new("voice");
+    s.rec();
+    let at = a_station_comes_and_goes(&mut s);
+    let (file, radio) = s.stop();
+    assert_eq!(file[..HEAD], radio[..HEAD], "one whole file");
+    is_what_was_heard(&samples(&file), &samples(&radio), s.said / 4, &at);
+}
+
+/// "Save a WAV per logged QSO", with REC off: the same as REC's file.
+#[test]
+fn a_logged_contact_has_the_decoded_voice_and_not_the_radio() {
+    let mut s = Scene::new("contact");
+    s.contact = true;
+    let at = a_station_comes_and_goes(&mut s);
+    assert!(s.gave.len() <= 60 * 12_000, "premise: within the minute");
+    let recorded = s.eng(|e| e.recent_rx_pcm());
+    is_what_was_heard(&recorded, &pcm(&s.gave), s.said / 4, &at);
+}
+
+/// Both at once, REC begun in the middle of an over: each has the whole voice, neither takes any of it
+/// from the other. Then what both have when the band is listened to, and during a transmission of our
+/// own: the radio's audio.
+#[test]
+fn rec_and_a_logged_contact_have_the_same() {
+    let mut s = Scene::new("both");
+    s.radev2(true);
+    s.ready();
+    s.station = true;
+    s.ticks(25);
+    s.rec();
+    let voice = s.ticks(50);
+    s.eng(|e| e.set_freedv_hear_band(true));
+    let band = s.ticks(25);
+    s.eng(|e| e.set_freedv_hear_band(false));
+    let again = s.ticks(50);
+    s.eng(|e| e.set_tune(true));
+    let ours = s.ticks(25);
+    assert!(s.rig.keyed, "premise: our own carrier");
+    s.eng(|e| e.set_tune(false));
+    let end = s.gave.len();
+    let recorded = s.eng(|e| e.recent_rx_pcm());
+    let (file, radio) = s.stop();
+    let (file, radio) = (samples(&file), samples(&radio));
+    let recorded = &recorded[recorded.len() - end..];
+
+    // The two are scaled to 16 bits each in its own place.
+    let same = |a: &[i16], b: &[i16]| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 1);
+    assert!(same(recorded, &file), "two recordings");
+    let loud = |from: usize, to: usize| {
+        let most = recorded[from..to].iter().map(|x| x.unsigned_abs()).max();
+        most.unwrap() > 15_000
+    };
+    assert!(loud(voice, band) && loud(again, ours), "the voice");
+    let late = 3 * TICK;
+    for (what, from, to) in [("Band", band, again), ("our own over", ours, end)] {
+        assert!(
+            same(&recorded[from + late..to], &radio[from + late..to]),
+            "{what}"
+        );
+    }
+}
+
+/// In every other mode the file is what it has always been, to the last byte, and so is the recording of a
+/// logged contact.
 #[test]
 fn rec_in_every_other_mode_is_the_radio_byte_for_byte() {
     type Pick = fn(&mut Engine);
@@ -234,6 +321,8 @@ fn rec_in_every_other_mode_is_the_radio_byte_for_byte() {
         s.ticks(3);
         s.rec();
         s.ticks(60);
+        let recorded = s.eng(|e| e.recent_rx_pcm());
+        assert!(recorded.ends_with(&pcm(&s.gave)), "{mode}: a contact");
         let (file, radio) = s.stop();
         assert_eq!(samples(&file).len(), 60 * TICK, "{mode}");
         assert!(file == radio, "{mode}: another file");

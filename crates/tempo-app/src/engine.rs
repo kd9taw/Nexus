@@ -7126,8 +7126,9 @@ pub struct Engine {
     /// accumulates a PERSISTENT transcript (the batch decoder re-read the ring each poll,
     /// so its text churned and the last characters vanished within seconds).
     cw_stream: tempo_core::cw_decode::CwStreamDecoder,
-    /// The per-QSO WAV ring — the last ~60 s of RX audio, written to a file on log when
-    /// `settings.save_qso_wav` is on (an automatic archive of each contact).
+    /// The per-QSO WAV ring — the last ~60 s of RX audio, in RADEV2 of the decoded voice
+    /// ([`Self::keep_qso_audio`]), written to a file on log when `settings.save_qso_wav` is on (an
+    /// automatic archive of each contact).
     qso_audio: Vec<f32>,
     /// Rig/CAT connection status surfaced to the UI: `(ok, detail)`. `ok` is
     /// `None` for VOX (no CAT), `Some(true/false)` for a CAT/serial rig. Written
@@ -33131,7 +33132,12 @@ Pick the one you operate from on the Contests page in Settings.",
             self.cw_stream.retune(self.settings.cw_pitch_hz);
             self.cw_stream.push(samples);
         }
-        // And the per-QSO WAV ring — the last ~60 s of RX, captured on log when enabled.
+    }
+
+    /// The per-QSO WAV ring: the last ~60 s of RX, captured on log when enabled. Beside
+    /// [`Self::feed_rx_audio`] and not in it, because in RADEV2 it is given the decoded voice, as REC
+    /// is, while the decoders go on hearing the radio.
+    pub fn keep_qso_audio(&mut self, samples: &[f32]) {
         self.qso_audio.extend_from_slice(samples);
         if self.qso_audio.len() > QSO_WAV_WINDOW {
             let drop = self.qso_audio.len() - QSO_WAV_WINDOW;
@@ -51797,6 +51803,25 @@ mod tests {
             e.poll_voice().is_some(),
             "a send made once TX is allowed plays"
         );
+    }
+
+    /// The recording of a logged contact is the last minute of it, however long it was, and what the
+    /// decoders are fed is no part of it.
+    #[test]
+    fn a_logged_contact_keeps_its_last_minute_and_no_more() {
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        // 30 minutes, a second at a time: each second has its own level.
+        let level = |second: usize| second as f32 / 2_000.0;
+        for second in 0..1_800 {
+            e.feed_rx_audio(&[-0.5; 12_000]);
+            e.keep_qso_audio(&vec![level(second); 12_000]);
+        }
+        let kept = e.recent_rx_pcm();
+        assert_eq!(kept.len(), 60 * 12_000);
+        for (i, second) in kept.chunks_exact(12_000).enumerate() {
+            let want = (level(1_740 + i) * 32_767.0) as i16;
+            assert!(second.iter().all(|s| *s == want), "second {i}");
+        }
     }
 
     #[test]

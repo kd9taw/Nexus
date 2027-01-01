@@ -22904,6 +22904,12 @@ impl RadioLoop {
             }
         }
 
+        // What the recordings have of this tick, REC's file (below) and the one of a logged contact (the
+        // engine's, with its feed): the live RX capture, and in RADEV2 the decoded voice, which is what
+        // the operator hears then.
+        let decoded = self.freedv.as_ref().and_then(|f| f.for_rec(captured.len()));
+        let recorded: &[f32] = decoded.as_deref().unwrap_or(&captured);
+
         // Voice keyer (phone): play a recorded message to the rig (PTT + 12 kHz mono
         // samples, drop PTT when played out — same TX path as the soundcard CW keyer),
         // and, while recording, accumulate the captured frame into the engine's buffer.
@@ -23144,11 +23150,6 @@ impl RadioLoop {
             // which streams it to a WAV (the header brought up to date ~1×/s, so an abnormal exit
             // still leaves a readable file) and closes the file on stop. What waits for the disk
             // is bounded, so a multi-hour QSO is too.
-            // In RADEV2 the operator hears the decoded voice, and that is what is written then.
-            let decoded = self
-                .freedv
-                .as_ref()
-                .and_then(|f| f.for_rec(qso_rec, captured.len()));
             match (qso_rec, self.qso_recording) {
                 (true, None) => {
                     if let Some(p) = qso_path {
@@ -23160,8 +23161,7 @@ impl RadioLoop {
                     // Otherwise always the shared RX tap: the QSO recording is the
                     // CONTACT, never the operator's mic (which may be live
                     // for a simultaneous voice-message recording).
-                    self.recordings
-                        .audio(id, decoded.as_deref().unwrap_or(&captured));
+                    self.recordings.audio(id, recorded);
                     // Safety auto-stop for a forgotten recording (mirrors the tune-carrier
                     // cap): the (false, Some) arm next pass finalizes the file.
                     if let Some(start) = self.qso_started_ms {
@@ -25519,6 +25519,7 @@ impl RadioLoop {
         self.aprs_on_air &= self.tx_until_ms.is_some();
         eng.set_aprs_on_air(self.aprs_on_air);
         eng.feed_rx_audio(&captured);
+        eng.keep_qso_audio(recorded);
         eng.freedv_tick();
         // JTTY's PSK Reporter spots join the batch the flush below sends ([`jtty_psk_reports`]).
         station
