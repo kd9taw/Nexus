@@ -92,10 +92,19 @@ const KEYS = `(() => {
   const over = parts.filter((e) => { const r = e.getBoundingClientRect(); return Math.min(r.right, m.right) - Math.max(r.left, m.left) > 0.5 && Math.min(r.bottom, m.bottom) - Math.max(r.top, m.top) > 0.5 }).map((e) => (e.getAttribute('class') || e.textContent).slice(0, 30))
   const lone = [], covered = []
   let pairs = 0
-  for (const s of view.querySelectorAll('.map-legend-dot, .map-legend-line, .map-legend-bar, .muf-legend-bar')) {
-    const words = [s.nextElementSibling, s.previousElementSibling].filter((e) => e?.textContent.trim()).map((e) => e.getBoundingClientRect())
+  const SAMPLES = '.map-legend-dot, .map-legend-line, .map-legend-bar, .muf-legend-bar'
+  const beside = (s) => {
     const r = s.getBoundingClientRect()
-    if (words.some((w) => r.top + r.height / 2 >= w.top - 6 && r.top + r.height / 2 <= w.bottom + 6 && w.left - r.right <= 12 && r.left - w.right <= 12)) pairs++
+    return [s.nextElementSibling, s.previousElementSibling].filter(Boolean).some((e) => {
+      const w = e.getBoundingClientRect()
+      return r.top + r.height / 2 >= w.top - 6 && r.top + r.height / 2 <= w.bottom + 6 && w.left - r.right <= 12 && r.left - w.right <= 12 &&
+        // Two samples of one word (zone and mode): the first stands beside the second, and that one beside the word.
+        (e.textContent.trim() || (e === s.nextElementSibling && e.matches(SAMPLES) && beside(e)))
+    })
+  }
+  for (const s of view.querySelectorAll(SAMPLES)) {
+    const r = s.getBoundingClientRect()
+    if (beside(s)) pairs++
     else lone.push(s.className)
     const t = document.elementFromPoint(r.left + r.width / 2, r.top + Math.max(1, r.height / 2))
     if (!t || !(t === s || t.closest('.map-legend, .muf-legend, .map-keys'))) covered.push(s.className)
@@ -143,7 +152,7 @@ function judgeKeys(tag, k, normal = true) {
   if (normal && k.under > MAX_STRIP) out.push(`${tag}: the keys take ${k.under} px from the map, more than ${MAX_STRIP}`)
   if (k.lone.length) out.push(`${tag}: samples parted from their words: ${k.lone.join(', ')}`)
   if (k.covered.length) out.push(`${tag}: samples not on screen or covered: ${k.covered.join(', ')}`)
-  if (k.pairs + k.lone.length < 11) out.push(`${tag}: ${k.pairs + k.lone.length} samples, expected five dots, four lines and two scales`)
+  if (k.pairs + k.lone.length < 13) out.push(`${tag}: ${k.pairs + k.lone.length} samples, expected seven dots, four lines and two scales`)
   return out
 }
 

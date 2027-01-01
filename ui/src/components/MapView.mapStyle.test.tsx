@@ -233,18 +233,23 @@ describe('a dark built-in theme keeps its own map until the operator picks one',
   })
 })
 
-describe('a Dusk map paints its markers in the dark palette', () => {
-  // The page's ink (a light theme's dark green) on <html>; the well's (the dark palette's) on `.well`.
+describe.each([
+  ['by need, a strong station heard and not needed', 'need', '--text-dim'],
+  ['by signal, a strong station', 'snr', '--snr-strong'],
+])('a Dusk map paints its markers in the dark palette: %s', (_, colorBy, token) => {
+  // The page's ink (a light theme's) on <html>; the well's (the dark palette's) on `.well`.
   const PAGE = '#1a6b2e'
   const WELL = '#4ade80'
   beforeEach(() => {
-    root.style.setProperty('--snr-strong', PAGE)
+    localStorage.setItem('nexus.connect.intents', JSON.stringify({ dx: { colorBy } }))
+    root.style.setProperty(token, PAGE)
     sheet = document.createElement('style')
-    sheet.textContent = `.well { --snr-strong: ${WELL}; }`
+    sheet.textContent = `.well { ${token}: ${WELL}; }`
     document.head.appendChild(sheet)
   })
+  afterEach(() => void root.style.removeProperty(token))
 
-  it('Atlas paints a strong station in the page’s ink', async () => {
+  it('Atlas paints it in the page’s ink', async () => {
     await open()
     expect(inks).toContain(PAGE)
     expect(inks).not.toContain(WELL)
