@@ -14,10 +14,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 interface Program {
   file: Record<string, string>
   full: boolean
+  unreadable?: boolean
 }
 const disk: Program = { file: {}, full: false }
 const apiOf = (program: Program) => () => ({
-  uiStateLoad: async () => ({ ...program.file }),
+  uiStateLoad: async () => {
+    if (program.unreadable) throw new Error('unreadable')
+    return { ...program.file }
+  },
   uiStateSave: async (s: Record<string, string>) => {
     if (program.full) return false
     program.file = { ...s }
@@ -139,8 +143,9 @@ beforeEach(() => {
     return true
   })
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    const same = this.getItem(key) === value
     real.setItem.call(this, key, value)
-    wrote(key, value)
+    if (!same) wrote(key, value)
   })
   vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key: string) {
     real.removeItem.call(this, key)
@@ -375,7 +380,7 @@ describe.each([MEMORIES, ...LISTS])('%s in two windows of the app', (_name, chan
     popped.do((m) => change(m, 'A1A'))
     // The screen reads again after each of them.
     const seen = held.splice(0).reverse().map((arrive) => (arrive(), main.do(read)))
-    expect(seen.at(-1)).toEqual(['A1A'])
+    expect(seen[seen.length - 1]).toEqual(['A1A'])
   })
 
   it('a window is not set back by its own earlier change', async () => {
@@ -388,6 +393,23 @@ describe.each([MEMORIES, ...LISTS])('%s in two windows of the app', (_name, chan
     expect(main.do(read)).toEqual(['A1A', 'B2B'])
     for (const arrive of rest) arrive()
     expect([main.do(read), popped.do(read)]).toEqual([['A1A', 'B2B'], ['A1A', 'B2B']])
+  })
+
+  it('the same list saved again is told to nobody, so two windows never answer each other for ever', async () => {
+    const main = await openWindow()
+    await openWindow()
+    main.do((m) => change(m, 'A1A'))
+    held = []
+    main.do((m) => {
+      for (const [key, value] of Object.entries({ ...localStorage })) m.store.durableSet(key, value)
+    })
+    expect(held).toEqual([])
+  })
+
+  it('is read from the browser storage while the file cannot be read', async () => {
+    const main = await openWindow()
+    main.do((m) => change(m, 'A1A'))
+    expect((await openWindow({ file: {}, full: false, unreadable: true })).do(read)).toEqual(['A1A'])
   })
 
   it('a change made while another window opens is there', async () => {

@@ -376,7 +376,7 @@ function safeLocalKeys(): string[] {
  *  not have: what `localStorage` held has been adopted, and what it holds since is another program's. */
 export function durableGet(key: string): string | null {
   if (cache && key in cache) return cache[key]
-  if (elsewhere(key) || (stationLoaded && inApp() && HEARD_KEYS.has(key))) return null
+  if (elsewhere(key) || (stationLoaded && HEARD_KEYS.has(key))) return null
   return safeLocalGet(key)
 }
 
