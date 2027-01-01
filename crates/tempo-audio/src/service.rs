@@ -6367,13 +6367,14 @@ struct RadioLoop {
     split_on_sub: bool,
     /// The mode the operator's own split last put on VFO B, and the connection it went out on
     /// ([`Rig::connection_drops`]); `None` once anything may have changed VFO B's mode since:
-    /// VFO A's mode changing (VFO B is then owed the new one), split going off, a reconnection. A
+    /// VFO A's mode changing (VFO B is then owed the new one), split going off, another radio. A
     /// press that finds this standing sends no `X`
-    /// ([`Self::write_operator_split_mode`]).
+    /// ([`Self::write_operator_split_mode`]). After CAT was opened again it stands on no connection:
+    /// the next press, or the next mode picked, is sent.
     operator_split_mode: Option<(String, u64)>,
     /// The mode VFO B is owed: that of a press that found the transmitter keyed
     /// ([`Self::write_operator_split_mode`]), or VFO A's new one after a mode change in Nexus. Sent
-    /// on the first unkeyed tick while the split stands; dropped with the split or a new rig.
+    /// on the first unkeyed tick while the split stands; dropped with the split or another radio.
     operator_split_mode_owed: Option<String>,
     /// Hamlib's memory was turned off for a split ([`Self::read_dial`]), on this connection
     /// ([`Rig::connection_drops`]). `u64::MAX`: on a connection that is gone.
@@ -16773,9 +16774,10 @@ impl RadioLoop {
                 drop(old_rig);
                 self.forget_repeater();
                 self.hamlib_memory_off = self.hamlib_memory_off.map(|_| u64::MAX);
-                // …and nothing known or owed about its VFO B's mode.
-                self.operator_split_mode = None;
-                self.operator_split_mode_owed = None;
+                // …and what its VFO B is in is not known, but the next mode picked still goes there.
+                if let Some((_, drops)) = &mut self.operator_split_mode {
+                    *drops = u64::MAX;
+                }
                 // A press of Stop TX with no answer is said until one comes: with no CAT set up none
                 // can.
                 if !want.cat_available() {

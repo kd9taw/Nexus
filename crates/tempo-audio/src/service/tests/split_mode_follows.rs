@@ -336,6 +336,24 @@ fn a_split_kept_onto_another_screen_transmits_in_that_screens_mode() {
     }
 }
 
+/// ⛔ …ALSO AFTER CAT WAS OPENED AGAIN WITH THE SPLIT ON (a late answer, a saved radio setting). The
+/// new link knew nothing of VFO B's mode, so nothing was owed it: from CW to Phone the next PTT went
+/// out in CW on VFO B.
+#[test]
+fn a_mode_picked_after_cat_was_opened_again_goes_to_the_transmit_vfo_too() {
+    let mut s = Scene::in_split(|_| {});
+    s.press(|e| e.set_operating_mode("cw", false));
+    assert_eq!(s.radio.lock().unwrap().b.1, "CW", "premise");
+    s.reopen_cat();
+    assert!(s.radio.lock().unwrap().split, "premise, the split stands");
+    s.clear();
+    s.press(|e| e.set_operating_mode("phone", false));
+    assert_eq!(s.key(), (14_241_000, "USB".into()), "{:?}", s.wire());
+    // Once, as on any link.
+    let to_b = s.wire().iter().filter(|l| l.starts_with("X ")).count();
+    assert_eq!(to_b, 1, "{:?}", s.wire());
+}
+
 /// A picture sent in split goes out in DATA, the mode that takes the computer's sound, and VFO B goes
 /// back to USB for the voice after it. In plain USB the radio sent its microphone instead.
 #[test]
