@@ -128,6 +128,24 @@ describe('the aurora on a flat map', () => {
     expect(storm[0]).toBeGreaterThan(2 * storm[1])
     expect(day[1]).toBeLessThan(calm[1] * 0.8)
   })
+
+  it('on the World map the picture on each side of its seam keeps to its own part of the map', async () => {
+    const m = await map()
+    const ops = m.ops()
+    const parts = lightOf(rec, m.canvas).map((light) => {
+      const before = ops.slice(0, ops.indexOf(light))
+      const last = (k: string) => before.map((o) => o.k).lastIndexOf(k)
+      expect(last('clip'), 'clipped').toBeGreaterThan(last('beginPath'))
+      expect(last('restore'), 'and the clip still holds').toBeLessThan(last('clip'))
+      const [x, , width, height] = before[last('rect')].a as number[]
+      expect(height).toBe(H)
+      return [x, x + width]
+    })
+    parts.sort((a, b) => a[0] - b[0])
+    expect(parts).toHaveLength(2)
+    expect(parts[0][1]).toBeCloseTo(parts[1][0], 6)
+    expect(parts.every(([x0, x1]) => x1 - x0 > 50), 'CONTROL: both have a part').toBe(true)
+  })
 })
 
 describe('the polar cap on a flat map', () => {

@@ -904,8 +904,9 @@ export function MapView({
   const lightsRef = useRef(new Map<string, { canvas: HTMLCanvasElement; step: number; deps: readonly unknown[] }>())
   // The cached base map (see "THE BASE MAP IS CACHED" in the draw effect) and the inputs it was
   // drawn from, with where its lettering (grid names, zone numbers) stands. `lines`: on a dark map with its night side
-  // shown, the coasts and borders as a picture of their own, and `cut` the same cut to the night of `cutAt`.
-  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; lines: HTMLCanvasElement | null; cut: HTMLCanvasElement | null; cutAt: number | null; deps: readonly unknown[]; letters: Box[] }>({
+  // shown, the coasts and borders as a picture of their own, and `cut` the same cut to the night and round the marks and names
+  // of `cutAt`.
+  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; lines: HTMLCanvasElement | null; cut: HTMLCanvasElement | null; cutAt: string | null; deps: readonly unknown[]; letters: Box[] }>({
     canvas: null,
     lines: null,
     cut: null,
@@ -2467,6 +2468,7 @@ export function MapView({
         const lctx = lines?.getContext('2d')
         cache.lines = lctx ? lines : null
         cache.cutAt = null
+        if (!cache.lines) cache.cut = null // a light style, or the night side off: its memory goes back
         lctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
         lctx?.clearRect(0, 0, w, h)
         drawBase(bctx, geoPath(proj, bctx), cache.letters, lctx ?? undefined)
@@ -2583,7 +2585,8 @@ export function MapView({
       // anyway).
       const shownBirds =
         !embedded && satFav ? filterSatsToChased(sats.birds, chaseKeys) : sats.birds
-      const nowSecs = Date.now() / 1000
+      // Whole seconds: a redraw under a moving pointer finds every bird where it was, and so the night side's picture too.
+      const nowSecs = Math.floor(Date.now() / 1000)
       // Lerp helper along a track — lon wraps through ±180 correctly.
       const posAt = (track: [number, number, number][], t: number): LatLon | null => {
         if (track.length === 0) return null
@@ -2753,9 +2756,11 @@ export function MapView({
         ctx.fill()
       }
       // ON A DARK MAP the shading takes the coasts and borders down with the land, so they are laid over it once more, round
-      // the marks and names already drawn (the satellites' and the APRS stations'). They are cut to the night once, when
-      // they or the sky change: a clip along the day/night line at every redraw cost more than the shading.
-      if (nightLines && cache.lines && cache.cutAt !== skyMs) {
+      // the marks and names already drawn (the satellites' and the APRS stations'). Both cuts are made in a picture that is
+      // kept until the lines, the sky or a mark changes: a clip along the day/night line at every redraw cost more than the
+      // shading, and one for each mark and name ten times the whole map with every satellite shown.
+      const cutAt = nightLines ? JSON.stringify([skyMs, marks, words]) : null
+      if (nightLines && cache.lines && cache.cutAt !== cutAt) {
         const cut = cache.cut ?? document.createElement('canvas')
         if (cut.width !== devW) cut.width = devW
         if (cut.height !== devH) cut.height = devH
@@ -2769,28 +2774,24 @@ export function MapView({
           cctx.beginPath()
           geoPath(proj, cctx)(term.caps[0]) // the widest: the whole night side
           cctx.fill()
+          if (marks.length + words.length > 0) {
+            // All in one fill. Every shape turns the same way, so two that overlap are both taken out there.
+            cctx.globalCompositeOperation = 'destination-out'
+            cctx.beginPath()
+            for (const m of marks) {
+              cctx.moveTo(m.x + m.r, m.y)
+              cctx.arc(m.x, m.y, m.r, 0, Math.PI * 2)
+            }
+            for (const b of words) cctx.rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
+            cctx.fill()
+          }
           cctx.globalCompositeOperation = 'source-over'
-          cache.cutAt = skyMs
+          cache.cutAt = cutAt
         }
       }
       if (nightLines && cache.lines && cache.cut) {
-        ctx.save()
-        for (const m of marks) {
-          ctx.beginPath()
-          ctx.rect(0, 0, w, h)
-          ctx.moveTo(m.x + m.r, m.y)
-          ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2)
-          ctx.clip('evenodd')
-        }
-        for (const b of words) {
-          ctx.beginPath()
-          ctx.rect(0, 0, w, h)
-          ctx.rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
-          ctx.clip('evenodd')
-        }
         ctx.globalAlpha = layers.daynight.opacity * NIGHT_LINES
         ctx.drawImage(cache.cut, 0, 0, w, h)
-        ctx.restore()
       }
       ctx.globalAlpha = layers.daynight.opacity * 0.85
       ctx.beginPath()

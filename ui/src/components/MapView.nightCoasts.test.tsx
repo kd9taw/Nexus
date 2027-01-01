@@ -33,17 +33,17 @@ class RO {
   disconnect() {}
 }
 
-/** What a canvas took since it was last cleared. `mode`: how it was laid on, `clips`: how many clips held then, and `holes`
- *  the circles and boxes cut out of them. */
-type Op = { k: string; mode: string; ink: string; alpha: number; src?: HTMLCanvasElement; clips: number; holes: number[][]; path: string }
-const opsOf = new Map<HTMLCanvasElement, { ops: Op[]; clears: number }>()
+/** What a canvas took since it was last cleared. `mode`: how it was laid on, `clips`: how many clips held then, `shapes` the
+ *  circles and boxes of its path and `rule` what a fill was told to do where they overlap. */
+type Op = { k: string; mode: string; ink: string; alpha: number; src?: HTMLCanvasElement; clips: number; shapes: number[][]; rule: unknown; path: string }
+const opsOf = new Map<HTMLCanvasElement, { ops: Op[]; clears: number; clips: number }>()
 function recorder(canvas: HTMLCanvasElement) {
-  const log = { ops: [] as Op[], clears: 0 }
+  const log = { ops: [] as Op[], clears: 0, clips: 0 }
   opsOf.set(canvas, log)
   const t: Record<string | symbol, unknown> = { globalAlpha: 1 }
   let arcs: number[][] = []
   let path: string[] = []
-  let state = { clips: 0, holes: [] as number[][] }
+  let state = { clips: 0 }
   const stack: [typeof state, unknown][] = []
   return new Proxy(t, {
     get: (_, k) => {
@@ -52,17 +52,19 @@ function recorder(canvas: HTMLCanvasElement) {
       return (...a: unknown[]) => {
         if (k === 'clearRect') {
           log.ops = []
+          log.clips = 0
           log.clears++
         }
         if (k === 'beginPath') arcs = path = []
         if (k === 'moveTo' || k === 'lineTo') path = [...path, `${Number(a[0]).toFixed(1)},${Number(a[1]).toFixed(1)}`]
-        if (k === 'arc') arcs.push(a.slice(0, 3) as number[])
+        if (k === 'arc') arcs.push(a as number[])
         if (k === 'rect' && (a[0] || a[1])) arcs.push(a as number[])
         if (k === 'save') stack.push([state, t.globalAlpha])
         if (k === 'restore') [state, t.globalAlpha] = stack.pop()!
-        if (k === 'clip') state = { clips: state.clips + 1, holes: a[0] === 'evenodd' ? [...state.holes, ...arcs] : state.holes }
+        if (k === 'clip') state = { clips: state.clips + 1 }
+        if (k === 'clip') log.clips++
         if (k === 'fill' || k === 'stroke' || k === 'drawImage')
-          log.ops.push({ k, mode: String(t.globalCompositeOperation ?? 'source-over'), ink: String(k === 'fill' ? t.fillStyle : t.strokeStyle), alpha: Number(t.globalAlpha), src: k === 'drawImage' ? (a[0] as HTMLCanvasElement) : undefined, clips: state.clips, holes: state.holes, path: path.join(' ') })
+          log.ops.push({ k, mode: String(t.globalCompositeOperation ?? 'source-over'), ink: String(k === 'fill' ? t.fillStyle : t.strokeStyle), alpha: Number(t.globalAlpha), src: k === 'drawImage' ? (a[0] as HTMLCanvasElement) : undefined, clips: state.clips, shapes: arcs, rule: k === 'fill' ? a[0] : undefined, path: path.join(' ') })
         return k === 'measureText' ? { width: 30 } : { addColorStop() {} }
       }
     },
@@ -126,7 +128,7 @@ describe('a dark map lays its coasts and borders once more over its night side',
       expect(caps).toHaveLength(CAPS)
       const laid = ops.flatMap((o, i) => (o.k === 'drawImage' && i > caps[CAPS - 1] ? [i] : []))
       expect(laid).toHaveLength(1)
-      expect(ops[laid[0]]).toMatchObject({ alpha: NIGHT_LINES, clips: 0, holes: [] })
+      expect(ops[laid[0]]).toMatchObject({ alpha: NIGHT_LINES, clips: 0 })
       const line = ops.findIndex((o) => o.k === 'stroke' && o.ink === GREYLINE_INK)
       expect(line).toBeGreaterThan(laid[0])
       // What is laid is the lines cut to the night, not a clip at every redraw.
@@ -188,18 +190,84 @@ describe('a dark map lays its coasts and borders once more over its night side',
     }
   })
 
-  it('a satellite keeps its mark and its name clear of them', async () => {
-    feeds.sats = { passes: [], birds: [{ name: 'ISS', norad: 25544, lat: 51, lon: 10, altKm: 420, footprintKm: 2200, amateur: true, status: 'alive', classes: ['fm'], track: [] }] }
+  it('a light style gives the picture back, and a dark one after it makes its own', async () => {
+    const m = await map()
+    const [, cut] = m.kept()
+    await m.again({ theme: 'light' })
+    expect(m.kept(), 'CONTROL: a light map').toHaveLength(1)
+    await m.again({ theme: 'dark' })
+    expect(m.kept()).toHaveLength(2)
+    expect(m.kept()[1].c).not.toBe(cut.c)
+  })
+})
+
+describe('the satellites’ marks and names stay clear of them', () => {
+  const S = NOW / 1000
+  /** `n` birds round the world, or all at one place; each goes 2° east a minute. */
+  const birds = (n: number, together = false) => ({
+    passes: [],
+    birds: Array.from({ length: n }, (_, i) => {
+      const [lat, lon] = together ? [51, 10] : [((i * 37) % 120) - 60, ((i * 71) % 340) - 170]
+      return { name: `SAT-${i}`, norad: 30000 + i, lat, lon, altKm: 420, footprintKm: 2200, amateur: true, status: 'alive', classes: ['fm'], track: [-1, 0, 1].map((k) => [S + 60 * k, lat, lon + 2 * k]) }
+    }),
+  })
+  const withSats = async (sats: object) => {
+    feeds.sats = sats
     const m = await map({ on: ['daynight', 'coast', 'states', 'sats'] })
-    const last = m.main().ops.filter((o) => o.k === 'drawImage').pop()!
-    expect(last.alpha).toBe(NIGHT_LINES)
-    const [mark, name] = last.holes
-    expect(last.holes).toHaveLength(2)
+    const laid = () => m.main().ops.filter((o) => o.k === 'drawImage').pop()!
+    return { ...m, laid, cut: () => opsOf.get(laid().src!)! }
+  }
+
+  it('a mark and its name are taken out of the picture that is laid', async () => {
+    const m = await withSats(birds(1))
+    expect(m.laid()).toMatchObject({ alpha: NIGHT_LINES, clips: 0 })
+    expect(m.cut().ops.map((o) => [o.k, o.mode, o.alpha])).toEqual([['drawImage', 'source-over', 1], ['fill', 'destination-in', 1], ['fill', 'destination-out', 1]])
+    const [mark, name, ...more] = m.cut().ops[2].shapes
+    expect(more).toEqual([])
     expect(mark[2]).toBeGreaterThanOrEqual(11)
     // The name stands right of the mark, on its line.
     expect(name[0]).toBeGreaterThan(mark[0])
     expect(name[0]).toBeLessThan(mark[0] + 20)
     expect(name[1]).toBeLessThan(mark[1])
     expect(name[1] + name[3]).toBeGreaterThan(mark[1])
+  })
+
+  it('marks and names that overlap stay cut out where they do', async () => {
+    const m = await withSats(birds(3, true))
+    const out = m.cut().ops.filter((o) => o.mode === 'destination-out')
+    expect(out).toHaveLength(1)
+    expect(out[0].shapes).toHaveLength(6)
+    // In one fill, two shapes add up only if they turn the same way: every circle as it comes, every box right and down.
+    expect(out[0].rule).not.toBe('evenodd')
+    for (const s of out[0].shapes) expect(s.length === 4 ? s[2] > 0 && s[3] > 0 : s.length === 5 || !s[5], JSON.stringify(s)).toBe(true)
+  })
+
+  it('the work on whole pictures is the same for 3 satellites and for 300', async () => {
+    const work = async (n: number) => {
+      const m = await withSats(birds(n))
+      const [main, cut] = [m.main(), m.cut()]
+      const got = { clips: main.clips, laid: main.ops.filter((o) => o.k === 'drawImage').length, cut: cut.ops.length + cut.clips }
+      expect(cut.ops[2]?.shapes.length ?? 2 * n, 'CONTROL: every mark and name').toBe(2 * n)
+      cleanup()
+      return got
+    }
+    expect(await work(300)).toEqual(await work(3))
+  })
+
+  it('redraws within a second, as under a moving pointer, do not make the picture again; the birds’ next second does', async () => {
+    const m = await withSats(birds(40))
+    const [clears, draws, lines] = [m.cut().clears, m.main().clears, m.of(m.laid().src!).clears]
+    for (const ms of [200, 400, 600, 800]) {
+      vi.setSystemTime(NOW + ms)
+      await m.again({ stations: [{ call: 'K1A', grid: `EM${ms / 10}`, snr: -5, presence: 'active' }] })
+    }
+    expect(m.main().clears, 'CONTROL: it redrew').toBeGreaterThanOrEqual(draws + 4)
+    expect(m.cut().clears).toBe(clears)
+    const [before] = m.cut().ops[2].shapes
+    vi.setSystemTime(NOW + 1_100)
+    await m.again({ stations: [] })
+    expect(m.cut().clears).toBe(clears + 1)
+    expect(m.cut().ops[2].shapes[0][0], 'it moved on').toBeGreaterThan(before[0])
+    expect(m.of(m.laid().src!).clears).toBe(lines)
   })
 })
