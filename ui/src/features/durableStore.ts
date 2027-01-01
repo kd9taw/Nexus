@@ -100,6 +100,9 @@ export const DURABLE_KEYS: readonly string[] = [
   // That the operator answered whether to show FreeDV stations (useFreedvListAsk): a question about a connection to
   // an outside server, so a reinstall does not put it again. Asked at the station only.
   'nexus.freedv.listAsked',
+  // That the question about beta versions was answered (shell/betaRule): once per computer, so neither a lost browser
+  // store nor a restored backup brings it back.
+  'nexus.shell.betasAnswered',
 ]
 
 /** The MAIN window's pane layout is durable; a detached panel's is not.

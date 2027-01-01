@@ -464,6 +464,9 @@ const SHARED = [
   'nexus.shell.osnSeen',
   // The band figures page was answered (shell/osnRule.ts): once per install, apart from the step's mark.
   'nexus.shell.osnFiguresSeen',
+  // How often Nexus was started, up to the start at which a new install is asked about beta versions (shell/betaRule).
+  // SHARED: the radio windows of one computer are asked once between them. Not durable: the answer is.
+  'nexus.shell.betasStarts',
   // The one-time zoom reset on the redesigned layout's first launch was decided (useZoomResetNotice):
   // once per install, the main window's to write. Not durable: a lost mark could only ask once more.
   'nexus.shell.zoomResetDone',

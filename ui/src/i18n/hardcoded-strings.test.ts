@@ -830,6 +830,7 @@ const MIGRATED = [
   // The welcome screen — born migrated: the one screen an operator who knew the previous layout is
   // shown once, its rule and the lines of what changed on this computer.
   'shell/Welcome.tsx',
+  'shell/BetaAsk.tsx',
   'shell/welcomeRule.ts',
   'shell/welcomeChanges.ts',
   'components/NowBar.tsx',

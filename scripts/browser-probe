@@ -762,7 +762,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         writes the answer, the Getting started guide then the first-contact
                         walk on screen, and Settings folded for a new operator with Show all
                         opening it, with a planted overflow in an answer and in the walk that
-                        must be caught (ui/probe/firstrun-probe.mjs)
+                        must be caught; and the question about beta versions in nine languages,
+                        with Enter on it and an over under it (ui/probe/firstrun-probe.mjs)
   --desktop laptopfit   the navigation and the first-run wizard in the real app over the supported
                         laptop-to-4K screens at 100-200 % scaling: every area and every section of
                         the area on screen in view at rest, with nothing scrolling or clipped; the
