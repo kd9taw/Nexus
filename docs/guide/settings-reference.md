@@ -2599,8 +2599,9 @@ Alt+W right after puts the line back, while Ctrl+W, as in N1MM, cannot be undone
 
 What "worked before" means, everywhere it appears. The B4 chip on the roster and decode feed
 comes in two strengths: hollow — you have worked this callsign somewhere, on any band — and
-solid — you have worked them **on the band you are on now**. The log strip's **Dupe** badge uses
-the on-band scope.
+solid — you have worked them **on the band you are on now**. Rest the pointer on a chip for your
+last contact with them, its UTC date, band and mode: the last one on this band for a solid chip,
+the last one on any band for a hollow one. The log strip's **Dupe** badge uses the on-band scope.
 
 **Match mode too** (off by default, matching WSJT-X): when off, working a station on 40m marks
 them B4-on-band for 40m in every mode, and a 40m contact in any mode reads as a dupe on 40m.

@@ -5567,6 +5567,8 @@ export const ES: PartialCatalog = {
   "nowbar.rail.off.title": "Mostrar la columna del tablero junto a este cockpit (una columna de paneles de Condiciones)",
   "onboarding.setStation": "Pon tu indicativo y tu estación en Ajustes →",
   "operate.b4.otherBand": "Trabajada antes (en otra banda)",
+  "operate.b4.sameBand.last": "Trabajada antes en esta banda, la última vez el {{date}} ({{band}} {{mode}})",
+  "operate.b4.otherBand.last": "Trabajada antes, la última vez el {{date}} ({{band}} {{mode}})",
   "operate.b4.sameBand": "Trabajada antes en esta banda",
   "operate.decodes.dt.title": "DT — desfase de tiempo (s); grande = desvío de reloj/sincronía",
   "operate.decodes.dt.title.msk144": "T — en qué momento del periodo cayó el ping (s)",

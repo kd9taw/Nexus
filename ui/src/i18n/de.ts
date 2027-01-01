@@ -8449,6 +8449,8 @@ export const DE: PartialCatalog = {
   "operate.row.ignored.title": "In dieser Sitzung ignoriert (Alt-Doppelklick zum Zurückholen)",
   "operate.b4.sameBand": "Schon auf diesem Band gearbeitet",
   "operate.b4.otherBand": "Schon gearbeitet (anderes Band)",
+  "operate.b4.sameBand.last": "Schon auf diesem Band gearbeitet, zuletzt am {{date}} ({{band}} {{mode}})",
+  "operate.b4.otherBand.last": "Schon gearbeitet, zuletzt am {{date}} ({{band}} {{mode}})",
   "operate.tx.aria": "Standardnachrichten (Tx1–Tx6)",
   "operate.dock.aria": "Sende-Dock: Tasten, Tx1–Tx6 und das Log",
   "operate.dock.sent": "Ges.",

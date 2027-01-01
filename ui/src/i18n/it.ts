@@ -3484,6 +3484,8 @@ export const IT: PartialCatalog = {
   "operate.row.ignored.title": "Ignorato in questa sessione (Alt+doppio clic per ripristinare)",
   "operate.b4.sameBand": "Già collegato su questa banda",
   "operate.b4.otherBand": "Già collegato (altra banda)",
+  "operate.b4.sameBand.last": "Già collegato su questa banda, l'ultima volta il {{date}} ({{band}} {{mode}})",
+  "operate.b4.otherBand.last": "Già collegato, l'ultima volta il {{date}} ({{band}} {{mode}})",
   "operate.tx.aria": "Messaggi standard (Tx1–Tx6)",
   "operate.dock.aria": "Dock di trasmissione: tasti, Tx1–Tx6 e il log",
   "operate.dock.sent": "Inv.",

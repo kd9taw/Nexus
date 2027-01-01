@@ -14139,6 +14139,8 @@ export const EN = {
   'operate.row.ignored.title': 'Ignored this session (Alt-double-click to restore)',
   'operate.b4.sameBand': 'Worked before on this band',
   'operate.b4.otherBand': 'Worked before (another band)',
+  'operate.b4.sameBand.last': 'Worked before on this band, last on {{date}} ({{band}} {{mode}})',
+  'operate.b4.otherBand.last': 'Worked before, last on {{date}} ({{band}} {{mode}})',
 
   // ── Operate ▸ the WSJT-X Tx1–Tx6 message machine ────────────────────────────────────
   // The six rows are named `Tx 1`…`Tx 6` in the code — WSJT-X's own slot names, and the

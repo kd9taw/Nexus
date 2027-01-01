@@ -3482,6 +3482,8 @@ export const ZH_HANT: PartialCatalog = {
   "operate.row.ignored.title": "本次工作階段已忽略（按住 Alt 按兩下以恢復）",
   "operate.b4.sameBand": "此前已在本頻段通聯",
   "operate.b4.otherBand": "此前已通聯（另一頻段）",
+  "operate.b4.sameBand.last": "此前已在本頻段通聯，最近一次 {{date}}（{{band}} {{mode}}）",
+  "operate.b4.otherBand.last": "此前已通聯，最近一次 {{date}}（{{band}} {{mode}}）",
   "operate.tx.aria": "標準訊息（Tx1–Tx6）",
   "operate.dock.aria": "發射停靠列：按鍵、Tx1–Tx6 與日誌",
   "operate.dock.sent": "發送",

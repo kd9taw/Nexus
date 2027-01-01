@@ -5567,6 +5567,8 @@ export const FR: PartialCatalog = {
   "nowbar.rail.off.title": "Afficher la colonne tableau de bord à côté de ce cockpit (une colonne de panneaux Conditions)",
   "onboarding.setStation": "Renseignez votre indicatif et votre station dans Réglages →",
   "operate.b4.otherBand": "Déjà contacté (autre bande)",
+  "operate.b4.sameBand.last": "Déjà contacté sur cette bande, la dernière fois le {{date}} ({{band}} {{mode}})",
+  "operate.b4.otherBand.last": "Déjà contacté, la dernière fois le {{date}} ({{band}} {{mode}})",
   "operate.b4.sameBand": "Déjà contacté sur cette bande",
   "operate.decodes.dt.title": "DT — décalage temporel (s) ; élevé = dérive d'horloge ou de synchro",
   "operate.decodes.dt.title.msk144": "T — moment du ping dans la période (s)",

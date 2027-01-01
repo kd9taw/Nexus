@@ -3786,6 +3786,8 @@ export const RU: PartialCatalog = {
   "operate.row.ignored.title": "Игнорируется в этом сеансе (Alt+двойной щелчок — восстановить)",
   "operate.b4.sameBand": "Сработан ранее на этом диапазоне",
   "operate.b4.otherBand": "Сработан ранее (на другом диапазоне)",
+  "operate.b4.sameBand.last": "Сработан ранее на этом диапазоне, последний раз {{date}} ({{band}} {{mode}})",
+  "operate.b4.otherBand.last": "Сработан ранее, последний раз {{date}} ({{band}} {{mode}})",
   "operate.tx.aria": "Стандартные сообщения (Tx1–Tx6)",
   "operate.dock.aria": "Док передачи: клавиши, Tx1–Tx6 и журнал",
   "operate.dock.sent": "Отпр.",

@@ -45,6 +45,16 @@ impl GridRarity {
 }
 
 /// A station in the roster / presence list.
+/// When, and on which band and mode, a B4 station was last worked (#753): on this band where the
+/// mark says this band, on any where it says another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkedLast {
+    pub when_unix: u64,
+    pub band: String,
+    pub mode: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Station {
@@ -60,6 +70,10 @@ pub struct Station {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// The contact behind that mark, for the chip's hover. Off the wire while not worked, and
+    /// while a contest is open: the roster's marks are then the contest's own dupes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_last: Option<WorkedLast>,
     /// Worked on the current band, but only before the B4 cutoff (`Settings::b4_since`), so
     /// `worked_band` is false. What a needed confirmation asks beside it (#350): needs go by the
     /// whole log. Off the wire while false.
@@ -280,6 +294,9 @@ pub struct DecodeRow {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// The contact behind that mark, for the chip's hover. Off the wire while not worked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_last: Option<WorkedLast>,
     /// Sender's DXCC entity name (country), resolved from the callsign. `None`
     /// unless a DXCC resolver is wired (always None in headless tests). DX chasers
     /// scan by country, so this rides on every decode + roster row.
@@ -6619,6 +6636,7 @@ mod tests {
             presence: Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,

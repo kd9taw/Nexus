@@ -9094,6 +9094,8 @@ export const JA: PartialCatalog = {
   "operate.row.ignored.title": "このセッションでは無視中（Alt+ダブルクリックで戻す）",
   "operate.b4.sameBand": "このバンドで交信済み",
   "operate.b4.otherBand": "交信済み（別バンド）",
+  "operate.b4.sameBand.last": "このバンドで交信済み。最後は{{date}}（{{band}} {{mode}}）",
+  "operate.b4.otherBand.last": "交信済み。最後は{{date}}（{{band}} {{mode}}）",
   "operate.tx.aria": "標準メッセージ（Tx1–Tx6）",
   "operate.dock.aria": "送信ドック：キー、Tx1–Tx6、ログ",
   "operate.dock.sent": "送信",
