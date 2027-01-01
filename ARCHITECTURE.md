@@ -203,7 +203,7 @@ audit gate for decoder re-entrancy.
 |---|---|---|
 | Unit | `#[cfg(test)]` in-crate (~1.8K tests) + fixtures in `tests/fixtures/` | Domain logic, parsers, protocol state |
 | UI | `ui/src/**/*.test.ts*` (vitest, ~850) | Components, feature logic |
-| CI matrix | `.github/workflows/ci.yml` | Workspace + feature-gated builds, clippy `-D warnings`, MSRV, cargo-deny, Windows cross, Pi ARM |
+| CI matrix | `.github/workflows/ci.yml` | Workspace + feature-gated builds, the real-daemon tests with the Hamlib we ship, clippy `-D warnings`, MSRV, cargo-deny, Windows cross, Pi ARM |
 | Decode parity | maintainer-side lab (recorded corpora vs stock WSJT-X) | The decoders decode what the reference decodes |
 | On-air | maintainer with real rig | TX behavior, timing, interop — not automatable here |
 

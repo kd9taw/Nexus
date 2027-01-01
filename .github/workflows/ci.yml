@@ -3,7 +3,8 @@
 # Scope: Linux-hosted gates — the simulation-only Rust tests/clippy, the web UI
 # build + Vitest, AND a Windows cross-COMPILE of the desktop app (compile/link
 # only, to catch src-tauri breakage the Linux tests can't see). It does NOT bundle
-# the NSIS installer or download the WebView2/Hamlib runtimes — that full packaging
+# the NSIS installer or download the WebView2/Hamlib runtimes (one job builds the shipped
+# Hamlib from source, to run the real-daemon tests with it) — that full packaging
 # is produced out-of-band by scripts/build-windows.sh (native MSYS2 UCRT64),
 # scripts/build-windows.ps1 (PowerShell wrapper), and scripts/build-windows-cross.sh
 # (the same Linux/WSL2 cross toolchain, with --bundles nsis) — see WINDOWS.md.
@@ -836,6 +837,200 @@ jobs:
             src-tauri/target/debug/deps/*.so
             src-tauri/target/debug/deps/*.d
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  # The tests that talk to a real rigctld or rotctld, with the Hamlib the installers ship. The Rust
+  # jobs above take Ubuntu's (4.5.5 on 24.04), which an operator meets only when the bundled copy
+  # cannot run, so without this job the version on nearly every station is tested by nobody. Those
+  # jobs keep Ubuntu's: an old Hamlib is worth testing too.
+  #
+  # scripts/fetch-hamlib-unix.sh is what the release runs: its version, its source, its checksum. So
+  # a Hamlib bump there moves this job with it, and no version is written here.
+  hamlib-as-shipped:
+    name: Rust tests with the Hamlib we ship
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      HAMLIB: src-tauri/resources/hamlib
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The `test` job's list, with one package left out on purpose: libhamlib-utils. With no other
+      # Hamlib on the machine, a shipped one that is missing leaves the tests none to fall back on.
+      # patchelf and libusb are what the release's Linux job builds Hamlib with.
+      - name: Install libtempo and Hamlib build dependencies
+        run: |
+          # Drop the runner image's Microsoft apt source first (see the `test` job's install step).
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gfortran \
+            libfftw3-dev \
+            libboost-dev \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libasound2-dev \
+            libudev-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            libsoup-3.0-dev \
+            patchelf \
+            libusb-1.0-0-dev
+
+      # tests/show_conf_opens_no_port.rs counts the opens of Hamlib's default serial port, which
+      # must be none: an open there can key a radio. The runner's user may not read the real
+      # /dev/ttyS0, and then the test has nothing to watch, so a plain file stands over it.
+      - name: Put a plain file over the default serial port
+        run: |
+          sudo install -m 666 /dev/null /run/default-serial-port
+          sudo mount --bind /run/default-serial-port /dev/ttyS0
+
+      - name: Set up Rust 1.93.1 toolchain (pinned — see header)
+        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de  # master, 2026-09-12
+        with:
+          toolchain: 1.93.1
+
+      # The built programs, about 13 MB, under the script that pins and builds them: any change to
+      # it builds them again. Saved on main only, as every cache here is (see the `test` job).
+      - name: Restore the built Hamlib
+        id: hamlib-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            src-tauri/resources/hamlib/rigctld
+            src-tauri/resources/hamlib/rigctl
+            src-tauri/resources/hamlib/rotctld
+            src-tauri/resources/hamlib/rotctl
+            src-tauri/resources/hamlib/*.so.*
+          key: ${{ runner.os }}-hamlib-${{ hashFiles('scripts/fetch-hamlib-unix.sh') }}
+
+      # About two minutes. With the programs restored it says so and builds nothing.
+      - name: Build Hamlib as the release does
+        run: bash scripts/fetch-hamlib-unix.sh
+
+      # Asked of each program as the tests find it, first on PATH. The version a program prints is
+      # its library's, so a program that loaded another libhamlib is caught here too.
+      - name: The Hamlib the tests find is the version we ship
+        run: |
+          export PATH="$PWD/$HAMLIB:$PATH"
+          want=$(sed -n 's/^VER=//p' scripts/fetch-hamlib-unix.sh)
+          for tool in rigctld rigctl rotctld rotctl; do
+            said=$("$tool" --version 2>&1 | head -1) || true
+            echo "$(which "$tool"): $said"
+            case "$said" in
+              *" Hamlib $want "*) ;;
+              *) echo "::error::$tool is not Hamlib $want, the version we ship"; exit 1 ;;
+            esac
+          done
+
+      - name: Save the built Hamlib (main only)
+        if: ${{ success() && github.ref == 'refs/heads/main' && steps.hamlib-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            src-tauri/resources/hamlib/rigctld
+            src-tauri/resources/hamlib/rigctl
+            src-tauri/resources/hamlib/rotctld
+            src-tauri/resources/hamlib/rotctl
+            src-tauri/resources/hamlib/*.so.*
+          key: ${{ steps.hamlib-cache.outputs.cache-primary-key }}
+
+      # The `test-features` and `test-tauri` jobs' caches, restored here and never saved here, with
+      # their paths exactly: see the `test` job's cache.
+      - name: Restore the cargo cache (tempo-audio)
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git
+            target/debug/.fingerprint
+            target/debug/build
+            target/debug/deps/*.rlib
+            target/debug/deps/*.rmeta
+            target/debug/deps/*.so
+            target/debug/deps/*.d
+            target/aarch64-linux-android
+          key: ${{ runner.os }}-cargo-features-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-features-
+
+      - name: Restore the cargo cache (src-tauri)
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git
+            src-tauri/target/debug/.fingerprint
+            src-tauri/target/debug/build
+            src-tauri/target/debug/deps/*.rlib
+            src-tauri/target/debug/deps/*.rmeta
+            src-tauri/target/debug/deps/*.so
+            src-tauri/target/debug/deps/*.d
+          key: ${{ runner.os }}-cargo-tauri-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-tauri-
+
+      # Which tests: every tests/*.rs of tempo-audio that asks for a real daemon (scripts/gates.test.mjs
+      # holds this list to those files), and the two places in its library that start one.
+      - name: tempo-audio's tests that talk to a real rigctld or rotctld
+        run: |
+          set -o pipefail
+          export PATH="$PWD/$HAMLIB:$PATH"
+          red=0
+          cargo test -p tempo-audio --features device,serial --no-fail-fast \
+            --test pty_cat \
+            --test rigctld_dummy \
+            --test rigctld_holds_old_hamlib \
+            --test rigctld_icom_data_flag \
+            --test rigctld_radio_word \
+            --test rigctld_sdrconsole \
+            --test rigctld_turned_knob \
+            --test rigctld_yaesu_raw_set \
+            --test rotctld_gs232b \
+            --test rotctld_manual \
+            --test rotctld_pass \
+            --test show_conf_opens_no_port \
+            2>&1 | tee "$RUNNER_TEMP/hamlib-suites.log" || red=1
+          cargo test -p tempo-audio --features device,serial --lib -- \
+            service::tests::wfview:: \
+            no_model_is_ever_given_the_line_its_backend_keys_with \
+            2>&1 | tee "$RUNNER_TEMP/hamlib-lib.log" || red=1
+          exit "$red"
+
+      # `!cancelled()` here and below: one push names every failure (see the fd-rules step).
+      - name: src-tauri's tests that talk to a real rotctld
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          export PATH="$PWD/$HAMLIB:$PATH"
+          cargo test --manifest-path src-tauri/Cargo.toml --lib --features radio -- \
+            rotctld_supervisor_tests:: \
+            2>&1 | tee "$RUNNER_TEMP/hamlib-tauri.log"
+
+      # A test that steps aside passes, so the steps above can be green with nothing tested. A run
+      # that passed no test is red here, and on GitHub so is any test that says it did not run.
+      # Elsewhere that notice stays a notice, as it does in the tests themselves.
+      - name: None of those runs was empty, and no test stepped aside
+        if: ${{ !cancelled() }}
+        run: |
+          red=0
+          for run in suites lib tauri; do
+            log="$RUNNER_TEMP/hamlib-$run.log"
+            if ! grep '^test result: ' "$log" || grep -q ' 0 passed;' "$log"; then
+              echo "::error::the $run run has a part that tested nothing"; red=1
+            fi
+            if [ -n "${GITHUB_ACTIONS:-}" ] && grep '!! NOT RUN' "$log"; then
+              echo "::error::a test of the $run run stepped aside"; red=1
+            fi
+          done
+          exit "$red"
 
   # The hosted page is the stream page. The old watch/control workspace and the observer view take no
   # new features; new Remote work goes to the stream, the LAN stream window or the native client.

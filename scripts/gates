@@ -649,6 +649,11 @@ const INSTALLER = [
   // see ci.yml) changes the machine and nothing in the repo. Exactly one file under
   // sources.list.d, no glob: any other `rm` is still read as a command of its own.
   /^sudo\s+rm\s+-f\s+\/etc\/apt\/sources\.list\.d\/[\w.-]+$/,
+  // Standing an empty file over the runner's default serial port (ci.yml's `hamlib-as-shipped`
+  // job): the machine's again, and never to be done to the serial port of the box this runs on.
+  // That port and a file in /run alone: any other mount or install is a command of its own.
+  /^sudo\s+install\s+-m\s+666\s+\/dev\/null\s+\/run\/[\w.-]+$/,
+  /^sudo\s+mount\s+--bind\s+\/run\/[\w.-]+\s+\/dev\/ttyS0$/,
 ];
 
 // Shell bookkeeping: neither a gate nor provisioning, so it must not vote. This

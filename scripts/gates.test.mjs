@@ -457,6 +457,85 @@ test("the two parts of tempo-audio's real-radio tests run every test exactly onc
   assert.equal(change(/PART_1: .*/.exec(jobText(yaml, 'test-audio-device'))[0], 'PART_1: ""').code, 1, 'an empty list must be red');
 });
 
+// The job that runs the real-daemon tests with the Hamlib the installers ship. Its own steps are run here over a
+// stand-in Hamlib and a stand-in cargo: it must be green with the shipped version and passing tests, and red when the
+// Hamlib is another version, when a run passed no test, when a test stepped aside, and when a run is red.
+const SHIPPED_JOB = 'hamlib-as-shipped';
+const shippedHamlib = /^VER=(\S+)$/m.exec(fs.readFileSync(path.join(ROOT, 'scripts/fetch-hamlib-unix.sh'), 'utf8'))[1];
+let shippedRuns = 0;
+function shippedJob({ version = shippedHamlib, oneTool = version, cargo }) {
+  const dir = path.join(tmp, `hamlib-${shippedRuns++}`);
+  fs.mkdirSync(path.join(dir, 'hamlib'), { recursive: true });
+  const script = (name, body) => fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  for (const tool of ['rigctld', 'rigctl', 'rotctld']) script(`hamlib/${tool}`, `echo '${tool} Hamlib ${version} 2026 64-bit'`);
+  // rotctl's own words, which name it otherwise and go on for more lines.
+  script('hamlib/rotctl', `printf 'rotctl(d), Hamlib ${oneTool} 2026 64-bit\\n\\nCopyright\\n'`);
+  script('cargo', cargo);
+  let yaml = fs.readFileSync(CI, 'utf8');
+  for (const [from, to] of [
+    ['HAMLIB: src-tauri/resources/hamlib', `HAMLIB: ${path.relative(ROOT, path.join(dir, 'hamlib'))}`],
+    ['run: bash scripts/fetch-hamlib-unix.sh', 'run: echo not built in this test'],
+  ]) {
+    const job = jobText(yaml, SHIPPED_JOB);
+    assert.ok(job.includes(from), `the job has no ${from}`);
+    yaml = yaml.replace(job, () => job.replace(from, () => to));
+  }
+  const r = spawnSync(GATES, ['--job', SHIPPED_JOB, '--workflow', scratch(`hamlib-${shippedRuns}.yml`, yaml)], {
+    encoding: 'utf8',
+    cwd: ROOT,
+    env: { ...env, GITHUB_ACTIONS: 'true', PATH: `${dir}${path.delimiter}${process.env.PATH}` },
+  });
+  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+}
+test('the job with the shipped Hamlib is red on another version, on no test run, and on a test that stepped aside', () => {
+  const passed = "echo 'test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1s'";
+  const good = shippedJob({ cargo: passed });
+  assert.equal(good.code, 3, good.out); // green, scoped to one job
+  assert.equal(good.out.match(/^test result: /gm).length, 6, 'three runs, and the last step reads each');
+
+  const old = shippedJob({ version: '4.5.5', cargo: passed });
+  assert.equal(old.code, 1, old.out);
+  assert.match(old.out, new RegExp(`rigctld is not Hamlib ${shippedHamlib.replaceAll('.', '\\.')}, the version we ship`));
+  assert.equal(shippedJob({ oneTool: '4.5.5', cargo: passed }).code, 1, 'one tool of another version must be red');
+
+  for (const [what, cargo, said] of [
+    ['a run that passed no test', "case \"$*\" in *wfview*) echo 'test result: ok. 0 passed; 0 failed; 9 filtered out';; *) " + passed + ';; esac', /run has a part that tested nothing/],
+    ['a cargo that ran nothing', ':', /run has a part that tested nothing/],
+    ['a test that stepped aside', `echo '!! NOT RUN, and NOT A PASS: planted' >&2; ${passed}`, /a test of the suites run stepped aside/],
+    ['a red first run', `${passed}; case "$*" in *rigctld_dummy*) exit 101;; esac`, /FAIL {2}exit 1 {2}hamlib-as-shipped :: tempo-audio's/],
+    ['a red src-tauri run', `${passed}; case "$*" in *src-tauri*) exit 101;; esac`, /FAIL {2}exit 101 {2}hamlib-as-shipped :: src-tauri's/],
+  ]) {
+    const r = shippedJob({ cargo });
+    assert.equal(r.code, 1, `${what} must be red:\n${r.out}`);
+    assert.match(r.out, said, what);
+  }
+});
+
+// The suites are named in the job, so a new one has to be added there. A suite is one that asks for a real daemon
+// through the shared helper, and the two module filters must still name something: a name cargo does not know selects
+// nothing, and beside one that does the run stays green.
+test('the job with the shipped Hamlib names every suite that asks for a real daemon', () => {
+  const job = jobText(fs.readFileSync(CI, 'utf8'), SHIPPED_JOB);
+  const named = [...job.matchAll(/--test (\S+)/g)].map((m) => m[1]).sort();
+  const dir = path.join(ROOT, 'crates/tempo-audio/tests');
+  const asking = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.rs') && fs.readFileSync(path.join(dir, f), 'utf8').includes('common::require_daemon('))
+    .map((f) => f.replace(/\.rs$/, ''))
+    .sort();
+  assert.ok(asking.length > 0, 'no suite asks for a real daemon: the helper was renamed, so this test reads nothing');
+  assert.deepEqual(named, asking, 'the suites the job names and the suites that ask for a real daemon differ');
+
+  for (const [filter, file, text] of [
+    ['service::tests::wfview::', 'crates/tempo-audio/src/service/tests/wfview.rs', 'if !hamlib_rigctld_here()'],
+    ['no_model_is_ever_given_the_line_its_backend_keys_with', 'crates/tempo-audio/src/rigctld_proc.rs', 'fn no_model_is_ever_given_the_line_its_backend_keys_with()'],
+    ['rotctld_supervisor_tests::', 'src-tauri/src/lib.rs', 'mod rotctld_supervisor_tests {'],
+  ]) {
+    assert.ok(job.includes(`${filter} \\`), `the job has no filter ${filter}`);
+    assert.ok(fs.readFileSync(path.join(ROOT, file), 'utf8').includes(text), `${file} no longer has \`${text}\``);
+  }
+});
+
 test('a step added to the workflow appears in --list, with no edit to the script', () => {
   const original = fs.readFileSync(CI, 'utf8');
 
@@ -733,6 +812,20 @@ test('dropping one apt source before apt-get update is provisioning, and any oth
     scratch('rm-glob.yml', step('          sudo rm -f /etc/apt/sources.list.d/*\n          sudo apt-get update')),
   ]);
   assert.equal(gateCount(glob), 2, `a glob rm was swallowed as setup:\n${glob.out}`);
+});
+
+test('standing a file over the default serial port is provisioning, and any other mount or install is not', () => {
+  const list = (name, body) =>
+    gates(['--list', '--workflow', scratch(name, MINIMAL.replace(
+      '      - name: alpha gate\n',
+      `      - name: provision\n        run: |\n${body}\n      - name: alpha gate\n`
+    ))]);
+  const port = '          sudo install -m 666 /dev/null /run/scratch-port\n          sudo mount --bind /run/scratch-port /dev/ttyS0';
+  assert.equal(gateCount(list('port.yml', port)), 1, 'the serial-port step was counted as a gate');
+
+  // CONTROLS: each of the two commands, aimed elsewhere, is a command of its own.
+  assert.equal(gateCount(list('port-mount.yml', port.replace('/dev/ttyS0', '/etc/scratch'))), 2, 'another mount was swallowed as setup');
+  assert.equal(gateCount(list('port-install.yml', port.replace('666 /dev/null /run/', '755 /dev/null /usr/bin/'))), 2, 'another install was swallowed as setup');
 });
 
 test('workflow-level and job-level env, and working-directory, reach the gate', () => {

@@ -67,6 +67,15 @@ This surprises people, and it has cost real time twice:
 
 So: `which rigctld` before drawing a conclusion from a green run in this area.
 
+**Which Hamlib** matters as well. Most CI jobs take Ubuntu's, which is older than the one the
+installers ship; the `hamlib-as-shipped` job runs the same tests with the shipped one. To do that
+here, build it as the release does and put it first on `PATH`:
+
+```sh
+bash scripts/fetch-hamlib-unix.sh                          # needs patchelf and libusb-1.0-0-dev
+PATH="$PWD/src-tauri/resources/hamlib:$PATH" cargo test -p tempo-audio --features device,serial
+```
+
 ## The three things that are NOT in the repo
 
 All are gitignored, and the first two fail quietly rather than loudly if you build without them —
