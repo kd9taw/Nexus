@@ -1157,7 +1157,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     tab: 'app',
     // System holds only Mail's switch, so it goes while Mail is hidden (features/mailDev).
     get groups() {
-      return groups('features', 'Core — always on', 'Operate', 'DX & Awards', 'Propagation', 'POTA/SOTA', ...(mailShown() ? ['System'] : []))
+      return groups('features', 'Core — always on', 'Operate', 'DX & Awards', 'Propagation', 'Contesting', 'POTA/SOTA', ...(mailShown() ? ['System'] : []))
     },
     // Not 'contest mode': the switch is on the Contesting tab (`field-day`) and the Contest
     // screen only, so a search for it lands there.

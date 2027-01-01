@@ -122,6 +122,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("confirmation_check",             RunsAtShack, "Checks one service's confirmations (LoTW, eQSL or QRZ) against the shack's logbook, with its stored credential; changes nothing."),
     ("connect_web_status",             RunsAtShack, "The shack's Connect web page state."),
     ("contact_path_day",               RunsAtShack, "One contact's path over its day, from the shack's propagation model and logbook."),
+    ("contest_calendar_between",       RunsAtShack, "When the contests of the shack's rules and calendar list run; reads only, asks no server."),
     ("contest_clear",                  RefusedHere, "Takes every contact of the running contest out of the shack's contest log; a whole-log removal stays at the shack."),
     ("contest_domains",                RunsAtShack, "The value lists the shack's rules table gives its contests' exchanges; reads only."),
     ("contest_edit",                   RunsAtShack, "Edits a contact in the shack's contest log in place."),

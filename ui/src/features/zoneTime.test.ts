@@ -2,7 +2,7 @@
 // took: CI runs in UTC, where both sides print the same digits and a formatter that printed UTC
 // twice would pass every other assertion here.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { localClock, localDayMarker, utcClock, utcHourUnix, zonePair, zoneRange, zoneStamp } from './zoneTime'
+import { localClock, localDayMarker, utcClock, utcHourUnix, zonePair, zonePairs, zoneRange, zoneStamp } from './zoneTime'
 
 const PRIOR_TZ = process.env.TZ
 function pinZone(tz: string) {
@@ -50,6 +50,11 @@ describe('America/Chicago', () => {
   it('prints a window with one day marker, from its start', () => {
     expect(zoneRange(u(2026, 9, 29, 22), u(2026, 9, 29, 23))).toBe('22:00–23:00 UTC · 17:00–18:00 local')
     expect(zoneRange(u(2026, 9, 29, 3), u(2026, 9, 29, 4))).toBe('03:00–04:00 UTC · 22:00–23:00 local, Mon')
+  })
+
+  it('several instants of one day share one line, unless their local days differ', () => {
+    expect(zonePairs([u(2026, 9, 29, 13), u(2026, 9, 29, 19)])).toBe('13:00, 19:00 UTC · 08:00, 14:00 local')
+    expect(zonePairs([u(2026, 9, 29, 3), u(2026, 9, 29, 19)])).toBe('03:00 UTC · 22:00 local, Mon, 19:00 UTC · 14:00 local')
   })
 
   it('stamps carry the UTC date', () => {

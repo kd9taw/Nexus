@@ -15,7 +15,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { t } from '../i18n'
 import { zonePair } from '../features/zoneTime'
-import { contestWindows, getSnapshot, type ContestWindow } from '../api'
+import { contestWindows, getSnapshot, type ContestWindow, type CustomContestDef } from '../api'
 import { contestName } from '../fdEvent'
 import { contestEntries } from '../features/contestTable'
 
@@ -44,6 +44,8 @@ export function contestSoon(windows: readonly ContestWindow[], now: number): Con
 // ── the ask ──────────────────────────────────────────────────────────────────────────────────────────────────────
 /** The contest whose setup was asked for (its id), or null. */
 let asked: string | null = null
+/** What "Build your own…" was asked to start from (the Calendar screen), or null. */
+let askedBuild: CustomContestDef | null = null
 /** Window hosts mounted now: with none, nothing would answer an ask. */
 let hosts = 0
 const listeners = new Set<() => void>()
@@ -63,26 +65,34 @@ export function askContestSetup(event: string): void {
   tell()
 }
 
-/** The host's side: the contest asked for (null: none), and the way to end the ask. Mounting it is what makes
- *  the line's button appear. */
-export function useContestSetupAsk(): [event: string | null, done: () => void] {
+/** Ask the window to open the contest builder on `def`. Opens and saves nothing by itself. */
+export function askContestBuild(def: CustomContestDef): void {
+  askedBuild = def
+  tell()
+}
+
+/** The host's side: the contest asked for (null: none), the way to end the ask, and what the builder was asked
+ *  for with. Mounting it is what makes the line's button appear. */
+export function useContestSetupAsk(): [event: string | null, done: () => void, build: CustomContestDef | null] {
   useEffect(() => {
     hosts++
     tell()
     return () => {
       hosts--
       // The last host gone: an ask nobody can answer is dropped, not kept for a later window.
-      if (hosts === 0) asked = null
+      if (hosts === 0) asked = askedBuild = null
       tell()
     }
   }, [])
   const event = useSyncExternalStore(subscribe, () => asked, () => null)
+  const build = useSyncExternalStore(subscribe, () => askedBuild, () => null)
   return [
     event,
     () => {
-      asked = null
+      asked = askedBuild = null
       tell()
     },
+    build,
   ]
 }
 
@@ -92,7 +102,7 @@ function useHosted(): boolean {
 
 /** Tests: no ask, no host. */
 export function __resetContestSetupAskForTests(): void {
-  asked = null
+  asked = askedBuild = null
   hosts = 0
   tell()
 }

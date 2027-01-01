@@ -620,6 +620,10 @@ const MIGRATED = [
   'features/contestPick.ts',
   // The contest setup's quiet line, split from it so a panel draws the line without the setup.
   'components/ContestSoon.tsx',
+  // The Calendar screen and its reminder: born migrated; the contests' names and rules are data in English.
+  'components/CalendarView.tsx',
+  'components/CalendarReminder.tsx',
+  'features/calendar.ts',
   // The board control (which board a screen shows, Boards ▾): born migrated. A board's name is the operator's own.
   'components/BoardControl.tsx',
   'components/boardActions.ts',
