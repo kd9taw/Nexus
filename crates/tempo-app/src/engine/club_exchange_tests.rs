@@ -155,3 +155,48 @@ fn a_host_that_corrects_itself_is_not_offered_the_old_class() {
     hears(&mut e, "4O WI");
     assert_eq!(offered(&e).as_deref(), Some("4O WI"), "CONTROL");
 }
+
+/// ⭐ **Only a class of that event is offered**: a winter host still on June's 3A, or a June host
+/// on winter's 3O, has no laptop take it, nor does a word that is no class. The letters are the
+/// rules' own. CONTROL: each event's own classes are offered.
+#[test]
+fn only_a_class_of_that_event_is_offered() {
+    use tempo_core::contest::{field_day, FieldKind};
+    use tempo_core::fieldday::FdEvent;
+    for (event, mine, letters) in [
+        (FdEvent::WinterFd, "1H", "HIOM"),
+        (FdEvent::ArrlFd, "1D", "ABCDEF"),
+    ] {
+        let Some(FieldKind::Pattern { re }) = field_day(event).field("CLASS").map(|f| f.kind)
+        else {
+            panic!("the rules have a pattern for the class");
+        };
+        assert_eq!(
+            re,
+            format!("^[0-9]{{1,2}}[{letters}]$"),
+            "premise: the rules' letters"
+        );
+        for on in [true, false] {
+            let mut e = laptop(event.code(), mine);
+            save(&mut e, |s| s.fd_active = on);
+            for letter in 'A'..='Z' {
+                let club = format!("12{letter} IL");
+                hears(&mut e, &club);
+                let own = letters.contains(letter).then_some(club);
+                assert_eq!(offered(&e), own, "{event:?}, mode on {on}");
+            }
+            for odd in [
+                "A WI",
+                "123A WI",
+                "123H WI",
+                "99Z WI",
+                "{MYCALL} WI",
+                "3 WI",
+                "H3 WI",
+            ] {
+                hears(&mut e, odd);
+                assert_eq!(offered(&e), None, "{event:?}: {odd}");
+            }
+        }
+    }
+}

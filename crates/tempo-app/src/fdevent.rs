@@ -533,6 +533,21 @@ pub(crate) fn club_exchange(raw: &str) -> String {
     }
 }
 
+/// Whether `exchange` ([`club_exchange`]) has a class of `event`: one or two digits and one of its
+/// letters, as the rules' own pattern has them (`contest::field_day`, whose matcher is not public;
+/// the engine's `club_exchange_tests` holds the two together).
+pub(crate) fn has_class_of(event: FdEvent, exchange: &str) -> bool {
+    let letters = match event {
+        FdEvent::ArrlFd => "ABCDEF",
+        FdEvent::WinterFd => "HIOM",
+    };
+    let class = exchange.split(' ').next().unwrap_or_default();
+    let number = class.trim_end_matches(|c| letters.contains(c));
+    class.len() == number.len() + 1
+        && (1..=2).contains(&number.len())
+        && number.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// ⭐ **A wire row as it enters the club log, or the sentence for keeping it out**
 /// ([`ClubLog::merge`], the boundary where a peer's row enters the club log).
 ///

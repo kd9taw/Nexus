@@ -23328,7 +23328,8 @@ impl Engine {
 
     /// ⭐ **This laptop is set to another class or section than its Field Day club**
     /// ([`crate::dto::ClubOtherExchangeDto`]): what its own club line says, until they agree.
-    /// `None` too while the host turns it away, and with a host that does not say its own.
+    /// `None` too while the host turns it away, with a host that does not say its own, and with one
+    /// on a class this event does not have, which no laptop should take.
     fn fd_other_exchange(&self) -> Option<crate::dto::ClubOtherExchangeDto> {
         // The host's own: its last club line can still say the class it just left.
         let club = if self.settings.fd_host_enable {
@@ -23339,6 +23340,10 @@ impl Engine {
         let mine = self.fd_exchange_here();
         let away = self.fd_mirror.link_state() == crate::fdevent::LinkState::TurnedAway;
         if club.is_empty() || mine.is_empty() || mine == club || away {
+            return None;
+        }
+        let event = tempo_core::fieldday::FdEvent::from_code(&self.fd_position_contest());
+        if !crate::fdevent::has_class_of(event, &club) {
             return None;
         }
         let other_call = self.fd_on_another_call();
