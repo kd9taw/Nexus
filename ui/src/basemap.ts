@@ -641,6 +641,9 @@ export interface BasemapPaint {
   coast: number
   /** US state lines (the `states` layer) at this opacity; 0 = off. */
   states: number
+  /** The canvas the state lines, borders and coasts are drawn on, where the caller keeps them apart from the ground (to
+   *  lay them over its night side as well); left out, they go on the map with everything else. */
+  lines?: CanvasRenderingContext2D
 }
 
 /** Rivers are ranked 0 (the Amazon) to 9: show more of them as the map zooms in. */
@@ -671,29 +674,29 @@ export function paintEquirect(
   const { map, region, inks } = p
   const land = inRegion(map.land, region)
   const lakes = inRegion(map.lakes, region)
-  const draw = (fill: boolean, tiles: BasemapTile[], what: Trace, ink: string, widthPx: number, alpha: number) => {
+  const draw = (fill: boolean, tiles: BasemapTile[], what: Trace, ink: string, widthPx: number, alpha: number, to = ctx) => {
     if (!tiles.length || alpha <= 0) return
-    ctx.save()
-    ctx.transform(k, 0, 0, -k, tx, ty)
-    ctx.globalAlpha = alpha
-    const path = addTiles(ctx, tiles, what)
+    to.save()
+    to.transform(k, 0, 0, -k, tx, ty)
+    to.globalAlpha = alpha
+    const path = addTiles(to, tiles, what)
     if (fill) {
-      ctx.fillStyle = ink
-      if (path) ctx.fill(path)
-      else ctx.fill()
+      to.fillStyle = ink
+      if (path) to.fill(path)
+      else to.fill()
     } else {
-      ctx.strokeStyle = ink
-      ctx.lineWidth = widthPx / k
-      ctx.lineJoin = 'round'
-      if (path) ctx.stroke(path)
-      else ctx.stroke()
+      to.strokeStyle = ink
+      to.lineWidth = widthPx / k
+      to.lineJoin = 'round'
+      if (path) to.stroke(path)
+      else to.stroke()
     }
-    ctx.restore()
+    to.restore()
   }
   draw(true, land, 'fill', inks.land, 0, 1)
   relief?.(ctx)
   draw(true, lakes, 'fill', inks.water, 0, 1)
-  paintLines((tiles, what, ink, w, a) => draw(false, tiles, what, ink, w, a), p, land, lakes)
+  paintLines((tiles, what, ink, w, a, to) => draw(false, tiles, what, ink, w, a, to), p, land, lakes)
 }
 
 /** The most points a projected base map may stream per draw. d3 projects about five million points
@@ -717,26 +720,26 @@ export function paintProjected(ctx: CanvasRenderingContext2D, proj: GeoProjectio
   const tol = 0.6 / Math.max(pxPerDeg, 1e-6)
   const precision = proj.precision()
   proj.precision(0)
-  const draw = (fill: boolean, tiles: BasemapTile[], what: Trace, ink: string, widthPx: number, alpha: number) => {
+  const draw = (fill: boolean, tiles: BasemapTile[], what: Trace, ink: string, widthPx: number, alpha: number, to = ctx) => {
     if (!tiles.length || alpha <= 0) return
-    ctx.globalAlpha = alpha
-    ctx.beginPath()
-    streamTiles(proj.stream(contextStream(ctx)), tiles, what, region, tol)
+    to.globalAlpha = alpha
+    to.beginPath()
+    streamTiles(proj.stream(contextStream(to)), tiles, what, region, tol)
     if (fill) {
-      ctx.fillStyle = ink
-      ctx.fill()
+      to.fillStyle = ink
+      to.fill()
     } else {
-      ctx.strokeStyle = ink
-      ctx.lineWidth = widthPx
-      ctx.lineJoin = 'round'
-      ctx.stroke()
+      to.strokeStyle = ink
+      to.lineWidth = widthPx
+      to.lineJoin = 'round'
+      to.stroke()
     }
-    ctx.globalAlpha = 1
+    to.globalAlpha = 1
   }
   try {
     draw(true, land, 'fill', landInk, 0, 1)
     draw(true, lakes, 'fill', inks.water, 0, 1)
-    paintLines((tiles, what, ink, w, a) => draw(false, tiles, what, ink, w, a), { ...p, map }, land, lakes)
+    paintLines((tiles, what, ink, w, a, to) => draw(false, tiles, what, ink, w, a, to), { ...p, map }, land, lakes)
   } finally {
     proj.precision(precision)
   }
@@ -781,17 +784,17 @@ export function paintRelief(
 }
 
 /** The lines, in the same order and weights whichever way they are drawn: rivers, then US states,
- *  then country borders, then the coast over everything. */
+ *  then country borders, then the coast over everything; all but the rivers on `p.lines` where there is one. */
 function paintLines(
-  stroke: (tiles: BasemapTile[], what: Trace, ink: string, widthPx: number, alpha: number) => void,
+  stroke: (tiles: BasemapTile[], what: Trace, ink: string, widthPx: number, alpha: number, to?: CanvasRenderingContext2D) => void,
   p: BasemapPaint,
   land: BasemapTile[],
   lakes: BasemapTile[],
 ): void {
   const { map, region, inks, pxPerDeg } = p
   stroke(inRegion(map.rivers, region), `lines:${riverRankFor(pxPerDeg)}`, inks.river, weight(0.7, pxPerDeg), 0.9)
-  stroke(inRegion(map.states, region), 'lines:255', inks.state, weight(0.6, pxPerDeg), p.states)
-  stroke(inRegion(map.borders, region), 'lines:255', inks.coast, weight(0.6, pxPerDeg), p.coast * 0.75)
-  stroke(land, 'shore', inks.coast, weight(0.8, pxPerDeg), p.coast)
-  stroke(lakes, 'shore', inks.coast, weight(0.6, pxPerDeg), p.coast * 0.8)
+  stroke(inRegion(map.states, region), 'lines:255', inks.state, weight(0.6, pxPerDeg), p.states, p.lines)
+  stroke(inRegion(map.borders, region), 'lines:255', inks.coast, weight(0.6, pxPerDeg), p.coast * 0.75, p.lines)
+  stroke(land, 'shore', inks.coast, weight(0.8, pxPerDeg), p.coast, p.lines)
+  stroke(lakes, 'shore', inks.coast, weight(0.6, pxPerDeg), p.coast * 0.8, p.lines)
 }

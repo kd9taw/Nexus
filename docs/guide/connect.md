@@ -167,7 +167,8 @@ back. Both layers work on the 2-D maps and in 3D.
 
 What some of the layers draw:
 
-- **Day / night (grayline)** has graded civil, nautical and astronomical twilight.
+- **Day / night (grayline)** has graded civil, nautical and astronomical twilight. On a dark map
+  the coasts and borders stay visible on the night side.
 - **Sun and moon** puts each where it is overhead, the moon lit as much as the real one. During
   an M-class flare the flare layer's animated sun takes the sun's place.
 - **Reach from here (modeled)** draws where each band's first hop comes down from your grid,

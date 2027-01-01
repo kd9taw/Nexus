@@ -549,6 +549,9 @@ export const MARKER_HALO = 'rgba(2, 7, 12, 0.9)'
  *  day/night line in warm gold (the twice-daily greyline DX window). Exported for the map-style
  *  contrast guard (features/mapStyle.test.ts): both must read on every basemap. */
 export const NIGHT_INK = 'rgb(4, 8, 20)'
+/** How strongly a dark map's coasts and borders are laid once more over its night side (times the day/night layer's own
+ *  strength): at least 2 : 1 on the darkest map in full night, and never lighter than by day. */
+export const NIGHT_LINES = 0.7
 export const GREYLINE_INK = 'rgba(255, 200, 110, 0.9)'
 /** ⭐ A LABEL'S HALO FOLLOWS ITS INK. MARKER_HALO under a label is the contrast step that lifts a
  *  LIGHT ink off the map (the dark theme's --text, a band colour). The light theme letters its labels
@@ -894,9 +897,11 @@ export function MapView({
   // Same reuse for the flare-absorption field's offscreen canvas.
   const flareCanvasRef = useRef<HTMLCanvasElement | null>(null)
   // The cached base map (see "THE BASE MAP IS CACHED" in the draw effect) and the inputs it was
-  // drawn from, with where its lettering (grid names, zone numbers) stands.
-  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; deps: readonly unknown[]; letters: Box[] }>({
+  // drawn from, with where its lettering (grid names, zone numbers) stands. `lines`: on a dark map with its night side
+  // shown, the coasts and borders as a picture of their own.
+  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; lines: HTMLCanvasElement | null; deps: readonly unknown[]; letters: Box[] }>({
     canvas: null,
+    lines: null,
     deps: [],
     letters: [],
   })
@@ -2119,7 +2124,7 @@ export function MapView({
         letter,
       })
     }
-    const drawBase = (ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>, letters: Box[]) => {
+    const drawBase = (ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>, letters: Box[], lines?: CanvasRenderingContext2D) => {
       const letter = (s: string, x: number, y: number) => {
         letters.push(boxOf(ctx, s, x, y))
         ctx.fillText(s, x, y)
@@ -2207,24 +2212,29 @@ export function MapView({
           pxPerDeg: ppd,
           coast: layers.coast.visible ? layers.coast.opacity : 0,
           states: layers.states.visible ? layers.states.opacity : 0,
+          lines,
         }
         if (kind === 'world') {
           // The flat map is turned to the operator's longitude, so the stored world is drawn in a copy
           // each side of the seam, each clipped to its own columns.
           const relief = layers.relief.visible ? reliefRef.current : null
           for (const { tx, ty, clipX0, clipX1, region } of equirectCopies(proj, w, h)) {
-            ctx.save()
-            ctx.beginPath()
-            ctx.rect(clipX0, 0, clipX1 - clipX0, h)
-            ctx.clip()
+            for (const to of lines ? [ctx, lines] : [ctx]) {
+              to.save()
+              to.beginPath()
+              to.rect(clipX0, 0, clipX1 - clipX0, h)
+              to.clip()
+            }
             paintEquirect(ctx, ppd, tx, ty, { ...paint, region }, relief
               ? (c) => paintRelief(c, relief, tx - 180 * ppd, ty - 90 * ppd, tx + 180 * ppd, ty + 90 * ppd, w, h, reliefAlphaFor(ppd) * layers.relief.opacity)
               : undefined)
             ctx.restore()
+            lines?.restore()
           }
         } else {
           paintProjected(ctx, proj, paint)
         }
+        if (lines) ctx.drawImage(lines.canvas, 0, 0, w, h)
       }
       // Globe limb darkening: deepen the sphere toward its edge (over ocean AND land)
       // so the curvature reads as 3-D. Clipped to the disc; drawn under greyline/spots
@@ -2367,7 +2377,11 @@ export function MapView({
         ctx.globalAlpha = 1
       }
     }
-    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, paintStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones, aprsRings]
+    // A dark basemap shades its night deeper (`nightShadeFor`), and its coasts are laid over it once more below; Street is
+    // MapLibre's map, shaded as before.
+    const shade = kind === 'street' ? nightShadeFor('') : nightShadeFor(baseInk(kind === 'globe' ? '--map-land-globe' : '--map-land'))
+    const nightLines = layers.daynight.visible && shade.ink === NIGHT_DARK_INK && (layers.coast.visible || layers.states.visible)
+    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, paintStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones, aprsRings, nightLines]
     const cache = baseRef.current
     const base = cache.canvas ?? (cache.canvas = document.createElement('canvas'))
     if (
@@ -2383,7 +2397,14 @@ export function MapView({
         bctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         bctx.clearRect(0, 0, w, h)
         cache.letters = []
-        drawBase(bctx, geoPath(proj, bctx), cache.letters)
+        const lines = nightLines ? (cache.lines ?? document.createElement('canvas')) : null
+        if (lines && lines.width !== devW) lines.width = devW
+        if (lines && lines.height !== devH) lines.height = devH
+        const lctx = lines?.getContext('2d')
+        cache.lines = lctx ? lines : null
+        lctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
+        lctx?.clearRect(0, 0, w, h)
+        drawBase(bctx, geoPath(proj, bctx), cache.letters, lctx ?? undefined)
         cache.deps = baseDeps
       }
     }
@@ -2659,14 +2680,35 @@ export function MapView({
     // spots/openings so stations stay bright on the dark side.
     if (layers.daynight.visible) {
       const term = terminator(skyMs)
-      // A dark basemap shades its night deeper (`nightShadeFor`); Street is MapLibre's map, shaded as before.
-      const shade = kind === 'street' ? nightShadeFor('') : nightShadeFor(baseInk(kind === 'globe' ? '--map-land-globe' : '--map-land'))
       ctx.fillStyle = shade.ink
-      for (const cap of term.caps) {
+      // The widest last (they are of one ink, so their order shows nowhere): it is the whole night side, still the path below.
+      for (const cap of [...term.caps].reverse()) {
         ctx.globalAlpha = layers.daynight.opacity * shade.alpha // stacks: twilight → core
         ctx.beginPath()
         path(cap)
         ctx.fill()
+      }
+      // ON A DARK MAP the shading takes the coasts and borders down with the land, so they are laid over it once more, round
+      // the marks and names already drawn (the satellites' and the APRS stations').
+      if (nightLines && cache.lines) {
+        ctx.save()
+        ctx.clip()
+        for (const m of marks) {
+          ctx.beginPath()
+          ctx.rect(0, 0, w, h)
+          ctx.moveTo(m.x + m.r, m.y)
+          ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2)
+          ctx.clip('evenodd')
+        }
+        for (const b of words) {
+          ctx.beginPath()
+          ctx.rect(0, 0, w, h)
+          ctx.rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
+          ctx.clip('evenodd')
+        }
+        ctx.globalAlpha = layers.daynight.opacity * NIGHT_LINES
+        ctx.drawImage(cache.lines, 0, 0, w, h)
+        ctx.restore()
       }
       ctx.globalAlpha = layers.daynight.opacity * 0.85
       ctx.beginPath()

@@ -46,8 +46,9 @@ import {
   saveMapStyle,
   useMapStyle,
 } from './mapStyle'
-import { BAND_COLOR, GETTING_OUT, GREYLINE_INK, MARKER_HALO, NIGHT_INK, PATH_RX, nightShadeFor } from '../components/MapView'
+import { BAND_COLOR, GETTING_OUT, GREYLINE_INK, MARKER_HALO, NIGHT_INK, NIGHT_LINES, PATH_RX, nightShadeFor } from '../components/MapView'
 import { terminator } from '../mapGeo'
+import { DEFAULT_LAYERS } from './mapLayerTable'
 import { HEARD_ON_LIGHT, needColor } from './mapMarks'
 import type { NeedTag } from '../types'
 
@@ -408,6 +409,19 @@ describe('the night side shows on a dark map, and everything over it still reads
       const step = okL(night(hex(p['--map-coast']), p)) - okL(night(hex(p[t]), p))
       expect(step, t).toBeGreaterThanOrEqual(0.1)
     }
+  })
+
+  it.each(DUSK_MAPS)('%s: laid once more over the shading, a coast stands off the night land and sea by 2 : 1, and is never lighter than by day', (_n, p) => {
+    const line = (bg: Rgb, a: number) => over(bg, hex(p['--map-coast']), DEFAULT_LAYERS.coast.opacity * a)
+    for (const [g, bg] of GROUNDS(p))
+      for (let caps = 1; caps <= CAPS; caps++) {
+        const dark = night(bg, p, caps)
+        const was = night(line(bg, 1), p, caps)
+        const now = over(was, hex(p['--map-coast']), DEFAULT_LAYERS.coast.opacity * NIGHT_LINES)
+        expect(contrast(now, dark), `${g}, ${caps} caps`).toBeGreaterThanOrEqual(2)
+        expect(luminance(now), `${g}, ${caps} caps`).toBeLessThanOrEqual(luminance(line(bg, 1)) + 1e-3)
+        if (caps === CAPS) expect(contrast(was, dark), `CONTROL: ${g} without it`).toBeLessThan(1.5)
+      }
   })
 
   it.each(DUSK_MAPS)('%s: the greyline line, the arcs, the band and need colours read on the night side', (_n, p) => {
