@@ -225,6 +225,7 @@ import { useLogbookGlobe } from '../features/logbookGlobe'
 import { useReopenWindows } from '../features/windowReopen'
 import { useCallCardHover } from '../features/callCardHover'
 import { useQsyWipe } from '../features/qsyWipe'
+import { useRxLevelLine } from '../features/rxLevelLine'
 import type { FeaturesApi } from '../useFeatures'
 import { useLayout } from '../features/layout'
 import { checkForUpdateManual } from '../features/updateCheck'
@@ -950,6 +951,7 @@ export function SettingsPanel({
   // Browser-local like the globe: whether resting the pointer on a call opens its station card.
   const [callCardHover, setCallCardHover] = useCallCardHover()
   const [qsyWipe, setQsyWipe] = useQsyWipe()
+  const [rxLevelLine, setRxLevelLine] = useRxLevelLine()
   // Browser-local too (txMeterStyle.ts): how the TX meters are drawn.
   const txMeterStyle = useTxMeterStyle()
   // APPEARANCE IN THE BACKUP (features/appearanceBackup.ts). The look on screen, as the backup
@@ -5899,6 +5901,22 @@ export function SettingsPanel({
                   <span className="cat-result fail" role="alert">✗ {radio.audioError}</span>
                 )}
               </SettingsField>
+              {/* The same sentence while operating (RxLevelLine): this computer's, so not on one driving another
+                  station, where it never comes up. */}
+              {!drivesAnotherStation() && (
+                <SettingsField>
+                  <span className="settings-label">{t('rxLine.label')}</span>
+                  <span className="settings-input-row">
+                    <input
+                      type="checkbox"
+                      checked={rxLevelLine}
+                      onChange={(e) => setRxLevelLine(e.target.checked)}
+                      aria-label={t('rxLine.label')}
+                    />
+                    <Help k="rxLine.hint" />
+                  </span>
+                </SettingsField>
+              )}
 
               <label className="settings-field">
                 <span className="settings-label">

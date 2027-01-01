@@ -316,6 +316,8 @@ import { RoamPanel } from './components/RoamPanel'
 import { takeLeftWaiting } from './settings/waitingNote'
 import { SettingsPanel } from './components/SettingsPanel'
 import { Toasts } from './components/Toasts'
+import { RxLevelLine } from './components/RxLevelLine'
+import { RX_LEVEL_VIEWS, radioInUse } from './features/rxLevelLine'
 import { ConfirmHost, confirmDialog } from './confirm'
 import { RemoteApprovalPrompt } from './remote-native/RemoteApprovalPrompt'
 import { LogbookSaving } from './components/LogbookSaving'
@@ -5063,6 +5065,16 @@ function App() {
       overlays={
         <>
           <Toasts />
+          {/* The receive level, where it has been wrong for a while: one line in that corner on the screens that
+              decode, never during an over (components/RxLevelLine). Another radio or card starts it anew. */}
+          {atStation && !showWizard && settings && RX_LEVEL_VIEWS.has(effectiveView) && (
+            <RxLevelLine
+              key={`${snap.activeRadioId} ${radioInUse(settings, snap.activeRadioId).audioIn}`}
+              radio={snap.radio}
+              setUp={radioInUse(settings, snap.activeRadioId)}
+              onOpen={() => openSettingsAt('audio')}
+            />
+          )}
           {zoomReset.notice}
           {/* Destructive actions confirm through this, not window.confirm — which is inert in the
               macOS webview and silently answered "no" to every one of them. See src/confirm.tsx. */}

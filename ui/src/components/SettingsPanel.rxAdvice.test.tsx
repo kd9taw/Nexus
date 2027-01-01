@@ -5,6 +5,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { setRemoteStation } from '../features/durableStore'
+import { rxLevelLineOn } from '../features/rxLevelLine'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 
@@ -140,5 +142,28 @@ describe('the receive level in Settings', () => {
     Object.assign(settings, { rigConn: 'network', rigModel: 2036, flexRadioIp: '192.0.2.7', flexNativeCat: true, flexNativeAudio: true })
     await open()
     expect(words()).toBeNull()
+  })
+
+  it('has the switch for the same advice while operating, on at first, kept on this computer', async () => {
+    localStorage.clear()
+    await open()
+    const box = screen.getByRole('checkbox', { name: 'Level advice while operating' }) as HTMLInputElement
+    expect(box.checked).toBe(true)
+    fireEvent.click(box)
+    expect(box.checked).toBe(false)
+    expect(rxLevelLineOn()).toBe(false)
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+    fireEvent.click(box)
+    expect(rxLevelLineOn()).toBe(true)
+  })
+
+  it('has no such switch on a computer that drives the station from elsewhere', async () => {
+    setRemoteStation(true)
+    try {
+      await open()
+      expect(screen.queryByRole('checkbox', { name: 'Level advice while operating' })).toBeNull()
+    } finally {
+      setRemoteStation(false)
+    }
   })
 })

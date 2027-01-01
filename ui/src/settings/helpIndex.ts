@@ -241,6 +241,7 @@ export const HELP_INDEX: readonly HelpEntry[] = [
   { name: 'settings.audio.output.hint', at: 'audio', label: 'settings.audio.output.label' },
   { name: 'settings.audio.spectrum.hint', at: 'audio', label: 'settings.audio.spectrum.label' },
   { name: 'settings.audio.rxLevel.hint', at: 'audio', label: 'settings.audio.rxLevel.label' },
+  { name: 'rxLine.hint', at: 'audio', label: 'rxLine.label' },
   { name: 'settings.audio.rxGain.hint', at: 'audio', label: 'settings.audio.rxGain.label' },
   { name: 'settings.rigControl.txAudio.hint', at: 'audio', label: 'settings.rigControl.txAudio.label' },
   { name: 'settings.headphoneMonitor.enable.hint', at: 'headphone-monitor', label: 'settings.headphoneMonitor.enable.label' },
