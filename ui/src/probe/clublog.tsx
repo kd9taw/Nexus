@@ -6,6 +6,8 @@
 // on the app's stylesheets, for an Illinois QSO Party club this laptop joined (not hosts): five positions,
 // the longest names a position can have, and the hundred newest of 4,321 contacts, as the host sent them.
 // The station's answers are given at the IPC bridge; a command not answered here is refused.
+// `?view=otherclass` is the Contest screen of a laptop set to another class than its Winter Field Day club:
+// the line that says so and its button, in German with `&lang=de`; the values it sends stay in `__moved`.
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
@@ -15,11 +17,14 @@ import { ContestView } from '../components/ContestView'
 import { DetachedPanel } from '../DetachedPanel'
 import { useViewport } from '../useViewport'
 import settings from '../components/__fixtures__/defaultSettings.json'
-import type { FieldDayStatus } from '../types'
+import { installCatalog, setLocale } from '../i18n'
+import { DE } from '../i18n/de'
+import type { ClubLink, FieldDayStatus } from '../types'
 
 const T0 = 1_792_342_800
 const params = new URLSearchParams(location.search)
 const popout = params.get('view') === 'popout'
+const otherClass = params.get('view') === 'otherclass'
 
 const NAMES = ['HQ', 'CW tent by the tower', 'Phone tent beside the parking lot', 'Digital', 'Satellite and VHF tent']
 const posid = (i: number) => `${String.fromCharCode(97 + i).repeat(4)}000${i + 1}`
@@ -85,6 +90,30 @@ const fieldDay = {
   eventStartUnix: T0 - 36_000,
   eventEndUnix: T0 + 3600,
 } as unknown as FieldDayStatus
+const wfd = {
+  ...fieldDay,
+  event: 'wfd',
+  role: '',
+  log: [],
+  receives: [
+    { key: 'CLASS', kind: 'text', required: true },
+    { key: 'SECTION', kind: 'oneOf', required: true, domains: ['fd_sections'] },
+  ],
+  club: { ...club, event: 'W9XYZ Winter Field Day' },
+} as unknown as FieldDayStatus
+const clubLink: ClubLink = {
+  role: 'position',
+  addr: '192.168.1.10:42073',
+  state: 'joined',
+  downSinceUnix: 0,
+  event: 'W9XYZ Winter Field Day',
+  hostCall: 'W9XYZ',
+  position: NAMES[1],
+  clubCode: 'ABCD-EFGH',
+  status: 'connected',
+  heardSecs: 2,
+  otherExchange: { club: '3O WI', mine: '1H WI', logged: 12 },
+}
 const snapshot = {
   mycall: 'W9XYZ',
   mygrid: 'EN52',
@@ -100,6 +129,10 @@ const snapshot = {
 
 document.documentElement.setAttribute('data-theme', params.get('theme') === 'light' ? 'light' : 'dark')
 localStorage.clear()
+if (params.get('lang') === 'de') {
+  installCatalog('de', DE)
+  setLocale('de')
+}
 
 const answers: Record<string, () => unknown> = {
   ...contestTableAnswers,
@@ -114,8 +147,14 @@ const answers: Record<string, () => unknown> = {
   get_window_on_top: () => ({ supported: true, on: false }),
 }
 const refused = new Set<string>()
+const moved: unknown[] = []
+;(window as unknown as { __moved: unknown[] }).__moved = moved
 window.__TAURI_INTERNALS__ = {
-  invoke: <T,>(cmd: string): Promise<T> => {
+  invoke: <T,>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+    if (cmd === 'contest_i_moved') {
+      moved.push(args?.values)
+      return Promise.resolve(snapshot as T)
+    }
     if (cmd in answers) return Promise.resolve(answers[cmd]() as T)
     refused.add(cmd)
     return Promise.reject(new Error(`${cmd} is not answered in the club log probe`))
@@ -128,7 +167,11 @@ function Contest() {
   return (
     <div className="app" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <main className="layout single" style={{ flex: '1 1 auto', minHeight: 0 }}>
-        <ContestView fieldDay={fieldDay} onSetMode={() => {}} />
+        {otherClass ? (
+          <ContestView fieldDay={wfd} clubLink={clubLink} onSetMode={() => {}} />
+        ) : (
+          <ContestView fieldDay={fieldDay} onSetMode={() => {}} />
+        )}
       </main>
     </div>
   )

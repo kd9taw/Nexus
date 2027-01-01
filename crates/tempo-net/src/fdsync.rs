@@ -363,6 +363,12 @@ pub struct ClubState {
     pub qsos: u64,
     #[serde(default)]
     pub board: Vec<WireBoardRow>,
+    /// The class and section a Field Day club sends ("3O WI"), which a laptop set to others says on
+    /// its own screen: on the line the board rides, where it has room. Additive, no version bump:
+    /// absent when empty (an older host, any other contest), where a laptop says nothing of it, and
+    /// an older laptop ignores it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ex: String,
 }
 
 /// ⭐ **One contact of the club's log as every laptop lists it** (v5): the columns the host's own
@@ -667,6 +673,10 @@ pub enum Msg {
         /// host ignores it; v1.14.0's and v1.17.0's own decoders were shown this line.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clock_ms: Option<i64>,
+        /// The class and section this position sends in a Field Day club ("1H WI"), for the host's
+        /// screen to name one that differs. Absent when empty, and additive like `name`.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        ex: String,
     },
     /// host→pos on join: full club state (chunked by [`SNAP_DUPES_PER_LINE`]).
     Snap(ClubState),
@@ -968,8 +978,9 @@ pub fn board_fit(board: &[WireBoardRow]) -> BoardFit {
 /// line and as many more as it takes, each line taking what fits, at most
 /// [`SNAP_DUPES_PER_LINE`] key pairs a line. Every mirror since club sync shipped (1.10)
 /// unions its lists and clears them only on a snapshot's first chunk, so where an entry
-/// lands changes no state — and a club that fit before, with no multiplier values to send,
-/// writes exactly the bytes it always did. A line an older position reads with only
+/// lands changes no state — and a club that fit before, with no multiplier values and no class
+/// and section to send, writes exactly the bytes it always did. Those two ride the first line,
+/// and are left off it where a full board leaves them no room. A line an older position reads with only
 /// multiplier values on it changes nothing there: its scalars are the ones it already holds.
 /// The first line used to carry every section whatever its size, which put a Field Day club
 /// of about 38 positions, or a QSO party that had worked every QTH, past the cap: each
@@ -1000,6 +1011,7 @@ fn write_club_state(w: &mut impl Write, st: ClubState, snap: bool) -> std::io::R
         score,
         qsos,
         board,
+        ex,
     } = st;
     let line = |part: ClubState| {
         encode_line(&if snap {
@@ -1051,6 +1063,15 @@ fn write_club_state(w: &mut impl Write, st: ClubState, snap: bool) -> std::io::R
             ..Default::default()
         };
         let mut used = line(part.clone()).len();
+        if first && !ex.is_empty() {
+            part.ex = ex.clone();
+            let with = line(part.clone()).len();
+            if with <= MAX_LINE_BYTES {
+                used = with;
+            } else {
+                part.ex.clear();
+            }
+        }
         while let Some(&i) = pairs.get(next_pair) {
             let (d, k) = (dupes.get(i), dkeys.get(i));
             let grow = d.map_or(0, |d| grows_by(d, part.dupes.is_empty()))
@@ -1327,6 +1348,7 @@ fn serve_club_connection(
                         freq,
                         name,
                         clock_ms,
+                        ex,
                     } => {
                         if let Some(j) = &joined {
                             backend.position_status(
@@ -1338,6 +1360,7 @@ fn serve_club_connection(
                                     freq,
                                     name,
                                     clock_ms,
+                                    ex,
                                 },
                             );
                         }
@@ -1491,6 +1514,9 @@ pub struct PosReport {
     /// measured, which the host reads as no news, as it reads an empty `name`: a
     /// reconnect's first report leaves before its first round trip has closed.
     pub clock_ms: Option<i64>,
+    /// The class and section it sends in a Field Day club ("1H WI"). Empty = not said: an older
+    /// Nexus, another contest, or the host's own laptop.
+    pub ex: String,
 }
 
 /// One answered round trip of a position's timed ping, as four wall-clock readings in Unix
@@ -1855,6 +1881,7 @@ fn run_position_session(
                     freq,
                     name,
                     clock_ms,
+                    ex,
                 }) = report.clone()
                 {
                     writer.write_all(
@@ -1865,6 +1892,7 @@ fn run_position_session(
                             freq,
                             name,
                             clock_ms,
+                            ex,
                         })
                         .as_bytes(),
                     )?;
@@ -2295,6 +2323,7 @@ mod tests {
                 freq: 14_032_100,
                 name: "CW tent".into(),
                 clock_ms: Some(-3_000),
+                ex: "1H WI".into(),
             },
             Msg::Snap(ClubState {
                 reset: true,
@@ -2326,6 +2355,7 @@ mod tests {
                         ..Default::default()
                     },
                 ],
+                ex: "3O WI".into(),
             }),
             Msg::Club(ClubState::default()),
             Msg::Ping { t0: 0 },
@@ -2482,6 +2512,7 @@ mod tests {
             freq: 14_032_100,
             name: "CW tent".into(),
             clock_ms,
+            ex: String::new(),
         };
         assert_eq!(
             encode_line(&pos(Some(-3_000))),
@@ -2490,6 +2521,93 @@ mod tests {
         assert_eq!(
             encode_line(&pos(None)),
             "{\"t\":\"pos\",\"band\":\"20m\",\"mode\":\"CW\",\"op\":\"KD9TAW\",\"freq\":14032100,\"name\":\"CW tent\"}\n"
+        );
+    }
+
+    /// The Field Day class and section on the two lines that carry them, byte for byte, and the
+    /// same lines as 1.26.4 and 1.27.0-beta.2 write them, which read here as saying none.
+    #[test]
+    fn the_class_and_section_ride_the_lines_an_older_peer_wrote() {
+        let pos = |ex: &str| Msg::Pos {
+            band: "20m".into(),
+            mode: "CW".into(),
+            op: "KD9TAW".into(),
+            freq: 14_032_100,
+            name: "CW tent".into(),
+            clock_ms: None,
+            ex: ex.into(),
+        };
+        let club = |ex: &str| {
+            Msg::Club(ClubState {
+                score: 7,
+                qsos: 3,
+                ex: ex.into(),
+                ..Default::default()
+            })
+        };
+        const OLD_POS: &str = r#"{"t":"pos","band":"20m","mode":"CW","op":"KD9TAW","freq":14032100,"name":"CW tent"}"#;
+        const OLD_CLUB: &str = r#"{"t":"club","reset":false,"dupes":[],"dkeys":[],"sections":[],"score":7,"qsos":3,"board":[]}"#;
+        let read = |line: &str| format!("{:?}", decode_line(line).unwrap());
+        for (msg, old) in [(&pos as &dyn Fn(&str) -> Msg, OLD_POS), (&club, OLD_CLUB)] {
+            assert_eq!(
+                encode_line(&msg("")),
+                format!("{old}\n"),
+                "saying none, the older line"
+            );
+            assert_eq!(
+                read(old),
+                format!("{:?}", msg("")),
+                "the older line says none"
+            );
+            let new = format!("{},\"ex\":\"3O WI\"}}", old.strip_suffix('}').unwrap());
+            assert_eq!(encode_line(&msg("3O WI")), format!("{new}\n"));
+            assert_eq!(read(&new), format!("{:?}", msg("3O WI")));
+        }
+    }
+
+    /// A full board keeps its line inside the cap: the class and section ride the first line where
+    /// it has room, and no other line, and the rest of the club's lines are what they were.
+    #[test]
+    fn the_class_and_section_never_push_a_club_line_past_the_cap() {
+        let (mut sent, mut left_out) = (0, 0);
+        // A board past the cap is cut to the rows that fit, and one name of each length leaves the
+        // line full to every byte in turn.
+        for rows in (0..60).chain(100..160) {
+            for snap in [true, false] {
+                let mut st = big_club(rows.min(60), true);
+                (st.score, st.qsos) = (u32::MAX, u64::MAX);
+                if rows >= 100 {
+                    st.board[0].name = "N".repeat(rows - 100);
+                }
+                let plain = lines_of(st.clone(), snap);
+                st.ex = "3O WI".into();
+                let lines = lines_of(st, snap);
+                let said: Vec<String> = lines
+                    .iter()
+                    .map(|l| match decode_line(l) {
+                        Some(Msg::Snap(p) | Msg::Club(p)) => p.ex,
+                        other => panic!("{other:?}"),
+                    })
+                    .collect();
+                assert!(
+                    lines.iter().all(|l| l.len() <= MAX_LINE_BYTES),
+                    "{rows} rows"
+                );
+                assert!(
+                    said[1..].iter().all(String::is_empty),
+                    "{rows} rows: one line only"
+                );
+                if said[0].is_empty() {
+                    left_out += 1;
+                    assert_eq!(lines, plain, "{rows} rows: left out, nothing else moves");
+                } else {
+                    sent += 1;
+                }
+            }
+        }
+        assert!(
+            sent > 0 && left_out > 0,
+            "CONTROL: {sent} sent, {left_out} left out"
         );
     }
 
@@ -2710,6 +2828,7 @@ mod tests {
                 score: 0,
                 qsos: m.len() as u64,
                 board: Vec::new(),
+                ex: String::new(),
             }
         }
         fn disconnect(&self, pos: &str, link: u64) {
@@ -3390,6 +3509,7 @@ mod tests {
             score: 7,
             qsos: 120,
             board: Vec::new(),
+            ex: String::new(),
         };
 
         let mut buf: Vec<u8> = Vec::new();
@@ -3544,6 +3664,7 @@ mod tests {
                 freq: 0,
                 name: "CW tent".into(),
                 clock_ms: Some(i64::MIN), // a clock at its extreme is data like any other
+                ex: String::new(),
             })
             .as_bytes(),
         )
@@ -4198,6 +4319,7 @@ mod tests {
                 freq: 14_285_000,
                 name: self.name.lock().unwrap().clone(),
                 clock_ms: None,
+                ex: String::new(),
             })
         }
         fn on_link(&self, up: bool) {
@@ -4947,6 +5069,7 @@ mod tests {
             score: 12_345,
             qsos: 4_321,
             board: (0..rows).map(|i| long_row(i, 12_345)).collect(),
+            ex: String::new(),
         }
     }
 
@@ -4995,6 +5118,7 @@ mod tests {
                 score: st.score,
                 qsos: st.qsos,
                 board: if first { st.board.clone() } else { Vec::new() },
+                ex: String::new(),
             };
             out.push(encode_line(&if snap {
                 Msg::Snap(part)

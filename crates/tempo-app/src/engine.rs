@@ -40,6 +40,10 @@ mod clock_repair_hold_tests;
 /// A message of several overs part-way through, which a clock repair must not pause.
 #[cfg(test)]
 mod clock_repair_message_tests;
+/// A Field Day laptop on another class or section than its club's host: what it is told and
+/// offered, and what RTTY Auto sends after the press.
+#[cfg(test)]
+mod club_exchange_tests;
 /// The club journal on a disk that does not answer or takes nothing: no Stop waits for it, no
 /// contact is lost, and no laptop is told one is in that is not.
 #[cfg(test)]
@@ -21770,14 +21774,25 @@ impl Engine {
     /// built from. Any other slot, and any contest whose exchange carries no county, state
     /// or province of the operator's, is refused with a sentence saying why
     /// ([`ContestSession::check_move`](tempo_core::contest::ContestSession::check_move)).
+    ///
+    /// With Contest mode off there is no session to move, and it is refused, but for the one place
+    /// that asks it then: a laptop in a Field Day club set to another class or section than the
+    /// club's ([`Self::fd_other_exchange`]), whose button writes the setting alone.
     pub fn contest_i_moved(&mut self, values: Vec<(String, String)>) -> Result<Settings, String> {
-        let Mode::FieldDay { station, .. } = &mut self.mode else {
-            return Err("Contest mode is not active".into());
-        };
         let pairs: Vec<(&str, &str)> = values
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
+        if !matches!(self.mode, Mode::FieldDay { .. }) && self.fd_other_exchange().is_some() {
+            let mut next = self.fd_settings_session();
+            next.move_to(&pairs)?;
+            self.settings.fd_class = next.field("CLASS").to_string();
+            self.settings.fd_section = next.field("SECTION").to_string();
+            return Ok(self.settings.clone());
+        }
+        let Mode::FieldDay { station, .. } = &mut self.mode else {
+            return Err("Contest mode is not active".into());
+        };
         if station.log.session.exchange.name != "fieldday" {
             // Only where I am moves, and only where the sponsor's mobile rule — the dupe
             // key's sent slots — makes a station that moves a new station.
@@ -22201,6 +22216,7 @@ impl Engine {
             heard_secs: status.and(m.heard_secs(now)),
             hosting,
             other_call: Some(self.fd_on_another_call_count()).filter(|n| *n > 0),
+            other_exchange: self.fd_other_exchange(),
         })
     }
 
@@ -22681,12 +22697,19 @@ impl Engine {
                 .total
             })
             .unwrap_or(0);
+        // …and its class and section, which a laptop set to others says on its own screen.
+        let exchange = if club.is_field_day() {
+            self.fd_settings_exchange()
+        } else {
+            String::new()
+        };
         let club = self
             .fd_club
             .as_mut()
             .expect("checked above, under the same lock");
         club.mark_seen(mark_seen, now);
-        let st = club.club_state(dupes_from, sections_from, total, now);
+        let mut st = club.club_state(dupes_from, sections_from, total, now);
+        st.ex = exchange;
         club.note_board_sent(&st.board);
         st
     }
@@ -23342,7 +23365,78 @@ impl Engine {
             // What the host's board shows for this position: the measurement the club
             // line shows, in ms.
             clock_ms: self.fd_mirror.clock.skew_ms(),
+            // The host's own laptop is told on its own screen.
+            ex: if self.settings.fd_host_enable {
+                String::new()
+            } else {
+                self.fd_exchange_here()
+            },
         }
+    }
+
+    /// The class and section a Field Day session sends ("1H WI"), as club sync compares them.
+    fn fd_session_exchange(s: &ContestSession) -> String {
+        crate::fdevent::club_exchange(&format!("{} {}", s.field("CLASS"), s.field("SECTION")))
+    }
+
+    /// [`Self::fd_session_exchange`] of the session Settings would start.
+    fn fd_settings_exchange(&self) -> String {
+        Self::fd_session_exchange(&self.fd_settings_session())
+    }
+
+    fn fd_settings_session(&self) -> ContestSession {
+        let s = &self.settings;
+        let event = tempo_core::fieldday::FdEvent::from_code(&s.fd_event);
+        ContestSession::field_day(event, &s.fd_class, &s.fd_section)
+    }
+
+    /// The class and section this laptop sends in a Field Day club, `""` in any other contest: the
+    /// live log's while the contest runs, unless only Settings differs from the club's. Settings'
+    /// is what the CW and RTTY messages send, and a change there does not reach a live log.
+    fn fd_exchange_here(&self) -> String {
+        if !crate::fdevent::is_field_day_id(&self.fd_position_contest()) {
+            return String::new();
+        }
+        if let Mode::FieldDay { station, .. } = &self.mode {
+            let live = Self::fd_session_exchange(&station.log.session);
+            if live != self.fd_mirror.exchange {
+                return live;
+            }
+        }
+        self.fd_settings_exchange()
+    }
+
+    /// ⭐ **This laptop is set to another class or section than its Field Day club**
+    /// ([`crate::dto::ClubOtherExchangeDto`]): what its own club line says, until they agree.
+    /// `None` too while the host turns it away, with a host that does not say its own, and with one
+    /// on a class this event does not have, which no laptop should take.
+    fn fd_other_exchange(&self) -> Option<crate::dto::ClubOtherExchangeDto> {
+        // The host's own: its last club line can still say the class it just left.
+        let club = if self.settings.fd_host_enable {
+            self.fd_settings_exchange()
+        } else {
+            self.fd_mirror.exchange.clone()
+        };
+        let mine = self.fd_exchange_here();
+        let away = self.fd_mirror.link_state() == crate::fdevent::LinkState::TurnedAway;
+        if club.is_empty() || mine.is_empty() || mine == club || away {
+            return None;
+        }
+        let event = tempo_core::fieldday::FdEvent::from_code(&self.fd_position_contest());
+        if !crate::fdevent::has_class_of(event, &club) {
+            return None;
+        }
+        let other_call = self.fd_on_another_call();
+        let logged = self.fd_sync_log().map_or(0, |log| {
+            let spec = log.session.exchange;
+            log.qsos()
+                .iter()
+                .filter(|q| {
+                    tempo_core::contest::sent_exchange_string(q, spec) != club && !other_call(q)
+                })
+                .count() as u64
+        });
+        Some(crate::dto::ClubOtherExchangeDto { club, mine, logged })
     }
 
     /// The sync chip — DERIVED from (enabled, link, queued = own max seq −
@@ -23561,7 +23655,7 @@ impl Engine {
                         .fd_club_session(c)
                         .map(|s| crate::fdevent::to_wire_fields(&s.my_exchange))
                         .unwrap_or_default();
-                    c.other_location(&sent)
+                    c.other_location(&sent, now_unix_secs())
                         .into_iter()
                         .map(|o| crate::dto::FdClubOtherLocationDto {
                             pos_name: o.name,
@@ -36530,6 +36624,14 @@ contact yourself."
                 None => return,
             };
             let before = seq.state();
+            // A contact sends the class and section set when it BEGINS, to its end: read where
+            // one is started and while a CQ waits (it names neither), never during a contact.
+            if matches!(op, RttyOp::StartCq | RttyOp::Answer(_))
+                || before == tempo_core::rtty::SeqState::CallingCq
+            {
+                seq.set_my_field("CLASS", &self.settings.fd_class);
+                seq.set_my_field("SECTION", &self.settings.fd_section);
+            }
             match op {
                 RttyOp::StartCq => seq.start_cq(now),
                 RttyOp::Answer(call) => seq.answer(&call, now),
@@ -36590,7 +36692,27 @@ contact yourself."
                     // A repeat of a station already worked on this band+class is
                     // logged too, marked a dupe and worth nothing: the contact was
                     // made (`DupeRule::log_dupes`). Err is unreachable: FD is the mode.
+                    //
+                    // The row says what was SENT: Auto's copy, bound to this station for the
+                    // log, because the session's moves when a class or section is taken
+                    // during the contact.
+                    if let (Mode::FieldDay { station, .. }, Some(seq)) =
+                        (&mut self.mode, &self.rtty_seq)
+                    {
+                        let session = &mut station.log.session;
+                        let mine = seq.my_exchange().iter();
+                        session.in_flight = Some(tempo_core::contest::InFlightQso {
+                            peer: call.clone(),
+                            tx: mine
+                                .filter_map(|(k, v)| session.exchange.copied(k, v))
+                                .collect(),
+                            since_unix: now_unix_secs(),
+                        });
+                    }
                     let _ = self.fd_log_manual_submode(&call, &class, &section, "DIG", "RTTY");
+                    if let Mode::FieldDay { station, .. } = &mut self.mode {
+                        station.log.session.logged(&call);
+                    }
                     return;
                 }
                 // The popup opens by itself with Auto-log on OR off, as FT8/FT4's does;
@@ -71998,6 +72120,7 @@ mod tests {
                 freq: 7_200_000,
                 name: "SSB tent".into(),
                 clock_ms: Some(-3_000),
+                ex: String::new(),
             },
         );
         e.fd_mirror.board = ["bbbb0002", "cccc0003"]
@@ -72077,6 +72200,7 @@ mod tests {
                     freq: 1_840_000,
                     name: format!("Position {n:02} tent"),
                     clock_ms: None,
+                    ex: String::new(),
                 },
             );
             // What every connection's heartbeat asks for, and what the positions are sent.
@@ -72155,6 +72279,7 @@ mod tests {
                 freq: 14_050_000,
                 name: "CW tent".into(),
                 clock_ms: None,
+                ex: String::new(),
             },
         );
         let board = e.fd_board_snapshot().expect("hosting");
@@ -72254,6 +72379,7 @@ mod tests {
                     age: 3,
                     removed: false,
                 }],
+                ex: String::new(),
             });
         }
         let club = e.snapshot().field_day.unwrap().club.unwrap();

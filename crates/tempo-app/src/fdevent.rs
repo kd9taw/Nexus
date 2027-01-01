@@ -522,6 +522,32 @@ fn club_operator(raw: &str) -> Option<String> {
     inert(raw).then(|| raw.trim().to_ascii_uppercase())
 }
 
+/// A Field Day class and section off the wire, as both ends compare and show them: two [`inert`]
+/// words, upper-cased ("3O WI"). Anything else is `""`, which says nothing.
+pub(crate) fn club_exchange(raw: &str) -> String {
+    let words: Vec<&str> = raw.split_whitespace().collect();
+    if words.len() == 2 && inert(raw) {
+        words.join(" ").to_ascii_uppercase()
+    } else {
+        String::new()
+    }
+}
+
+/// Whether `exchange` ([`club_exchange`]) has a class of `event`: one or two digits and one of its
+/// letters, as the rules' own pattern has them (`contest::field_day`, whose matcher is not public;
+/// the engine's `club_exchange_tests` holds the two together).
+pub(crate) fn has_class_of(event: FdEvent, exchange: &str) -> bool {
+    let letters = match event {
+        FdEvent::ArrlFd => "ABCDEF",
+        FdEvent::WinterFd => "HIOM",
+    };
+    let class = exchange.split(' ').next().unwrap_or_default();
+    let number = class.trim_end_matches(|c| letters.contains(c));
+    class.len() == number.len() + 1
+        && (1..=2).contains(&number.len())
+        && number.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// ⭐ **A wire row as it enters the club log, or the sentence for keeping it out**
 /// ([`ClubLog::merge`], the boundary where a peer's row enters the club log).
 ///
@@ -804,6 +830,9 @@ pub struct ClubPosition {
     /// own board shows it ([`ClubLog::clock_ms`]); it rides no board line, so the lines
     /// every position is sent are no longer for it.
     pub clock_ms: Option<i64>,
+    /// The class and section it sends in a Field Day club, as its last report said
+    /// ([`club_exchange`]); empty from a Nexus that does not say.
+    pub exchange: String,
     /// When this run of the host first heard of this position, as a count (1 for the first): of
     /// two positions with one name, the one heard of first keeps it ([`ClubLog::shown_names`]).
     pub heard: u64,
@@ -1592,7 +1621,12 @@ impl ClubLog {
     /// air under the club's call, a busted exchange for every station it works, and its contacts
     /// are taken as sent. Read off the contacts, so a position is named once it has logged one,
     /// and no longer once its newest contact sends the club's value again.
-    pub fn other_location(&self, club: &[WireField]) -> Vec<OtherLocation> {
+    ///
+    /// ⭐ **In a Field Day club, a position that reports its class and section is judged by that
+    /// report instead**, whole ("1H WI" against "3O WI"): named before its first contact, for a
+    /// class as for a section, and no longer once it is put right. One lost before it logged
+    /// anything is not named.
+    pub fn other_location(&self, club: &[WireField], now: u64) -> Vec<OtherLocation> {
         let mut newest: HashMap<&str, &MergedRow> = HashMap::new();
         for row in &self.rows {
             let at = newest.entry(row.posid.as_str()).or_insert(row);
@@ -1601,9 +1635,34 @@ impl ClubLog {
             }
         }
         let shown = self.shown_names();
+        let ours = match club {
+            [class, section] if self.is_field_day() => {
+                club_exchange(&format!("{} {}", class.r, section.r))
+            }
+            _ => String::new(),
+        };
+        let reports = |pos: &str| {
+            let p = self.positions.get(pos)?;
+            (!ours.is_empty() && !p.exchange.is_empty()).then_some(p)
+        };
+        let reported = self.positions.keys().filter_map(|pos| {
+            let p = reports(pos)?;
+            let here =
+                newest.contains_key(pos.as_str()) || self.link(pos, now) != PositionLink::Lost;
+            (p.exchange != ours && here && !self.is_removed(pos)).then(|| {
+                let other = OtherLocation {
+                    name: shown.get(pos.as_str()).cloned().unwrap_or_default(),
+                    operator: p.operator.clone(),
+                    sent: p.exchange.clone(),
+                    club: ours.clone(),
+                };
+                (pos.as_str(), other)
+            })
+        });
         let mut out: Vec<(&str, OtherLocation)> = newest
-            .into_iter()
-            .filter_map(|(pos, row)| {
+            .iter()
+            .filter(|(pos, _)| reports(pos).is_none())
+            .filter_map(|(&pos, row)| {
                 club.iter()
                     .filter(|c| !c.d.is_empty() && !c.r.trim().is_empty())
                     .find_map(|c| {
@@ -1623,6 +1682,7 @@ impl ClubLog {
                     })
                     .map(|o| (pos, o))
             })
+            .chain(reported)
             .collect();
         out.sort_by(|(a_pos, a), (b_pos, b)| {
             (a.name.is_empty(), &a.name, a_pos).cmp(&(b.name.is_empty(), &b.name, b_pos))
@@ -2325,6 +2385,7 @@ impl ClubLog {
         };
         pos.operator = club_operator(&r.op).unwrap_or_default();
         pos.freq = r.freq;
+        pos.exchange = club_exchange(&r.ex);
         // An unmeasured report is no news either: a reconnect's first report leaves
         // before its first round trip has closed. Nor is a difference no JSON number holds
         // exactly: no clock is 285,000 years off, and Remote's Field Day view refuses one.
@@ -2896,6 +2957,8 @@ impl ClubLog {
             score,
             qsos: self.qsos_raw(),
             board: self.board_rows(now),
+            // The host's class and section are its Settings', which the engine knows.
+            ex: String::new(),
         }
     }
 
@@ -2998,6 +3061,9 @@ pub struct ClubMirror {
     pub score: u32,
     pub qsos: u64,
     pub board: Vec<WireBoardRow>,
+    /// The class and section the host's Field Day club sends ([`club_exchange`]), as its last club
+    /// line said: empty from a host that does not say.
+    pub exchange: String,
     /// Host's high-water ack for OUR rows (queued = own live rows past this).
     pub acked: u64,
     /// ⭐ Own rows the host holds taken back, by seq, as its `retracted`/`restored` lines said this
@@ -3060,6 +3126,8 @@ impl ClubMirror {
         self.qsos = st.qsos;
         if !st.board.is_empty() || st.reset {
             self.board = st.board.clone();
+            // It rides the line the board rides, and no other.
+            self.exchange = club_exchange(&st.ex);
         }
     }
 
@@ -3131,8 +3199,9 @@ impl ClubMirror {
         self.welcomed = false;
         self.joined_before = false;
         self.heard_unix = 0;
-        // The list was the other host's club's.
+        // The list was the other host's club's, and so were the class and section.
         self.list = None;
+        self.exchange.clear();
     }
 
     /// A line from the host in the event came in at `now` ([`Self::heard_unix`]).
@@ -3457,6 +3526,7 @@ mod tests {
             freq: 14_032_100,
             name: name.into(),
             clock_ms: None,
+            ex: String::new(),
         }
     }
 
@@ -4216,6 +4286,7 @@ mod tests {
             score: 10,
             qsos: 1,
             board: vec![],
+            ex: String::new(),
         });
         m.apply(&ClubState {
             reset: false,
@@ -4226,6 +4297,7 @@ mod tests {
             score: 14,
             qsos: 2,
             board: vec![],
+            ex: String::new(),
         });
         assert_eq!(m.dupes.len(), 2, "deltas union");
         assert_eq!(m.dkeys.len(), 2, "…and the generalised keys with them");
@@ -4241,6 +4313,7 @@ mod tests {
             score: 1,
             qsos: 1,
             board: vec![],
+            ex: String::new(),
         });
         assert_eq!(
             m.dupes.len(),
@@ -5203,7 +5276,7 @@ mod tests {
         assert!(club.take_back("eeee", 2, t + 600));
         let sent = to_wire_fields(&party_session("ilqp", "IL", "MCLN").my_exchange);
         let named = |c: &ClubLog| {
-            c.other_location(&sent)
+            c.other_location(&sent, 2_000)
                 .into_iter()
                 .map(|o| (o.name, o.operator, o.sent, o.club))
                 .collect::<Vec<_>>()
@@ -5225,9 +5298,64 @@ mod tests {
             ]
         );
         assert!(
-            club.other_location(&[]).is_empty(),
+            club.other_location(&[], 2_000).is_empty(),
             "CONTROL: a club sending nothing names nobody"
         );
+    }
+
+    /// ⭐ **In a Field Day club the host names a position by the class and section it reports**,
+    /// both Field Days: before it logs anything, for the class as for the section, and no longer
+    /// once it reports the club's, whatever its contacts sent. One lost before it logged is not
+    /// named, nor a removed one, nor a report that is not two plain words. A Nexus that reports
+    /// none is judged by its newest contact, whose section alone is on a list: the older rule.
+    #[test]
+    fn a_field_day_host_names_a_position_by_the_class_and_section_it_reports() {
+        for event in [FdEvent::WinterFd, FdEvent::ArrlFd] {
+            let t = 1_000_000;
+            let mut club = ClubLog::new(event, "TEST");
+            let ours = fd_fields(event, "3O", "WI");
+            let says = |club: &mut ClubLog, pos: &str, ex: &str| {
+                club.join(pos, pos, "W9XYZ", t);
+                let r = PosReport {
+                    ex: ex.into(),
+                    ..Default::default()
+                };
+                club.position_status(pos, &r, t);
+            };
+            for (pos, ex) in [
+                ("class", "1h wi"),
+                ("section", "3O IL"),
+                ("same", " 3o  WI "),
+                ("older", ""),
+                ("odd", "1H <WI"),
+                ("word", "1H"),
+                ("removed", "1H WI"),
+            ] {
+                says(&mut club, pos, ex);
+            }
+            club.remove("removed", "host", t).unwrap();
+            let named = |c: &ClubLog, now: u64| {
+                c.other_location(&ours, now)
+                    .into_iter()
+                    .map(|o| format!("{} {}/{}", o.name, o.sent, o.club))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                named(&club, t),
+                ["class 1H WI/3O WI", "section 3O IL/3O WI"]
+            );
+            assert_eq!(named(&club, t + 60), [""; 0], "lost, and nothing logged");
+
+            // The section tent has logged: it stays named while it is away, until it agrees.
+            let mut q = wq("section", 1, "K1ABC", "20m", "CW", "CT", t + 1);
+            q.mex = fd_fields(event, "3O", "IL");
+            club.merge(&q, t + 1);
+            q.pos = "older".into();
+            club.merge(&q, t + 1);
+            assert_eq!(named(&club, t + 60), ["older IL/WI", "section 3O IL/3O WI"]);
+            says(&mut club, "section", "3O WI");
+            assert_eq!(named(&club, t + 60), ["older IL/WI"]);
+        }
     }
 
     /// ⭐ **A rehearsal under the same Event name stays out of the party's club log.** The host's

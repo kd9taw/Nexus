@@ -21,6 +21,7 @@ import { isStreamInput } from '../remote-native/stream-input'
 import { drivesAnotherStation } from '../features/durableStore'
 import { patchSettings } from '../settings/patch'
 import { FdAdvisories } from './FdAdvisories'
+import { ClubTakeExchange } from './ClubTakeExchange'
 import { ContestOverDialog, contestOverOffer, hasOffer, type ContestOverOffer } from './ContestOverDialog'
 import { ContestSetupWizard, ContestSoonSetup } from './ContestSetupWizard'
 import { blockerTarget, blockerText, cabrilloLineWords, READ_AS_THE_SESSION_STARTS, startBlocker, type StartBlocker } from '../features/contestStart'
@@ -1479,8 +1480,9 @@ function LinkCell({ row }: { row: FdClubBoardRow }) {
 }
 
 /** The club link's lines (`features/clubLink.ts`) in the club block's two styles: the addresses
- *  and the club code each in a box a reader can copy from. */
-function ClubLinkRows({ lines }: { lines: ClubLinkLine[] }) {
+ *  and the club code each in a box a reader can copy from. `onTaken`: the press that takes the
+ *  club's class and section wrote them. */
+function ClubLinkRows({ lines, onTaken }: { lines: ClubLinkLine[]; onTaken?: () => void }) {
   return (
     <>
       {lines.map((l) => (
@@ -1498,6 +1500,12 @@ function ClubLinkRows({ lines }: { lines: ClubLinkLine[] }) {
               <span className="mono" style={{ ...CLUB_CODE, fontSize: textPx(12) }}>
                 {t('fieldDay.club.code', { code: l.code })}
               </span>
+            </>
+          )}
+          {l.take && (
+            <>
+              {' '}
+              <ClubTakeExchange take={l.take} onTaken={() => onTaken?.()} />
             </>
           )}
         </div>
@@ -2011,6 +2019,7 @@ export function FdClubSection({
   fieldDay = true,
   keepsDupes = false,
   link = null,
+  onSettingsSaved,
   bands,
   dupeRule,
   ownPosid,
@@ -2043,6 +2052,8 @@ export function FdClubSection({
   /** This laptop's club link: the lines the block does not already say. The contest screen's
    *  own block only, never the pop-out or Remote. */
   link?: ClubLink | null
+  /** That link's one press that writes settings (the club's class and section) has written them. */
+  onSettingsSaved?: () => void
   /** The running contest's bands and dupe rule (`FieldDayStatus.bands`, `.dupeRule`): the grid's
    *  columns and its mode classes. */
   bands?: string[]
@@ -2338,7 +2349,7 @@ export function FdClubSection({
           </button>
         )}
       </div>
-      {link && <ClubLinkRows lines={clubLinkLines(link, true)} />}
+      {link && <ClubLinkRows lines={clubLinkLines(link, true)} onTaken={onSettingsSaved} />}
       {/* This PC's clock against the host's: said from 2 s, a warning past 30 s. Shown
           only — Nexus never changes a clock. */}
       {Math.abs(club.skewSecs) > CLOCK_WARN_SECS ? (
@@ -2828,7 +2839,7 @@ export function FdClubRefused({ contest, why }: { contest: string; why: ClubSync
  * mode is off: there is no club block then, and a laptop told to join a host said nothing at
  * all about whether it had.
  */
-export function FdClubLink({ link }: { link: ClubLink }) {
+export function FdClubLink({ link, onSettingsSaved }: { link: ClubLink; onSettingsSaved?: () => void }) {
   return (
     <div style={CLUB_WRAP} aria-label={t('fieldDay.club.aria')}>
       <div style={CLUB_HEADER}>
@@ -2836,7 +2847,7 @@ export function FdClubLink({ link }: { link: ClubLink }) {
           {t('fieldDay.club.head')}
         </span>
       </div>
-      <ClubLinkRows lines={clubLinkLines(link)} />
+      <ClubLinkRows lines={clubLinkLines(link)} onTaken={onSettingsSaved} />
     </div>
   )
 }
@@ -4390,6 +4401,7 @@ export function ContestView({
           fieldDay={fdEventIsFieldDay}
           keepsDupes={fieldDay.dupeRule?.logDupes === true}
           link={observed ? null : clubLink}
+          onSettingsSaved={onSettingsSaved}
           bands={fieldDay.bands}
           dupeRule={fieldDay.dupeRule}
           ownPosid={observed ? undefined : nativeSettings?.fdPositionId}
@@ -4398,7 +4410,9 @@ export function ContestView({
       )}
       {/* …or, with the Field Day mode off, where this laptop's club link stands: club sync
           follows its own settings, not that switch. */}
-      {!fieldDay?.club && !clubRefusal && !observed && clubLink && <FdClubLink link={clubLink} />}
+      {!fieldDay?.club && !clubRefusal && !observed && clubLink && (
+        <FdClubLink link={clubLink} onSettingsSaved={onSettingsSaved} />
+      )}
       {/* …or why it is not syncing: switched on for a contest club sync cannot run. The
           station's own settings, which a Remote observation does not carry. */}
       {!fieldDay?.club && clubRefusal && (

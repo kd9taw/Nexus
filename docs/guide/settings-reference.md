@@ -2464,7 +2464,9 @@ club sync cannot run, a click still saves the address, and the sentence at the
 top of the section saying why also shows under the list. Under **Join event at**,
 right under what Find club events found, each laptop says where its
 join stands, and the host says where it is hosting and how many other
-positions are connected (the Contest screen says the same, with Contest mode on or off). On Windows,
+positions are connected (the Contest screen says the same, with Contest mode on or off). In a Field
+Day club, a laptop set to another class or section than the host says so there too, with a button
+that takes the club's. On Windows,
 **Allow Nexus through Windows Firewall** adds Nexus's three rules for club sync
 (the Host port, Find club events' UDP 42074 and the scoreboard's port) on
 Private and Public networks through one administrator prompt; the line beside
