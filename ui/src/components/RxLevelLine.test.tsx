@@ -87,10 +87,10 @@ describe('when it comes', () => {
     for (let i = 0; i < 10; i++) {
       answer('loud')
       await seconds(40)
+      expect(says()).toEqual([])
       answer('good')
       await seconds(3)
     }
-    expect(says()).toEqual([])
   })
 
   it('too loud and too quiet are not added up', async () => {
@@ -181,10 +181,15 @@ describe('when it goes', () => {
   })
 
   it('with its ✕ for the rest of the session, on every screen', async () => {
-    const { unmount } = await shown()
+    const { unmount, rerender } = await shown()
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }))
-    await seconds(600)
+    await seconds(300)
     expect(says()).toEqual([])
+    rerender(line(OVER))
+    await seconds(15)
+    rerender(line())
+    await seconds(300)
+    expect(says(), 'an over does not bring it back').toEqual([])
     unmount()
     ask.mockClear()
     render(line())
