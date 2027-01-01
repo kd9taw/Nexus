@@ -46,6 +46,7 @@ pub mod kpforecast;
 pub mod likelihood;
 pub mod mapspots;
 pub mod memchan;
+pub mod meteor;
 pub mod model;
 pub mod moon;
 pub mod needalert;
