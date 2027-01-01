@@ -31,7 +31,7 @@ interface Props {
   dialMhz: number
   /** Whether the current dial+mode is inside the operator's privileges (colors the marker). */
   txAllowed: boolean
-  /** Why transmit is locked where the dial shown is not the reason (`txOtherDialWords`). */
+  /** Why transmit is locked, where there is a reason to name (`txOtherDialWords`). */
   lockWords?: string
   /** Operator's licensed phone sub-band [lo, hi) MHz — shaded. Absent = no shade. */
   phoneSegLo?: number | null

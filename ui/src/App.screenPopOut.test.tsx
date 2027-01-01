@@ -38,7 +38,7 @@ beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   pastTheSwitch()
-  const on = ['connect', 'needed', 'spots', 'dxped', 'sats', 'logbook', 'awards', 'stats', 'pota', 'memories', 'program', 'cw', 'phone']
+  const on = ['connect', 'needed', 'spots', 'dxped', 'sats', 'logbook', 'awards', 'stats', 'pota', 'calendar', 'memories', 'program', 'cw', 'phone']
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: Object.fromEntries(on.map((f) => [f, true])) }))
   localStorage.setItem('nexus.needed.autopop', 'off')
   localStorage.setItem('nexus.windows.reopen', 'off')
@@ -122,17 +122,17 @@ describe('right-click on a screen’s button', () => {
     expect(onShow()).toBe('operate')
   })
 
-  it('in an area’s quick list, on any of its screens; the list goes', async () => {
+  it.each([['hunt', 'dxped'], ['events', 'calendar']])('in the %s area’s quick list, on any of its screens; the list goes', async (id, screenId) => {
     await onFt()
-    fireEvent.keyDown(area('hunt'), { key: 'ArrowDown' })
+    fireEvent.keyDown(area(id), { key: 'ArrowDown' })
     const item = await waitFor(() => {
-      const el = document.querySelector<HTMLButtonElement>('.shell-area-menu [data-section="dxped"]')
+      const el = document.querySelector<HTMLButtonElement>(`.shell-area-menu [data-section="${screenId}"]`)
       expect(el).toBeTruthy()
       return el!
     })
     fireEvent.contextMenu(item)
     await settle()
-    expect(windows()).toEqual(['dxped'])
+    expect(windows()).toEqual([screenId])
     expect(document.querySelector('.shell-area-menu')).toBeNull()
     expect(onShow()).toBe('operate')
   })

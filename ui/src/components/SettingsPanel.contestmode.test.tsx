@@ -10,7 +10,7 @@
 // operator box and the contest keys were Field Day's. Every sentence here is compared whole:
 // each names the contest the operator picked, or Field Day only where the line is Field Day's.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
 import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -134,7 +134,7 @@ describe('Settings ▸ Contesting: the switch is Contest mode, and names the pic
   })
 })
 
-describe('Settings ▸ Nexus itself ▸ Features: no Contest mode switch, and no Contesting group', () => {
+describe('Settings ▸ Nexus itself ▸ Features: no Contest mode switch', () => {
   const groups = () => [...document.querySelectorAll('.settings-featgroup-title')].map((g) => g.textContent)
 
   it('the switch is on the Contests page and the Contest screen only', async () => {
@@ -143,7 +143,9 @@ describe('Settings ▸ Nexus itself ▸ Features: no Contest mode switch, and no
     await openTab('Nexus itself')
     expect(groups()).toContain('Core — always on')
     expect(screen.queryByRole('switch', { name: /Contest mode/ })).toBeNull()
-    expect(groups()).not.toContain('Contesting')
+    // The Contesting group is there for the Calendar screen's switch, and holds that one alone.
+    const group = [...document.querySelectorAll('#settings-features .settings-featgroup')].find((g) => g.querySelector('.settings-featgroup-title')?.textContent === 'Contesting')!
+    expect(within(group as HTMLElement).getAllByRole('switch').map((s) => s.getAttribute('aria-label'))).toEqual([expect.stringContaining('Calendar')])
     // CONTROL: the Contests page still has it, named for the picked contest.
     await openTab('Contests')
     expect(await modeButton('Start contest…')).not.toBeNull()

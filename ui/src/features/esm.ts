@@ -216,7 +216,7 @@ interface TxGuards {
   /** The dial is inside the licence privileges and the connection allows TX
    *  (`snap.radio.txAllowed`). */
   txAllowed: boolean
-  /** Why it is locked where the dial shown is not the reason (`txOtherDialWords`). */
+  /** Why it is locked, where there is a reason to name (`txOtherDialWords`). */
   lockWords?: string
   /** A clock repair holds transmit. */
   clockRepair: boolean

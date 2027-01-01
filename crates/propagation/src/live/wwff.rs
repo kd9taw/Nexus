@@ -12,9 +12,9 @@
 //! * every caller goes through [`fetch_wwff_spots`], which asks Spotline at most once per
 //!   [`MIN_FETCH_INTERVAL`] whoever calls it (the board, its pop-outs, the background poller),
 //!   and answers in between with the last answer, a failure included;
-//! * the User-Agent names Nexus, its version and the project's public page, as the pota.app spot
-//!   post's does ([`super::hrdlog::user_agent`]): `Nexus/1.22.0 (+https://github.com/kd9taw/Nexus)`.
-//!   Never the operator's callsign or email, nor anything else from Settings.
+//! * the User-Agent names Nexus, its version and its public page, as every public feed's does
+//!   ([`super::user_agent`]). Never the operator's callsign or email, nor anything else from
+//!   Settings.
 //!
 //! How often it is asked in practice: a board showing WWFF polls once a minute (a board that does
 //! not show it asks nothing), and the background poller that warms the Needed board every three
@@ -41,15 +41,11 @@ static LAST: Mutex<Asked> = Mutex::new(None);
 
 /// The WWFF activators on the air now ("who's on the air"), at most one request to Spotline per
 /// [`MIN_FETCH_INTERVAL`] across the whole process. The lock is held across the request, so two
-/// callers at once make one request between them. `app_version` is Nexus's own, for the
-/// User-Agent.
-pub fn fetch_wwff_spots(app_version: &str) -> Result<Vec<OtaSpot>, String> {
+/// callers at once make one request between them.
+pub fn fetch_wwff_spots() -> Result<Vec<OtaSpot>, String> {
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     throttled(&mut last, Instant::now(), || {
-        Ok(parse_wwff_spots(&get_text(
-            &client(app_version)?,
-            WWFF_SPOTS_URL,
-        )?))
+        Ok(parse_wwff_spots(&get_text(&client()?, WWFF_SPOTS_URL)?))
     })
 }
 
@@ -71,9 +67,9 @@ fn throttled(
 }
 
 /// The client the fetch uses: HTTPS only, on [`builder`]'s timeout and redirect policy.
-fn client(app_version: &str) -> Result<reqwest::blocking::Client, String> {
+fn client() -> Result<reqwest::blocking::Client, String> {
     builder()
-        .user_agent(super::hrdlog::user_agent(app_version))
+        .user_agent(super::user_agent())
         .https_only(true)
         .build()
         .map_err(|e| e.to_string())
@@ -102,7 +98,7 @@ mod tests {
     fn the_wire_keeps_its_limits() {
         super::super::body::assert_wire_limits(
             builder,
-            || client("test"),
+            client,
             get_text,
             SPOTS_REPLY_BYTES,
             "WWFF Spotline",
@@ -132,14 +128,5 @@ mod tests {
         assert_eq!(at(&mut last, 30, Ok(Vec::new())), Ok(Vec::new()));
         assert_eq!(at(&mut last, 45, Err("late".into())), Ok(Vec::new()));
         assert_eq!(asked, 2, "two asks in 45 s");
-    }
-
-    /// The User-Agent names the application, its version and the project's public page, and
-    /// nothing a caller could smuggle a header into.
-    #[test]
-    fn the_user_agent_identifies_nexus_its_version_and_the_project() {
-        let ua = crate::live::hrdlog::user_agent("1.22.0");
-        assert_eq!(ua, "Nexus/1.22.0 (+https://github.com/kd9taw/Nexus)");
-        assert!(!crate::live::hrdlog::user_agent("1.0\r\nX: 1").contains('\n'));
     }
 }

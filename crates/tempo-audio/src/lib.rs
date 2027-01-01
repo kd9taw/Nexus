@@ -145,6 +145,7 @@ pub mod rtty_fsk;
 pub mod rttyrx;
 pub mod runtime;
 pub mod rxdsp;
+pub mod rxjudge;
 pub mod rxtap;
 /// An SDRplay receiver in the RF scope through SDRplay's SDRconnect, over its WebSocket API.
 /// Receive only. Needs tempo-net, so it rides the `device` feature like the TCI client.

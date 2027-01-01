@@ -134,12 +134,19 @@ rig is actually on.
 Nexus refuses a transmission for one of a small number of reasons, and it always
 says which. Work down the list:
 
-1. **"TX locked — this frequency is outside your license privileges."** The dial
-   and mode you are on are not permitted for your license class. Change band, or
-   correct the class in
+1. **"TX locked."** With a US license class set, the message says which of four
+   things it is, and the way out. *The mode:* no class may use it there, so change
+   the mode or go where it says the mode starts or ends. *The band:* the frequency
+   is outside the US ham bands. *Your class:* it names the lowest class that may
+   transmit there and the one you have set; if that one is wrong, correct it in
    [Settings ▸ You ▸ Operator & Radio](settings-reference.md#operator--radio).
-   Under split, the message names the frequency it is judging — the *transmit*
-   one, which is not the one you are listening on. In FT8, FT4, FT2 and JS8 the
+   *An edge:* the dial is right and your signal would reach past the end of your
+   segment, so tune a little the way it says. Nexus also checks the other sideband
+   of the dial in some places, and says so when only that is past the edge: below
+   10 MHz it checks LSB too, so a General in RADEV2 on 3.800 reads it.
+   Until you set a US class Nexus assumes **Open**, and locks nothing for your
+   license. Under split, the message names the frequency it is judging — the
+   *transmit* one, which is not the one you are listening on. In FT8, FT4, FT2 and JS8 the
    whole signal counts, its top as well as your TX offset: near the edge of your
    privileges, move the TX offset further inside.
 2. **Transmit is off.** The first button of the transmit strip reads **TX Off**. Click it
@@ -191,7 +198,8 @@ appears.
    The **Live input spectrum** on that page shows what the selected
    device hears; if it is flat there too, the device is wrong. **Refresh**
    re-scans, which matters after plugging a USB interface in.
-3. **Check the level.** **RX Level** on the same page should read around 30 dB.
+3. **Check the level.** **RX Level** on the same page should read around 30 dB, and the
+   sentence under it says whether the sound is too quiet, good or too loud and what to turn.
    Anything from about 15 to 60 dB decodes. Red is too hot — turn the rig's audio
    output down. Under 15 dB, raise **RX Gain** until the meter comes up; the
    meter responds when you release the slider.

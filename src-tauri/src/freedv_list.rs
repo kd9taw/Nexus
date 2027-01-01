@@ -3,8 +3,8 @@
 //! Off until the operator turns on "Show stations from the FreeDV list". Then this window signs in
 //! as a viewer, which the server never lists, and reads. What it says is `tempo_net::freedv_list`'s
 //! business and is two things: the sign-in and the answers to pings. What it sends beside them is
-//! what any WebSocket client must, with the program's name and version as its user agent. The
-//! operator's callsign and location are nowhere in it.
+//! what any WebSocket client must, with the program's name, version and web page as its user agent.
+//! The operator's callsign and location are nowhere in it.
 //!
 //! **One connection per computer.** Two Nexus windows share it as they share the cluster logins
 //! ([`cluster_share`]), under a key of its own: the first window connects, and relays its spots.
@@ -202,7 +202,7 @@ pub(crate) fn start() {
     let stop = Arc::new(AtomicBool::new(false));
     *worker = Some(stop.clone());
     std::thread::spawn(move || {
-        let agent = format!("Nexus/{}", crate::osn::app_version());
+        let agent = propagation::live::user_agent();
         run(
             URL,
             &agent,

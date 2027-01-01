@@ -16835,6 +16835,113 @@ fn contest_windows_at(now: u64) -> Vec<ContestWindowDto> {
         .collect()
 }
 
+/// One contest of the Calendar screen.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CalendarContestDto {
+    id: String,
+    name: String,
+    short: String,
+    sponsor: String,
+    /// The rules file's words: `CW`, `PH`, `RTTY`, `DIG`.
+    modes: Vec<String>,
+    /// Empty: the rules name none.
+    bands: Vec<String>,
+    url: String,
+    /// Nexus has rules for it, so the contest setup takes its id.
+    logged: bool,
+    /// The Nexus it needs, when this one is older.
+    needs_build: Option<String>,
+    /// What is sent, the sponsor's sentence with the date and the day that was read: of a contest
+    /// Nexus does not log. Empty for the others, whose rules say it.
+    exchange: String,
+    quote: String,
+    read: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CalendarRunDto {
+    id: String,
+    start_unix: u64,
+    end_unix: u64,
+    /// The sponsor itself names this date; else it is worked out from the rule.
+    published: bool,
+}
+
+#[derive(serde::Serialize)]
+struct ContestCalendarDto {
+    /// The contests with a run among `runs`.
+    contests: Vec<CalendarContestDto>,
+    runs: Vec<CalendarRunDto>,
+}
+
+/// ⭐ **What the Calendar screen shows between two moments**: the contests Nexus logs and those of
+/// its own list, each by its sponsor's rule
+/// ([`tempo_core::contest_calendar::runs_between`]). Read-only, and nothing is asked of any server.
+#[tauri::command]
+fn contest_calendar_between(from_unix: u64, to_unix: u64) -> ContestCalendarDto {
+    use tempo_core::contest::PointsRule;
+    use tempo_core::contest_calendar::{listed, runs_between};
+    /// The longest span answered: a year and a month.
+    const MAX_SPAN: u64 = 400 * 86_400;
+    let to_unix = to_unix.min(from_unix.saturating_add(MAX_SPAN));
+    let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect();
+    let (mut contests, mut runs) = (Vec::<CalendarContestDto>::new(), Vec::new());
+    for (id, w) in runs_between(from_unix, to_unix) {
+        let row = listed().iter().find(|c| c.id == id);
+        let rules = tempo_core::fd_rules::ruleset_at(id, w.start_unix);
+        runs.push(CalendarRunDto {
+            id: id.to_string(),
+            start_unix: w.start_unix,
+            end_unix: w.end_unix,
+            published: rules.is_none() && row.is_some_and(|c| c.published.contains(&w)),
+        });
+        if contests.iter().any(|c| c.id == id) {
+            continue;
+        }
+        if let Some(rs) = rules {
+            // A VHF contest's rules name its bands only where they price them.
+            let bands: Vec<&str> = match rs.scoring.qso_points {
+                PointsRule::ByBandGroup(rows) if rs.bands.is_empty() => {
+                    rows.iter().flat_map(|p| p.bands).copied().collect()
+                }
+                _ => rs.bands.to_vec(),
+            };
+            contests.push(CalendarContestDto {
+                id: id.to_string(),
+                name: rs.meta.name.to_string(),
+                short: rs.meta.short.to_string(),
+                sponsor: rs.meta.sponsor.to_string(),
+                modes: words(rs.meta.modes),
+                bands: words(&bands),
+                url: rs.meta.rules_url.to_string(),
+                logged: true,
+                needs_build: rs.too_new().map(str::to_string),
+                exchange: String::new(),
+                quote: String::new(),
+                read: String::new(),
+            });
+        } else if let Some(c) = row {
+            contests.push(CalendarContestDto {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                short: c.short.clone(),
+                sponsor: c.sponsor.clone(),
+                modes: c.modes.clone(),
+                bands: c.bands.clone(),
+                url: c.url.clone(),
+                logged: false,
+                needs_build: None,
+                exchange: c.exchange.clone(),
+                quote: c.quote.clone(),
+                read: c.read.clone(),
+            });
+        }
+    }
+    ContestCalendarDto { contests, runs }
+}
+
 /// [`get_fd_ruleset`]'s answer for one engine: the ruleset facts plus the role, exchange,
 /// refusal or warning the saved settings would start the contest with.
 fn fd_ruleset_preview(eng: &tempo_app::engine::Engine) -> FdRulesetDto {
@@ -22227,6 +22334,16 @@ fn get_meters(meters: State<'_, tempo_app::engine::MeterFeed>) -> Result<MeterRe
             .then(|| meters.meter_stats())
             .flatten(),
     })
+}
+
+/// Whether the receive audio is too quiet, good, too loud or clipping, for the line under the level
+/// meter in the setup wizard and in Settings. Same meter bus, no engine mutex, no radio asked. The
+/// read is also what has it judged: nothing is while no screen polls.
+#[tauri::command(async)]
+fn get_rx_level_advice(
+    meters: State<'_, tempo_app::engine::MeterFeed>,
+) -> tempo_app::dto::RxLevelAdvice {
+    meters.rx_advice()
 }
 
 /// Set the operating mode: "chat" | "qso-run" | "qso-monitor" | "fieldday-run"
@@ -28901,6 +29018,20 @@ mod file_in_dir_tests {
             file_in_dir(&f.0, "KD9TAW@US-1234-20260909.adi"),
             Ok(Some(f.0.join("KD9TAW@US-1234-20260909.adi")))
         );
+    }
+
+    /// Winter Field Day names its file for the call alone, so the day's second export, or the
+    /// club's file after the station's own, asks for a name that is taken: the first file stays as
+    /// it is, and the path given back, which the screen shows, is the second's own.
+    #[test]
+    fn a_second_file_of_the_same_name_leaves_the_first_alone_and_says_its_own_name() {
+        let f = Folder::with_file("twice", "other.log");
+        let save = |text: &str| super::save_beside(&f.0, "K4SCO-4.log", text.as_bytes());
+        let (first, second) = (save("own").unwrap(), save("club").unwrap());
+        assert_eq!(first, f.0.join("K4SCO-4.log").display().to_string());
+        assert_eq!(second, f.0.join("K4SCO-4 (2).log").display().to_string());
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "own");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "club");
     }
 
     #[test]
@@ -39355,6 +39486,8 @@ fn panel_default_inner(slug: &str) -> (f64, f64) {
         "spots" => (960.0, 660.0),
         // The Logbook: its toolbar on one line (English, from 1240 wide) over a screenful of contacts.
         "logbook" => (1280.0, 720.0),
+        // The contest calendar: the month beside the picked contest.
+        "calendar" => (1280.0, 720.0),
         "waterfall" => (900.0, 300.0), // a wide, short monitoring strip
         // The received-picture viewer. Opens big enough to show the widest raster Nexus
         // decodes (PD-290 is 800×616) at 1:1 with its details strip beside the picture,
@@ -39451,6 +39584,7 @@ async fn open_panel_window(
         "contestlog" => "Nexus — Contest logger".to_string(),
         "contestscreen" => "Nexus — Contest screen".to_string(),
         "pota" => "Nexus — POTA / SOTA".to_string(),
+        "calendar" => "Nexus — Contest Calendar".to_string(),
         "activation" => "Nexus — Activation".to_string(),
         "operatemap" => "Nexus — Map".to_string(),
         "waterfall" => "Nexus — Waterfall".to_string(),
@@ -41008,6 +41142,11 @@ struct SpotRow {
     spotter_conts: Vec<String>,
     /// #174: the DXCC entity of every voice, same order and rules — "spotted from France only".
     spotter_entities: Vec<String>,
+    /// #811: at least one voice for this spot is in the operator's own CQ zone, and in their own
+    /// ITU zone. Flags for the panel, with `spotter_local`'s rules: true where it cannot be judged,
+    /// and for a row with no voice.
+    spotter_in_my_cq_zone: bool,
+    spotter_in_my_itu_zone: bool,
     /// Set when this spot is a ONE-WAY transmission — an NCDXF/IARU beacon slot or a W1AW
     /// bulletin — and therefore not workable. The row is still shown (an audible beacon is
     /// real propagation evidence); the UI badges it and never paints a need colour on it.
@@ -41236,6 +41375,8 @@ fn program_spot_row(
         spotter_local: true,
         spotter_conts: Vec::new(),
         spotter_entities: Vec::new(),
+        spotter_in_my_cq_zone: true,
+        spotter_in_my_itu_zone: true,
         worked_ago_secs: None,
         worked_today_utc: false,
         worked_band: false,
@@ -41273,21 +41414,39 @@ fn click_tci_spot(
 
 /// #174: where the voices for one spot are — `(continent codes, DXCC entities)` of the spotter
 /// and then each corroborator, each list de-duplicated in first-seen order. A voice that does
-/// not resolve adds nothing. Uses `spotter_origin`, the resolver behind `spotter_local`, so the
-/// two answers about one spot can never disagree.
-fn spot_voice_origins(spotter: &str, corroborators: &[String]) -> (Vec<String>, Vec<String>) {
+/// not resolve adds nothing. Uses `spotter_place`, the resolver behind `spotter_local`, so the
+/// two answers about one spot can never disagree. With them, each voice's `(CQ, ITU)` zones.
+#[allow(clippy::type_complexity)]
+fn spot_voice_origins(
+    spotter: &str,
+    corroborators: &[String],
+) -> (Vec<String>, Vec<String>, Vec<(u8, u8)>) {
     let mut conts: Vec<String> = Vec::new();
     let mut entities: Vec<String> = Vec::new();
+    let mut zones: Vec<(u8, u8)> = Vec::new();
     let voices = std::iter::once(spotter).chain(corroborators.iter().map(String::as_str));
-    for (cont, entity) in voices.filter_map(propagation::needalert::spotter_origin) {
-        if !conts.iter().any(|c| c == cont) {
-            conts.push(cont.to_string());
+    for at in voices.filter_map(propagation::needalert::spotter_place) {
+        if !conts.iter().any(|c| c == at.cont) {
+            conts.push(at.cont.to_string());
         }
-        if !entities.iter().any(|e| e == entity) {
-            entities.push(entity.to_string());
+        if !entities.iter().any(|e| e == at.entity) {
+            entities.push(at.entity.to_string());
         }
+        zones.push((at.cq_zone, at.itu_zone));
     }
-    (conts, entities)
+    (conts, entities, zones)
+}
+
+/// My own `(CQ, ITU)` zones for the Spots panel's zone filters: the ones in Settings ▸ Contesting
+/// where set, else the ones my call is listed in; 0 for one neither gives.
+fn my_zones(settings: &tempo_app::settings::Settings) -> (u8, u8) {
+    let listed = propagation::needalert::spotter_place(&settings.mycall);
+    let (cq, itu) = listed.map_or((0, 0), |at| (at.cq_zone, at.itu_zone));
+    let own = |set: u32, listed: u8| u8::try_from(set).ok().filter(|z| *z != 0).unwrap_or(listed);
+    (
+        own(settings.contest_cq_zone, cq),
+        own(settings.contest_itu_zone, itu),
+    )
 }
 
 fn read_all_spots(
@@ -41364,6 +41523,7 @@ fn read_spots_with(
     let (
         class,
         my_call,
+        mine,
         roster_grids,
         b4_since,
         last_worked,
@@ -41388,6 +41548,7 @@ fn read_spots_with(
             .as_ref()
             .map(|e| e.settings().mycall.clone())
             .unwrap_or_default();
+        let mine = eng.as_ref().map_or((0, 0), |e| my_zones(e.settings()));
         let grids: std::collections::HashMap<String, String> = eng
             .as_ref()
             .map(|e| {
@@ -41461,6 +41622,7 @@ fn read_spots_with(
         (
             class,
             my_call,
+            mine,
             grids,
             b4_since,
             last_worked,
@@ -41530,8 +41692,11 @@ fn read_spots_with(
                     _ => OperatingMode::Digital,
                 },
             );
-            let (spotter_conts, spotter_entities) =
+            let (spotter_conts, spotter_entities, zones) =
                 spot_voice_origins(&cs.spotter, &cs.corroborators);
+            // Nobody reports hearing it (a FreeDV station): no voice to place, so never hidden.
+            let unheard = cs.spotter.is_empty() && fdv.is_some();
+            let (my_cq, my_itu) = mine;
             let last = last_worked.get(&cs.dx_call).copied();
             let (worked_ago_secs, worked_today_utc) =
                 spot_worked(last.filter(|&t| t >= b4_since), now);
@@ -41604,7 +41769,7 @@ fn read_spots_with(
                 licensed,
                 // A FreeDV station nobody reports hearing has no voice on any continent, and is
                 // never hidden for it, like a program's spot.
-                spotter_local: cs.spotter.is_empty() && fdv.is_some() || {
+                spotter_local: unheard || {
                     // Every voice for this spot, the spotter first — one on my continent is
                     // enough, exactly as on the Needed board.
                     let mut voices: Vec<&str> = vec![cs.spotter.as_str()];
@@ -41613,6 +41778,10 @@ fn read_spots_with(
                 },
                 spotter_conts,
                 spotter_entities,
+                spotter_in_my_cq_zone: unheard || my_cq == 0 || zones.iter().any(|z| z.0 == my_cq),
+                spotter_in_my_itu_zone: unheard
+                    || my_itu == 0
+                    || zones.iter().any(|z| z.1 == my_itu),
                 beacon: propagation::beacons::classify(&cs.dx_call, freq),
                 worked_ago_secs,
                 worked_today_utc,
@@ -52963,6 +53132,62 @@ mod upload_record_tests {
             );
         }
 
+        /// #814: what N3FJP is sent of a contact's park, over the wire, through the worker's own push.
+        #[test]
+        fn a_park_contact_reaches_n3fjp_with_its_park() {
+            let _one = one_at_a_time();
+            let n3fjp_port = free_port();
+            let n3fjp = listen(n3fjp_port);
+            let engine = engine(n3fjp_port);
+            let parks = tempo_core::pota::ParkIndex::parse_csv(
+                "reference,name\nUS-4567,Pepper State Park\nUS-9999,My Own Park\n",
+            );
+            let _ = crate::N3FJP_PARKS.set(std::sync::Arc::new(std::sync::Mutex::new(parks)));
+            let sent = |tags: &str| {
+                let rec = tempo_core::logbook::parse_adif(&format!(
+                    "<CALL:5>K1PRK<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW{tags}<EOR>"
+                ))
+                .pop()
+                .unwrap();
+                let on = ConnectorToggles {
+                    qrz_on: false,
+                    clublog_on: false,
+                    eqsl_on: false,
+                    hrdlog_on: false,
+                    wrl_on: false,
+                    n3fjp_on: true,
+                    cloudlog_on: false,
+                };
+                let dto = crate::LoggedQso::from(rec.clone());
+                crate::auto_push_one(&engine, dto, &rec, on, legs::N3FJP, &mut |_| true);
+                arrived_next(&n3fjp).concat()
+            };
+            let named = "<fldComments>Pepper State Park, via Nexus</fldComments>";
+            let plain = "<fldComments>via Nexus</fldComments>";
+
+            let pota = sent("<SIG:4>POTA<SIG_INFO:7>US-4567");
+            assert!(pota.contains("<fldOther1>US-4567</fldOther1>"), "{pota}");
+            assert!(pota.contains(named), "{pota}");
+            // A two-fer: one park in the field, as SIG_INFO holds one.
+            let two = sent("<SIG:4>POTA<POTA_REF:15>US-4567,US-9999");
+            assert!(two.contains("<fldOther1>US-4567</fldOther1>"), "{two}");
+            assert!(two.contains(named), "{two}");
+            // WWFF has a number and no name list here.
+            let wwff = sent("<SIG:4>WWFF<SIG_INFO:9>KFF-4567A");
+            assert!(wwff.contains("<fldOther1>KFF-4567A</fldOther1>"), "{wwff}");
+            assert!(wwff.contains(plain), "{wwff}");
+            // No park of theirs: a summit, my own park, or nothing at all.
+            for none in [
+                "<SOTA_REF:10>W4C/CM-001",
+                "<MY_SIG:4>POTA<MY_SIG_INFO:7>US-9999",
+                "",
+            ] {
+                let line = sent(none);
+                assert!(!line.contains("fldOther1"), "{none}: {line}");
+                assert!(line.contains(plain), "{none}: {line}");
+            }
+        }
+
         /// Run `during` as each leg starts, until the test clears it.
         fn on_each_leg(during: impl FnMut(u8) + 'static) {
             crate::LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = Some(Box::new(during)));
@@ -54842,7 +55067,31 @@ mod n3fjp_operator_tests {
     }
 }
 
-fn n3fjp_push_qso_impl(dto: &LoggedQso, engine: &SharedEngine) -> Result<(), String> {
+/// The station's park list, for the names [`n3fjp_park`] sends. Set once at startup.
+static N3FJP_PARKS: std::sync::OnceLock<SharedParks> = std::sync::OnceLock::new();
+
+/// The park of the other station's that N3FJP is sent with a contact (#814): a POTA or WWFF one,
+/// or one with no program recorded, never a summit and never my own. Of a two-fer the first, as
+/// `SIG_INFO` names one. The park list holds POTA parks, so another program's has no name.
+fn n3fjp_park(ota: &tempo_core::logbook::Ota) -> Option<tempo_net::n3fjp::N3fjpPark> {
+    let program = ota.their_program.as_deref().unwrap_or("").trim();
+    if !["", "POTA", "WWFF"].contains(&program.to_ascii_uppercase().as_str()) {
+        return None;
+    }
+    let number = tempo_core::logbook::hot::park_refs(ota.their_ref.as_deref()?).next()?;
+    let name = N3FJP_PARKS
+        .get()
+        .and_then(|parks| parks.lock().ok()?.lookup(&number))
+        .map(|park| park.name)
+        .filter(|name| !name.trim().is_empty());
+    Some(tempo_net::n3fjp::N3fjpPark { number, name })
+}
+
+fn n3fjp_push_qso_impl(
+    dto: &LoggedQso,
+    rec: &tempo_core::logbook::QsoRecord,
+    engine: &SharedEngine,
+) -> Result<(), String> {
     let (host, port, mycall) = {
         let eng = engine_lock(engine);
         let s = eng.settings();
@@ -54875,6 +55124,7 @@ fn n3fjp_push_qso_impl(dto: &LoggedQso, engine: &SharedEngine) -> Result<(), Str
         // ordinary QSO into ACLog, which carries none.
         exchange: Vec::new(),
         serial_sent: None,
+        park: n3fjp_park(&rec.ota),
     };
     tempo_net::n3fjp::push_qso(&host, port, &push)
 }
@@ -57011,7 +57261,7 @@ fn auto_push_one(
         }
     }
     if n3fjp_on && owes(legs::N3FJP) {
-        let (part, ok, transient) = match n3fjp_push_qso_impl(&dto, engine) {
+        let (part, ok, transient) = match n3fjp_push_qso_impl(&dto, rec, engine) {
             Ok(()) => {
                 conn_log("N3FJP", "ok", format!("auto-forward {call}"));
                 ("N3FJP ✓".to_string(), true, false)
@@ -57347,10 +57597,8 @@ async fn get_ota_spots(
             // WWFF Spotline, at most once per 30 s whoever asks (its terms; see
             // `propagation::live::wwff`).
             "WWFF" => {
-                tauri::async_runtime::spawn_blocking(|| {
-                    propagation::live::wwff::fetch_wwff_spots(env!("CARGO_PKG_VERSION"))
-                })
-                .await
+                tauri::async_runtime::spawn_blocking(propagation::live::wwff::fetch_wwff_spots)
+                    .await
             }
             other => {
                 return Err(format!(
@@ -59452,7 +59700,7 @@ async fn download_parks(parks: State<'_, SharedParks>) -> Result<usize, String> 
     let csv = tauri::async_runtime::spawn_blocking(|| -> Result<String, String> {
         let resp = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(60))
-            .user_agent(concat!("nexus/", env!("CARGO_PKG_VERSION"), " (+parks)"))
+            .user_agent(propagation::live::user_agent())
             .build()
             .map_err(|e| e.to_string())?
             .get(PARKS_CSV_URL)
@@ -62917,6 +63165,14 @@ mod host_open_tests {
     }
 
     #[test]
+    fn the_sound_page_is_the_desktops_own_first() {
+        let first = |desktop| super::sound_pages(desktop)[0];
+        assert_eq!(first("KDE"), ("systemsettings", "kcm_pulseaudio"));
+        assert_eq!(first("ubuntu:GNOME"), ("gnome-control-center", "sound"));
+        assert_eq!(super::sound_pages("").last().unwrap().0, "pavucontrol");
+    }
+
+    #[test]
     fn inside_an_appimage_the_launcher_gets_the_hosts_paths() {
         let appimage = vars(&[
             ("APPDIR", "/tmp/.mount_NexusX"),
@@ -63141,6 +63397,56 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         return Err("not an http(s) URL".to_string());
     }
     open_on_host(&app, url)
+}
+
+/// Open the system's own sound settings, for the button under the receive level: Nexus opens the
+/// page and changes nothing on it. Windows and macOS have an address for it. Linux has none, so the
+/// desktop's own sound page is tried first, then the other desktop's, then PulseAudio's mixer;
+/// `Err` when none of them is there, and the screen says so.
+#[tauri::command(async)]
+fn open_sound_settings(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = &app;
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        spawn_first_launcher(
+            sound_pages(&desktop)
+                .into_iter()
+                .map(|(program, page)| {
+                    let mut cmd = tempo_core::process::command(program);
+                    cmd.arg(page);
+                    cmd
+                })
+                .collect(),
+        )
+    }
+    #[cfg(target_os = "windows")]
+    {
+        open_on_host(&app, "ms-settings:sound")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        open_on_host(
+            &app,
+            "x-apple.systempreferences:com.apple.preference.sound?input",
+        )
+    }
+}
+
+/// The programs that show a sound page on Linux, in the order they are tried on `desktop`
+/// (`XDG_CURRENT_DESKTOP`).
+#[cfg(target_os = "linux")]
+fn sound_pages(desktop: &str) -> Vec<(&'static str, &'static str)> {
+    let mut pages = vec![
+        ("gnome-control-center", "sound"),
+        ("systemsettings", "kcm_pulseaudio"),
+        // Its Input Devices tab.
+        ("pavucontrol", "--tab=4"),
+    ];
+    if desktop.to_ascii_uppercase().contains("KDE") {
+        pages.swap(0, 1);
+    }
+    pages
 }
 
 /// The most a QSL label sheet may be: a few thousand labels' markup, with room to spare.
@@ -64012,6 +64318,8 @@ pub fn run() {
     if !own_logbook::folder_is_away() {
         tempo_core::applog::init(diag_log_path());
     }
+    // What the public feeds are told asks for them.
+    propagation::live::set_app_version(osn::app_version());
     tempo_core::applog::info(
         "startup",
         &format!(
@@ -64596,6 +64904,7 @@ pub fn run() {
     // Local park directory — load the cached CSV (if any) so offline search works from launch.
     let parks: SharedParks = Arc::new(Mutex::new(tempo_core::pota::ParkIndex::default()));
     load_parks_cache(&parks);
+    let _ = N3FJP_PARKS.set(parks.clone());
     // Seed the imported hunted-parks worked-set (POTA "Hunted Parks.CSV") so new-park flags
     // are right from launch — including CW hunts the log can't know about.
     load_hunted_parks_cache(&engine);
@@ -64674,10 +64983,7 @@ pub fn run() {
             for (prog, fetched) in [
                 ("POTA", propagation::live::pota::fetch_pota_spots()),
                 ("SOTA", propagation::live::pota::fetch_sota_spots(50)),
-                (
-                    "WWFF",
-                    propagation::live::wwff::fetch_wwff_spots(env!("CARGO_PKG_VERSION")),
-                ),
+                ("WWFF", propagation::live::wwff::fetch_wwff_spots()),
             ] {
                 let _ = keep_ota_fetch(&ota, prog, fetched);
             }
@@ -66786,6 +67092,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_scope_frame,
         get_rf_frame,
         get_meters,
+        get_rx_level_advice,
         get_fast_power,
         set_mode,
         get_settings,
@@ -66878,6 +67185,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_title_bar_theme,
         open_dxped_page,
         open_external_url,
+        open_sound_settings,
         clipboard::clipboard_read_text,
         open_qsl_labels,
         os_notify,
@@ -67454,6 +67762,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_fd_ruleset,
         preview_fd_ruleset,
         contest_windows,
+        contest_calendar_between,
         list_contests,
         contest_domains,
         list_custom_contests,
@@ -68482,13 +68791,13 @@ mod tests {
     #[test]
     fn a_spots_voices_resolve_to_deduplicated_continents_and_countries() {
         let corroborators = ["F5ABC", "DK1ABC-#", "???", "W3LPL-#"].map(str::to_string);
-        let (conts, entities) = super::spot_voice_origins("DL8LAS", &corroborators);
+        let (conts, entities, _) = super::spot_voice_origins("DL8LAS", &corroborators);
         assert_eq!(conts, ["EU", "NA"]);
         assert_eq!(
             entities,
             ["Fed. Rep. of Germany", "France", "United States"]
         );
-        let (conts, entities) = super::spot_voice_origins("???", &[]);
+        let (conts, entities, _) = super::spot_voice_origins("???", &[]);
         assert!(conts.is_empty() && entities.is_empty());
     }
 
@@ -70942,6 +71251,43 @@ mod tests {
                 "{n} lost:\n{text}"
             );
         }
+    }
+
+    /// ⭐ The Calendar screen's answer: both kinds of contest in one list, told apart, each run once,
+    /// the first weekend of January 2027 as the sponsors have it.
+    #[test]
+    fn the_calendar_answers_both_kinds_of_contest() {
+        // 2027-01-02 00:00 to 2027-01-08 00:00 UTC.
+        let (from, to) = (1_798_848_000, 1_799_366_400);
+        let got = super::contest_calendar_between(from, to);
+        let contest = |id: &str| got.contests.iter().find(|c| c.id == id).unwrap();
+        let runs = |id: &str| {
+            let of = got.runs.iter().filter(|r| r.id == id);
+            of.map(|r| (r.start_unix, r.end_unix, r.published))
+                .collect::<Vec<_>>()
+        };
+        let sat_1800 = from + 18 * 3600;
+        let roundup = contest("arrlrtty");
+        assert!(roundup.logged && roundup.url.starts_with("https://"));
+        assert_eq!(roundup.name, "ARRL RTTY Roundup");
+        assert_eq!(runs("arrlrtty"), [(sat_1800, sat_1800 + 30 * 3600, false)]);
+        let kids = contest("arrl_kids_day_jan");
+        assert!(!kids.logged && !kids.quote.is_empty() && !kids.read.is_empty());
+        assert_eq!(runs("arrl_kids_day_jan").len(), 1);
+        // A weekly test is one contest with each of its sessions.
+        assert_eq!(runs("cwt").len(), 4);
+        assert_eq!(got.contests.iter().filter(|c| c.id == "cwt").count(), 1);
+        for r in &got.runs {
+            assert!(r.start_unix < to && r.end_unix > from, "{}", r.id);
+            contest(&r.id);
+        }
+        // A VHF contest says its bands, though its rules name them only by their points.
+        let all = super::contest_calendar_between(from, from + 365 * 86_400);
+        let vhf = all.contests.iter().find(|c| c.id == "arrlvhf_jan").unwrap();
+        assert!(vhf.bands.iter().any(|b| b == "2m") && !vhf.bands.iter().any(|b| b == "10m"));
+        // However far it is asked, the answer covers at most 400 days.
+        let far = super::contest_calendar_between(from, u64::MAX);
+        assert!(far.runs.iter().all(|r| r.start_unix < from + 400 * 86_400));
     }
 
     /// ⭐ An operator's own contest is listed with its window, as every rules-data contest is.
@@ -75121,6 +75467,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -75197,6 +75544,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: true,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -75274,6 +75622,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -88231,6 +88580,63 @@ mod tests {
         let k1abc = rows.iter().find(|r| r.call == "K1ABC").expect("K1ABC row");
         assert_eq!(k1abc.worked_ago_secs, None, "control: never worked");
         assert!(!k1abc.worked_today_utc);
+    }
+
+    /// #811: a spot says whether anyone in my CQ zone, and in my ITU zone, reported it: the spotter or
+    /// another voice. My zones are the ones I set, else my call's; unknown ones hide nothing.
+    #[test]
+    fn a_spot_says_whether_my_own_zones_heard_it() {
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let flags = |mycall: &str, cq: u32, itu: u32| {
+            let mut e = tempo_app::engine::Engine::new(mycall, "EN52", 0);
+            let mut s = e.settings().clone();
+            (s.contest_cq_zone, s.contest_itu_zone) = (cq, itu);
+            e.apply_settings(s);
+            let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+            let mut buf = SpotBuffer::new(100);
+            // CQ 5 / ITU 8, CQ 4 / ITU 7, and CQ 14 / ITU 28 with CQ 4 / ITU 8 beside it.
+            for (call, spotter, others) in [
+                ("K1ONE", "W3LPL-#", vec![]),
+                ("K1TWO", "K0ABC", vec![]),
+                ("K1TRE", "DL8LAS", vec!["W9ABC-#".to_string()]),
+                ("K1FAR", "JA1ABC", vec![]),
+            ] {
+                buf.push(ClusterSpot {
+                    spotter: spotter.into(),
+                    dx_call: call.into(),
+                    freq_khz: 14_025.0,
+                    comment: String::new(),
+                    time_utc: None,
+                    received_unix: 0,
+                    corroborators: others,
+                    rbn: false,
+                });
+            }
+            let spots: crate::SharedSpots = std::sync::Arc::new(std::sync::Mutex::new(buf));
+            let rows = crate::read_spots_with(&spots, &[], &engine, false, &|| None).expect("rows");
+            ["K1ONE", "K1TWO", "K1TRE", "K1FAR"].map(|call| {
+                let r = rows.iter().find(|r| r.call == call).expect("row");
+                (r.spotter_in_my_cq_zone, r.spotter_in_my_itu_zone)
+            })
+        };
+        let (yes, no) = (true, false);
+        // W9 is CQ 4, ITU 8.
+        assert_eq!(
+            flags("W9XYZ", 0, 0),
+            [(no, yes), (yes, no), (yes, yes), (no, no)]
+        );
+        // The zones I set win over my call's: a W9 living in Japan.
+        assert_eq!(
+            flags("W9XYZ", 25, 45),
+            [(no, no), (no, no), (no, no), (yes, yes)]
+        );
+        // One set, the other from the call.
+        assert_eq!(
+            flags("W9XYZ", 5, 0),
+            [(yes, yes), (no, no), (no, yes), (no, no)]
+        );
+        // No zone known: nothing is called far.
+        assert_eq!(flags("", 0, 0), [(yes, yes); 4]);
     }
 
     /// A station last worked before the B4 cutoff reads as not worked, so no period beside Hide

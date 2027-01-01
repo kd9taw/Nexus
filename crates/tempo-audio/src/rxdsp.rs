@@ -36,7 +36,8 @@ use tempo_app::engine::{
 use tempo_core::spectrum::{HiDefZoom, ScopeAnalysis, WindowN};
 
 use crate::capture_resample::CaptureResampler;
-use crate::rxtap::RxTap;
+use crate::rxjudge::RxJudge;
+use crate::rxtap::{RxSource, RxTap};
 
 /// Modem/analysis rate the rolling window is kept at (matches the decode path).
 const ANALYSIS_RATE: f32 = tempo_core::tempo_fast::SAMPLE_RATE;
@@ -171,6 +172,9 @@ pub struct RxDsp {
     /// nothing unless the CW scope is on screen in HiDef; dropped when the request lapses or
     /// moves to a plain window, so history from before a pause is never spliced to new audio.
     zoom: Option<HiDefZoom>,
+    /// The judge of the receive level, while a screen shows its verdict. `None` otherwise, and then
+    /// neither this thread nor the capture callback does anything for it.
+    judge: Option<RxJudge>,
 }
 
 impl Default for RxDsp {
@@ -193,6 +197,30 @@ impl RxDsp {
             cw_quiet: 0,
             cw_hold: 0,
             zoom: None,
+            judge: None,
+        }
+    }
+
+    /// The judge at work while a screen asks for the verdict, and new where the audio is another
+    /// source's.
+    fn ready_judge(&mut self, meters: &MeterFeed, src: Option<&RxSource>) {
+        let wanted = meters.rx_advice_wanted();
+        if let Some(raw) = src.and_then(|s| s.raw_peak.as_ref()) {
+            raw.want(wanted);
+        }
+        let other_source = src.is_some_and(|s| s.epoch != self.epoch);
+        if !wanted {
+            self.judge = None;
+        } else if self.judge.is_none() || other_source {
+            self.judge = Some(RxJudge::default());
+        }
+    }
+
+    /// A tick without audio, for the judge: a card that stopped is "no sound" after a second.
+    fn judge_silence(&mut self, meters: &MeterFeed) {
+        if let Some(judge) = &mut self.judge {
+            judge.nothing_came(TICK_MS as u32);
+            meters.set_rx_advice(judge.verdict());
         }
     }
 
@@ -204,7 +232,10 @@ impl RxDsp {
         // Age the held zero-beat reading FIRST, on every tick — including the ones that
         // publish no row. A capture that goes quiet must expire the indicator, never freeze it.
         self.age_zero_beat(meters);
-        let Some(src) = tap.current() else {
+        let current = tap.current();
+        self.ready_judge(meters, current.as_ref());
+        let Some(src) = current else {
+            self.judge_silence(meters);
             // No audio open. Publish an EMPTY row rather than nothing: an empty row makes the
             // UI stop cleanly, whereas publishing nothing sends the reader down the engine-lock
             // fallback, which returns a stale NON-empty row and reproduces the streak. The
@@ -230,6 +261,7 @@ impl RxDsp {
         let queued = src.ring.len();
         let dev: Vec<f32> = (0..queued).map_while(|_| src.ring.pop()).collect();
         if dev.is_empty() {
+            self.judge_silence(meters);
             return false; // nothing new this tick; the last row AND level stand (no new info)
         }
         // Optional media gets its own bounded copy, never another consumer of
@@ -252,6 +284,15 @@ impl RxDsp {
             self.meter * RX_METER_DECAY + rms * (1.0 - RX_METER_DECAY)
         };
         meters.set_rx_level(self.meter);
+        if let Some(judge) = &mut self.judge {
+            // Audio with no card of its own (an SDR program's, over the network): its own loudest.
+            let raw = match &src.raw_peak {
+                Some(raw) => raw.take(),
+                None => dev.iter().fold(0.0, |m: f32, s| m.max(s.abs())),
+            };
+            judge.hear(&dev, raw, src.rate);
+            meters.set_rx_advice(judge.verdict());
+        }
         // The RAW tick RMS, retained for the MSK144 Fast Graph — a meteor ping is exactly the
         // fast attack the meter ballistics above exist to smooth away, so the graph gets the
         // unshaped sample. Same thread, same capture list; the ring lives inside MeterFeed so
@@ -621,6 +662,78 @@ mod tests {
         dsp.tick(&tap, &feed, &meters);
         let quiet = meters.fast_power_since(0).pop().unwrap();
         assert!(quiet.spec.bytes().all(|b| b == b'0'), "silence is dark");
+    }
+
+    /// The receive level's verdict, from the sound card's ring to the meter bus: judged only while a
+    /// screen reads it, with the card's own loudest sample, and begun anew after an over.
+    #[test]
+    fn the_level_is_judged_only_while_a_screen_asks() {
+        use crate::rxtap::RawPeak;
+        use tempo_app::dto::RxLevelState::{Checking, Clipping, Good, Nothing};
+        let (tap, raw) = (RxTap::new(), Arc::new(RawPeak::default()));
+        let ring = Arc::new(SpscRing::new(48_000));
+        tap.publish_card(ring.clone(), 48_000);
+        tap.set_raw_peak(Some(raw.clone()));
+        let (feed, meters) = (SpectrumFeed::default(), MeterFeed::default());
+        let mut dsp = RxDsp::new();
+        // About 57 dB on the meter, its loudest sample 60: good.
+        let audio: Vec<f32> = tone(48_000, 1_500.0, 960)
+            .iter()
+            .map(|s| s * 0.03)
+            .collect();
+        let run = |dsp: &mut RxDsp, ticks: usize, card_peak: f32| {
+            for _ in 0..ticks {
+                ring.push_slice(&audio);
+                // What the capture callback does.
+                if raw.wanted() {
+                    raw.note(card_peak);
+                }
+                dsp.tick(&tap, &feed, &meters);
+            }
+        };
+
+        run(&mut dsp, 200, 0.03);
+        assert!(!raw.wanted() && dsp.judge.is_none(), "nobody asks: no work");
+        assert_eq!(meters.rx_advice().state, Checking, "the first read");
+        run(&mut dsp, 200, 0.03);
+        assert!(raw.wanted());
+        assert_eq!(meters.rx_advice().state, Good);
+
+        // One channel of the card at full scale, folded away in what the ring carries.
+        run(&mut dsp, 200, 1.0);
+        assert_eq!(meters.rx_advice().state, Clipping);
+
+        // After an over, when nobody asked for a while: what was heard until then does not count.
+        meters.backdate_rx_advice_for_test(Duration::from_secs(5));
+        run(&mut dsp, 1, 1.0);
+        assert_eq!(meters.rx_advice().state, Checking);
+        run(&mut dsp, 20, 0.03);
+        assert_eq!(meters.rx_advice().state, Checking, "0.4 s is too soon");
+        run(&mut dsp, 200, 0.03);
+        assert_eq!(meters.rx_advice().state, Good);
+
+        // The card stops, its stream still published.
+        for _ in 0..100 {
+            dsp.tick(&tap, &feed, &meters);
+        }
+        assert_eq!(meters.rx_advice().state, Nothing);
+        // It comes back, then is gone altogether.
+        run(&mut dsp, 200, 0.03);
+        assert_eq!(meters.rx_advice().state, Good);
+        tap.clear_card();
+        for _ in 0..100 {
+            dsp.tick(&tap, &feed, &meters);
+        }
+        assert_eq!(meters.rx_advice().state, Nothing);
+
+        // The screen is closed: the work stops, and a later screen starts from nothing heard.
+        tap.publish_card(ring.clone(), 48_000);
+        tap.set_raw_peak(Some(raw.clone()));
+        run(&mut dsp, 200, 0.03);
+        meters.backdate_rx_advice_for_test(Duration::from_secs(5));
+        run(&mut dsp, 1, 0.03);
+        assert!(!raw.wanted() && dsp.judge.is_none(), "nobody asks any more");
+        assert_eq!(meters.rx_advice().state, Checking);
     }
 
     /// The picture is worked out only while a Fast Graph reads the feed: no screen draws it

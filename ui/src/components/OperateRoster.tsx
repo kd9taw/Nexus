@@ -24,6 +24,7 @@ import {
   azimuthTitle,
   azimuthTo,
 } from '../grid'
+import { b4Last } from '../features/b4Last'
 import { useEntityCentroids } from '../features/entityCentroids'
 import { KM_PER_MI, fmtDistanceKm, useUnits } from '../units'
 import { getDeclination } from '../api'
@@ -774,7 +775,7 @@ export function OperateRoster({
                   {s.worked && (
                     <span
                       className={`b4-chip${s.workedBand ? ' b4-band' : ''}`}
-                      title={s.workedBand ? t('operate.b4.sameBand') : t('operate.b4.otherBand')}
+                      title={b4Last(s) ?? (s.workedBand ? t('operate.b4.sameBand') : t('operate.b4.otherBand'))}
                     >
                       {ROSTER_TOKENS.b4}
                     </span>

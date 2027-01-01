@@ -9,14 +9,12 @@
 use super::neterr;
 use std::time::Duration;
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
-
 /// Fetch a callook.info lookup URL (built by `tempo_core::callook::build_lookup_url`) and return
 /// the raw JSON body; the caller parses it with `tempo_core::callook::parse_callsign`.
 pub fn fetch(url: &str) -> Result<String, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(10))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .build()

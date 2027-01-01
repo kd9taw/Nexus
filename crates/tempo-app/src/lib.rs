@@ -419,6 +419,7 @@ impl AppState {
                 tx_sat_uplink_refused: false,
                 tx_xit_remembered: false,
                 data_mode_refusal: None,
+                tx_lock_reason: None,
                 fm_channel: false,
                 tuning: false,
                 tx_watchdog: false,
@@ -1058,6 +1059,7 @@ impl AppState {
             // Set by the engine from the logbook (worked-before); default false here.
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,

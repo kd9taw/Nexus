@@ -803,19 +803,27 @@ export function SettingsRotatorAmpLimits({
                 />
                 <Help k="settings.digital.stationPower.hint" />
               </SettingsField>
-              {/* #534. Beside Station power because it logs that figure. Per radio (it rides the
+              {/* #534, #817. Beside Station power because it logs that figure. Per radio (it rides the
                   radio patch); LOGGING ONLY — nothing here touches RF power or keying. */}
               <SettingsField>
                 <span className="settings-label">{t('settings.digital.stationPowerWithAmp.label')}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={form.logStationPowerWithAmp ?? false}
-                  className={`toggle${form.logStationPowerWithAmp ? ' on' : ''}`}
-                  onClick={() => updateBool('logStationPowerWithAmp', !form.logStationPowerWithAmp)}
+                <select
+                  className="settings-input"
+                  value={form.logStationPowerWithAmp ? 'station' : 'measured'}
+                  onChange={(e) => updateBool('logStationPowerWithAmp', e.target.value === 'station')}
+                  aria-label={t('settings.digital.stationPowerWithAmp.label')}
                 >
-                  <span className="toggle-knob" />
-                </button>
+                  <option value="measured">{t('settings.digital.loggedPower.measured')}</option>
+                  <option value="station">{t('settings.digital.loggedPower.station')}</option>
+                </select>
+                {/* With no Station power the engine logs the measured figure (`log_power_now`). Its place is kept
+                    while it does not show, so picking an entry moves nothing on the page. */}
+                <span
+                  className="settings-hint"
+                  style={{ visibility: form.logStationPowerWithAmp && !((form.stationPowerW ?? 0) > 0) ? undefined : 'hidden' }}
+                >
+                  {t('settings.digital.loggedPower.noStation')}
+                </span>
                 <Help k="settings.digital.stationPowerWithAmp.hint" />
               </SettingsField>
             </div>

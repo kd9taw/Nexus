@@ -197,6 +197,10 @@ mod kept_files_tests;
 /// The cockpit's drive and RX gain survive a later Settings save, and a save of another radio.
 #[cfg(test)]
 mod live_level_tests;
+/// Why the license locks transmit: the mode, the band or the class. Words only, no gate.
+mod lock_reason;
+#[cfg(test)]
+mod lock_reason_tests;
 /// A contact another program logged: its stamps and its uploads, never the log funnel.
 mod log_intake;
 #[cfg(test)]
@@ -1570,6 +1574,22 @@ pub struct MeterFeed {
     tx: Arc<Mutex<crate::dto::TxMeterReadout>>,
     /// How often the S-meter moves, measured — see [`meter_stats`].
     stats: Arc<Mutex<meter_stats::StatsWindow>>,
+    /// The receive level's verdict and who wants it — see [`MeterFeed::rx_advice`].
+    advice: Arc<Mutex<RxAdviceCell>>,
+}
+
+/// The receive level's verdict, and when a screen last asked for it.
+#[derive(Default)]
+struct RxAdviceCell {
+    last: crate::dto::RxLevelAdvice,
+    read_at: Option<Instant>,
+}
+
+impl RxAdviceCell {
+    fn wanted(&self) -> bool {
+        self.read_at
+            .is_some_and(|at| at.elapsed() < MeterFeed::ADVICE_TTL)
+    }
 }
 
 /// Raw 20 ms RMS power samples, retained — the data behind the MSK144 Fast Graph.
@@ -1721,6 +1741,47 @@ impl MeterFeed {
         })
     }
 
+    /// How long a read keeps the receive level judged: several of the screen's polls, with room for
+    /// one relayed from another computer.
+    const ADVICE_TTL: Duration = Duration::from_millis(1500);
+
+    /// The receive level's verdict, for the line under the level meter. Reading it is also the
+    /// standing request for it: with no reader nothing is judged. After a pause longer than
+    /// [`Self::ADVICE_TTL`] what was heard is forgotten and the first read says `Checking`: the
+    /// screen pauses that long around an over, which is no receive audio.
+    pub fn rx_advice(&self) -> crate::dto::RxLevelAdvice {
+        let Ok(mut g) = self.advice.lock() else {
+            return Default::default();
+        };
+        if !g.wanted() {
+            g.last = Default::default();
+        }
+        g.read_at = Some(Instant::now());
+        g.last
+    }
+
+    /// Whether a screen is asking for the verdict (the rx-dsp thread, every tick).
+    pub fn rx_advice_wanted(&self) -> bool {
+        self.advice.lock().is_ok_and(|g| g.wanted())
+    }
+
+    /// Store the verdict — the rx-dsp thread.
+    pub fn set_rx_advice(&self, advice: crate::dto::RxLevelAdvice) {
+        if let Ok(mut g) = self.advice.lock() {
+            g.last = advice;
+        }
+    }
+
+    /// Test-only: age the last read of the verdict.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn backdate_rx_advice_for_test(&self, by: Duration) {
+        if let Ok(mut g) = self.advice.lock() {
+            if let Some(at) = g.read_at.as_mut() {
+                *at = Instant::now() - by;
+            }
+        }
+    }
+
     /// Test-only: age the last read of the Fast Graph feed.
     #[cfg(test)]
     pub fn backdate_fast_read_for_test(&self, by: Duration) {
@@ -1804,7 +1865,7 @@ impl MeterFeed {
 
 use crate::dto::{
     AppSnapshot, DecodeRow, OpMode, QsoStatus, QsyStatus, RadioSummary, SourceKind, Spectrum,
-    SpectrumFrame, SpectrumScale, Tier,
+    SpectrumFrame, SpectrumScale, Tier, WorkedLast,
 };
 use crate::settings::Settings;
 use crate::station::StationCore;
@@ -4131,6 +4192,23 @@ impl SessionB4 {
     fn worked_this_session(&self, call_upper: &str) -> bool {
         self.calls.contains(call_upper)
     }
+}
+
+/// The contact behind a lifetime B4 mark of `call_upper` (#753): on the band keyed `band_key` for
+/// a mark that says this band, on any for one that does not.
+fn worked_last(
+    hot: &tempo_core::logbook::hot::HotIndex,
+    call_upper: &str,
+    band_key: Option<&str>,
+    fold_mode: bool,
+    since: u64,
+) -> Option<WorkedLast> {
+    let (when_unix, band, mode) = hot.b4_contact(call_upper, band_key, fold_mode, since)?;
+    Some(WorkedLast {
+        when_unix,
+        band: band.to_ascii_lowercase(),
+        mode: mode.to_string(),
+    })
 }
 
 /// Where a queued upload CAME FROM — the fact the transport could not previously
@@ -7065,8 +7143,9 @@ pub struct Engine {
     /// accumulates a PERSISTENT transcript (the batch decoder re-read the ring each poll,
     /// so its text churned and the last characters vanished within seconds).
     cw_stream: tempo_core::cw_decode::CwStreamDecoder,
-    /// The per-QSO WAV ring — the last ~60 s of RX audio, written to a file on log when
-    /// `settings.save_qso_wav` is on (an automatic archive of each contact).
+    /// The per-QSO WAV ring — the last ~60 s of RX audio, in RADEV2 of the decoded voice
+    /// ([`Self::keep_qso_audio`]), written to a file on log when `settings.save_qso_wav` is on (an
+    /// automatic archive of each contact).
     qso_audio: Vec<f32>,
     /// Rig/CAT connection status surfaced to the UI: `(ok, detail)`. `ok` is
     /// `None` for VOX (no CAT), `Some(true/false)` for a CAT/serial rig. Written
@@ -33070,7 +33149,12 @@ Pick the one you operate from on the Contests page in Settings.",
             self.cw_stream.retune(self.settings.cw_pitch_hz);
             self.cw_stream.push(samples);
         }
-        // And the per-QSO WAV ring — the last ~60 s of RX, captured on log when enabled.
+    }
+
+    /// The per-QSO WAV ring: the last ~60 s of RX, captured on log when enabled. Beside
+    /// [`Self::feed_rx_audio`] and not in it, because in RADEV2 it is given the decoded voice, as REC
+    /// is, while the decoders go on hearing the radio.
+    pub fn keep_qso_audio(&mut self, samples: &[f32]) {
         self.qso_audio.extend_from_slice(samples);
         if self.qso_audio.len() > QSO_WAV_WINDOW {
             let drop = self.qso_audio.len() - QSO_WAV_WINDOW;
@@ -40390,6 +40474,10 @@ contact yourself."
         let worked_band = key
             .as_deref()
             .is_some_and(|c| hot.worked_call_band_since(c, cur_band_key, fold_mode, since));
+        let on = worked_band.then_some(cur_band_key);
+        let worked_last = key
+            .as_deref()
+            .and_then(|c| worked_last(hot, c, on, fold_mode, since));
         // New-grid (B3): the decode carries a Maidenhead grid we've never
         // worked ON THIS BAND. Grid is present on CQ/grid forms. Per band
         // because that is how grids are awarded (VUCC) — a grid worked on
@@ -40468,6 +40556,7 @@ contact yourself."
             signoff: parsed.is_signoff() || fox_mux.is_some(),
             worked,
             worked_band,
+            worked_last,
             country: entity,
             new_dxcc,
             new_band,
@@ -40585,6 +40674,8 @@ contact yourself."
                     st.worked = hot.worked_call_since(&key, since);
                     st.worked_band =
                         hot.worked_call_band_since(&key, &cur_band_key, fold_mode, since);
+                    let on = st.worked_band.then_some(cur_band_key.as_str());
+                    st.worked_last = worked_last(&hot, &key, on, fold_mode, since);
                     st.worked_band_earlier = !st.worked_band
                         && since > 0
                         && hot.worked_call_band(&key, &cur_band_key, fold_mode);
@@ -40654,6 +40745,7 @@ contact yourself."
         s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
         s.radio.tx_xit_remembered = !s.radio.tx_allowed && self.remembered_xit_refused();
         s.radio.data_mode_refusal = self.data_mode_refusal();
+        s.radio.tx_lock_reason = self.licence_lock_reason();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says
         // what is commanded on a kept FM channel.
         s.radio.fm_channel = self.fm_channel && self.settings.dial_mhz >= 29.0;
@@ -41216,6 +41308,7 @@ contact yourself."
                 signoff: false,
                 worked: false,
                 worked_band: false,
+                worked_last: None,
                 country: None,
                 new_dxcc: false,
                 new_band: false,
@@ -45242,8 +45335,9 @@ contact yourself."
     /// every section, and contest and Field Day rows take their `FREQ` from it (since
     /// `f29a1f8f`), so a phone contact at 14.250 USB logged 14.2515, at 7.250 LSB 7.2485, and CW
     /// at 14.030 logged 14.0315; an auto-sequenced RTTY contact has logged the dial ± the FT
-    /// offset since 0.12.0. Cabrillo writes the dial for those, and was always right; an FT-family
-    /// contest contact's Cabrillo line carries this offset too, as WSJT-X writes it.
+    /// offset since 0.12.0. Cabrillo writes the dial for phone and CW, and was always right; an
+    /// FT-family contest contact's Cabrillo line carries this offset too, as WSJT-X writes it,
+    /// and an RTTY one's the mark.
     fn logged_signal_offset(&self) -> (f64, bool) {
         use crate::settings::OperatingMode;
         match self.settings.operating_mode {
@@ -51736,6 +51830,25 @@ mod tests {
         );
     }
 
+    /// The recording of a logged contact is the last minute of it, however long it was, and what the
+    /// decoders are fed is no part of it.
+    #[test]
+    fn a_logged_contact_keeps_its_last_minute_and_no_more() {
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        // 30 minutes, a second at a time: each second has its own level.
+        let level = |second: usize| second as f32 / 2_000.0;
+        for second in 0..1_800 {
+            e.feed_rx_audio(&[-0.5; 12_000]);
+            e.keep_qso_audio(&vec![level(second); 12_000]);
+        }
+        let kept = e.recent_rx_pcm();
+        assert_eq!(kept.len(), 60 * 12_000);
+        for (i, second) in kept.chunks_exact(12_000).enumerate() {
+            let want = (level(1_740 + i) * 32_767.0) as i16;
+            assert!(second.iter().all(|s| *s == want), "second {i}");
+        }
+    }
+
     #[test]
     fn qso_recording_signals_path_and_persists_in_snapshot() {
         let mut e = Engine::new("W9XYZ", "EN61", 0);
@@ -57490,9 +57603,11 @@ mod tests {
             s.b4_since = 0;
             for r in &mut s.recent_decodes {
                 (r.worked, r.worked_band) = NEW;
+                r.worked_last = None;
             }
             for st in &mut s.stations {
                 (st.worked, st.worked_band) = NEW;
+                st.worked_last = None;
                 st.worked_band_earlier = false;
                 st.worked_ago_secs = None;
                 st.worked_today_utc = false;
@@ -57524,6 +57639,68 @@ mod tests {
         assert_eq!(new_year_marks(&e), [NEW, HERE, ELSEWHERE, NEW]);
         e.app.set_tier(Tier::Ft4);
         assert_eq!(new_year_marks(&e), [NEW, ELSEWHERE, ELSEWHERE, NEW]);
+    }
+
+    /// #753: the chip's hover names the contact behind the mark: the last on this band where the
+    /// mark says this band, the last anywhere where it does not, and never one the cutoff leaves out.
+    #[test]
+    fn a_b4_mark_names_the_contact_behind_it() {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        e.set_tier(Tier::Ft8);
+        assert_eq!(e.settings.band, "20m", "fixture: the band scope is 20m");
+        for (call, band, mode, when_unix) in [
+            ("W1TWO", "20m", "FT8", 1_700_000_000),
+            ("W1TWO", "20m", "CW", 1_710_000_000),
+            ("W1TWO", "40m", "SSB", 1_720_000_000),
+            // Logged later, worked earlier: an import lands at the end of the log.
+            ("W1TWO", "20m", "FT8", 1_600_000_000),
+            ("W2FAR", "40M", "CW", 1_650_000_000),
+        ] {
+            e.log_qso(QsoRecord {
+                when_unix,
+                mode: mode.into(),
+                ..qrec(call, band)
+            });
+        }
+        e.ingest_decodes_for_test(
+            &["W1TWO", "W2FAR", "W4NIL"].map(|c| dec_snr(&format!("CQ {c} FN31"), -8)),
+            2,
+        );
+        let last = |e: &Engine, call: &str| {
+            let snap = e.snapshot();
+            let row = snap
+                .recent_decodes
+                .iter()
+                .find(|d| d.from.as_deref() == Some(call))
+                .expect("a decode row");
+            let st = snap.stations.iter().find(|s| s.call == call).unwrap();
+            assert_eq!(st.worked_last, row.worked_last, "{call}: roster and feed");
+            row.worked_last
+                .as_ref()
+                .map(|l| (l.when_unix, l.band.clone(), l.mode.clone()))
+        };
+        let on = |when: u64, band: &str, mode: &str| Some((when, band.into(), mode.into()));
+        assert_eq!(last(&e, "W1TWO"), on(1_710_000_000, "20m", "CW"));
+        assert_eq!(last(&e, "W2FAR"), on(1_650_000_000, "40m", "CW"));
+        assert_eq!(last(&e, "W4NIL"), None);
+
+        // Mode matching: this band means this band and mode.
+        e.settings.b4_match_mode = true;
+        assert_eq!(last(&e, "W1TWO"), on(1_700_000_000, "20m", "FT8"));
+        e.settings.b4_match_mode = false;
+
+        // From a date: 20 m was before it, so the mark says another band, and so does the date.
+        e.settings.b4_since = "2024-04-01".into();
+        assert_eq!(last(&e, "W1TWO"), on(1_720_000_000, "40m", "SSB"));
+        assert_eq!(last(&e, "W2FAR"), None, "worked before the date");
+
+        // In a contest the roster's marks are the contest's own dupes: no lifetime date on them.
+        let mut fd = fd_session("W9XYZ");
+        fd.ingest_decodes_for_test(&[dec_snr("CQ FD K1ABC FN42", -8)], 2);
+        let snap = fd.snapshot();
+        let st = snap.stations.iter().find(|s| s.call == "K1ABC").unwrap();
+        assert!(st.worked, "fixture: worked in this contest");
+        assert_eq!(st.worked_last, None, "contest");
     }
 
     /// The year turns by itself, and costs no pass over the log and no index built again.
@@ -75968,6 +76145,110 @@ mod tests {
             "(the position's file, the club's file)\n{own}\n{club_file}"
         );
         e.fd_host_stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⭐ **The club's Winter Field Day file names the club's class at its top**, whichever laptop
+    /// logged first: the host's own, as Settings have it at the export, with Contest mode on or
+    /// off, and with a laptop's contacts synced or imported. Every contact line stays as sent. A
+    /// class no contact was sent with (next year's, ARRL Field Day's, none) is not this contest's,
+    /// and the first contact's heads the file. ARRL Field Day's file names no class.
+    #[test]
+    fn the_club_file_names_the_clubs_class_whoever_logged_first() {
+        let dir = import_dir("club-class");
+        let station = |event: &str, class: &str, posid: &str| {
+            let mut e = Engine::new("W9XYZ", "EN52", 0);
+            e.set_fd_log_path(dir.join(format!("fieldday_backup_{event}_{posid}.adi")));
+            let mut s = e.settings().clone();
+            s.fd_active = true;
+            s.fd_event = event.into();
+            s.fd_class = class.into();
+            s.fd_section = "WI".into();
+            s.fd_position_id = posid.into();
+            e.apply_settings(s);
+            e.set_mode("fieldday-run").unwrap();
+            e
+        };
+        let head = |cab: &str| {
+            cab.lines()
+                .find_map(|l| l.strip_prefix("X-EXCHANGE: "))
+                .map(str::to_string)
+        };
+        let sent = |cab: &str| -> Vec<String> {
+            cab.lines()
+                .filter(|l| l.starts_with("QSO:"))
+                .map(|l| l.split_whitespace().skip(5).take(3).collect::<Vec<_>>())
+                .map(|w| w.join(" "))
+                .collect()
+        };
+        for (event, wrong, right) in [("wfd", "2O", "3O"), ("arrlfd", "2A", "3A")] {
+            // The laptop logs first under the wrong class, is put right, and logs again.
+            let mut laptop = station(event, wrong, "bbbb0002");
+            assert!(laptop.fd_log_manual("K1ABC", "1D", "CT", "CW").unwrap());
+            laptop
+                .contest_i_moved(vec![("CLASS".into(), right.into())])
+                .unwrap();
+            assert!(laptop.fd_log_manual("N0XYZ", "1D", "MN", "CW").unwrap());
+            let file = laptop.field_day_log_adif().expect("the laptop logged");
+            {
+                let m = laptop.fd_mirror_mut();
+                m.on_link(true, now_unix_secs());
+                m.on_welcome(0, "FD", "W9XYZ", 0);
+                m.link_call = "W9XYZ".into();
+            }
+            let rows = laptop.fd_sync_outbox(0);
+            assert_eq!(rows.len(), 2, "CONTROL: the laptop sends both");
+
+            for imported in [false, true] {
+                let case = format!("{event}, imported {imported}");
+                let mut host = station(event, right, "aaaa0001");
+                host.fd_host_start(dir.join(format!("fd_event_{event}_{imported}.jsonl")))
+                    .unwrap();
+                if imported {
+                    let got = host.fd_club_import(&file, "bbbb0002").unwrap();
+                    assert_eq!(got.added, 2, "{case}: {got:?}");
+                } else {
+                    let role = host.fd_position_role();
+                    let hold = host
+                        .fd_club_join(
+                            tempo_net::fdsync::PROTO_VERSION,
+                            "bbbb0002",
+                            "CW tent",
+                            "W9XYZ",
+                            event,
+                            &role,
+                            &club_key_hash("bbbb0002"),
+                        )
+                        .expect("the laptop joins")
+                        .hold;
+                    for row in &rows {
+                        host.fd_club_merge(hold, row).unwrap();
+                    }
+                }
+                let want = |class: &str| (event == "wfd").then(|| class.to_string());
+                let lines = [format!("W9XYZ {wrong} WI"), format!("W9XYZ {right} WI")];
+                let mut check = |class: &str, active: bool, head_is: &str, why: &str| {
+                    let mut s = host.settings().clone();
+                    s.fd_class = class.into();
+                    s.fd_active = active;
+                    host.apply_settings(s);
+                    let cab = host.fd_club_export(true).expect("the club file");
+                    assert_eq!(head(&cab), want(head_is), "{case}, {why}:\n{cab}");
+                    assert_eq!(sent(&cab), lines, "{case}, {why}: lines as sent");
+                };
+                check(right, true, right, "the club's own class");
+                check(right, false, right, "Contest mode off since");
+                check("4O", false, wrong, "next year's class");
+                check("4A", false, wrong, "another contest's class");
+                check("", false, wrong, "no class set");
+                check(
+                    wrong,
+                    false,
+                    wrong,
+                    "the club's class is the first one after all",
+                );
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

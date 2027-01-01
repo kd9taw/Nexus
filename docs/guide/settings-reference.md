@@ -559,6 +559,17 @@ while another radio is picked.
   zero whenever the power is below full, so set the drive at full power.
 - **RX Level** — a live dB meter like WSJT-X. "Aim for around 30 dB. Anything
   from ~15–60 dB decodes fine; red means too hot." An audio error shows here.
+  One sentence under the meter says what the level needs: no sound arrives, too quiet, good,
+  too loud, or clipping, and what to turn. Where Nexus knows the control from the radio maker's
+  manual and hears the radio's own USB sound card, it names it ("Turn up ACC/USB AF Output
+  Level (SET > Connectors) on your IC-7300"); on any other radio or interface it says "the receive level
+  on your radio or interface". A sentence changes only after the level has held for a second or
+  more, and a quiet band is not a fault: the sentence goes by the sound, not by how many stations
+  decode. Nothing is judged while you transmit. **RX Gain** takes you to that slider, and
+  **Sound settings** opens the sound settings of Windows, macOS or your Linux desktop. Nexus
+  changes nothing there or on the radio. After picking another input, press **Apply and test**:
+  the level is the applied input's until then. The setup wizard shows the same meter and sentence
+  under its sound cards.
 - **RX Gain** — "Boost a quiet interface until RX Level reads around 30 dB — the
   meter responds as you release the slider. Leave at ×1.0 unless the meter reads
   low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much.
@@ -1046,6 +1057,13 @@ configures each one on its own radio, and the pane follows the radio you are on.
   contacts are logged with no power. This is what you actually run, for the
   record — it commands nothing; the rig's power lives on the radio, or on the **RF power**
   slider of the Phone, RTTY, PSK and SSTV screens.
+- **Power logged with each contact** — **Measured**, the default, logs the highest power your
+  radio (or an amplifier Nexus reads) showed on your last over, and the Station power above
+  where nothing was measured. **My Station power** logs the Station power every time. Pick it
+  on SSB, where the measured figure goes up and down with your voice, and behind an amplifier
+  Nexus can't read, where the radio measures only its drive. While Station power is blank, the
+  measured power is logged either way; with **My Station power** picked, a line under the list
+  says so. It is kept for each radio and changes only the log.
 
 ---
 
@@ -2582,8 +2600,9 @@ Alt+W right after puts the line back, while Ctrl+W, as in N1MM, cannot be undone
 
 What "worked before" means, everywhere it appears. The B4 chip on the roster and decode feed
 comes in two strengths: hollow — you have worked this callsign somewhere, on any band — and
-solid — you have worked them **on the band you are on now**. The log strip's **Dupe** badge uses
-the on-band scope.
+solid — you have worked them **on the band you are on now**. Rest the pointer on a chip for your
+last contact with them, its UTC date, band and mode: the last one on this band for a solid chip,
+the last one on any band for a hollow one. The log strip's **Dupe** badge uses the on-band scope.
 
 **Match mode too** (off by default, matching WSJT-X): when off, working a station on 40m marks
 them B4-on-band for 40m in every mode, and a 40m contact in any mode reads as a dupe on 40m.
@@ -3696,6 +3715,11 @@ programs use. Run N3FJP on the master computer and point Nexus at its IP and por
   default.
 - **Forward every QSO** — also push **every** logged QSO, not just contest contacts,
   to N3FJP ACLog. "N3FJP dedupes, so it's safe to run alongside the contest push."
+  When the other station gave a POTA or WWFF park, its number goes into ACLog's **Other1**
+  field, where N3FJP's own park setup keeps SIG_INFO, and the park's name goes in front of
+  "via Nexus" in **Comments** if your downloaded POTA park list has it. A contact with two
+  parks sends the first. If you use Other1 for something else, expect the park number there on
+  those contacts. Your own park is not sent.
 - **Connection test** — **Test N3FJP** saves, then tests the TCP link. "Run this
   at the club site before the event starts."
 

@@ -20,7 +20,6 @@ use serde_json::Value;
 use crate::model::{Band, PathSpot};
 
 const WSPR_URL: &str = "https://db1.wspr.live/";
-const UA: &str = "nexus-propagation/0.1 (+ham radio getting-out evidence)";
 
 /// The most a WSPR answer is read to: the query asks for at most 200 rows, well under 100 KB.
 const WSPR_REPLY_BYTES: u64 = 4 * 1024 * 1024;
@@ -110,7 +109,7 @@ fn parse_clickhouse_utc(s: &str) -> Option<i64> {
 pub fn fetch_wspr(mycall: &str) -> Result<Vec<PathSpot>, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| e.to_string())?;
     let resp = c

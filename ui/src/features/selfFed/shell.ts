@@ -84,6 +84,8 @@ export interface ShellChrome {
   onOpenWalk?: () => void
   /** Help ▸ Report a problem… (components/ReportProblemDialog). Main window only. */
   onOpenReport?: () => void
+  /** A contest reminder was pressed: the Calendar screen on that contest. Absent, no reminder is drawn. */
+  onOpenCalendar?: (at: import('../../components/CalendarView').CalendarPick) => void
   /** Open Settings at a section id (`''`: Settings plainly): the gear in the second row. */
   onOpenSettings?: (where: string) => void
   /** A radio was plugged in while a contest runs (usePlugInMessage): the words of a dot on Settings. */

@@ -51,6 +51,7 @@ vi.mock('../toast', () => {
   const pushToast = vi.fn()
   return {
     pushToast,
+    dismissToast: vi.fn(),
     // Like the real one: run the action; on a failure, toast and answer null.
     withErrorToast: vi.fn(async (action: () => Promise<unknown>) => {
       try {
@@ -265,7 +266,22 @@ describe('Send once', () => {
     press('F1')
     await flush()
     expect(sendCw()).not.toHaveBeenCalled()
-    expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('may transmit on MAIN, 14.0100 MHz'), 'info', 3500)
+    expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('may transmit on MAIN, 14.0100 MHz'), 'info', 8000)
+  })
+
+  it('a lock with a reason says the reason', async () => {
+    const why = { why: 'classTooLow', mode: 'cw', here: [], hereForClass: false, class: 'general', needs: 'extra', way: 'startsAt', wayMhz: 14.025, wayForClass: true, also: null }
+    await renderCockpit(snap({ txAllowed: false, txLockReason: why }))
+    press('F1')
+    await flush()
+    expect(sendCw()).not.toHaveBeenCalled()
+    expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('CW on this frequency needs Amateur Extra class'), 'info', 8000)
+    // Pressed twice more, the first of them leaves no pop-up behind.
+    pushToast.mockReturnValueOnce(41)
+    press('F1')
+    press('F1')
+    await flush()
+    expect(toast.dismissToast).toHaveBeenCalledWith(41)
   })
 
   it('is refused exactly where the key is — outside the licence nothing reaches send_cw, and the draft stays', async () => {
@@ -273,14 +289,14 @@ describe('Send once', () => {
     press('F1')
     await flush()
     expect(sendCw(), 'fixture: the key itself is refused').not.toHaveBeenCalled()
-    expect(pushToast).toHaveBeenLastCalledWith('Outside your privileges here', 'info', 3500)
+    expect(pushToast).toHaveBeenLastCalledWith('Outside your privileges here', 'info', 8000)
     pushToast.mockClear()
     fireEvent.contextMenu(key('F1'))
     fireEvent.change(field(/^message$/i), { target: { value: 'CQ TEST {MYCALL} K' } })
     fireEvent.click(button('Send once'))
     await flush()
     expect(sendCw(), 'Send once went round the licence gate').not.toHaveBeenCalled()
-    expect(pushToast).toHaveBeenCalledWith('Outside your privileges here', 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith('Outside your privileges here', 'info', 8000)
     expect(field(/^message$/i).value, 'a refused Send once keeps the draft').toBe('CQ TEST {MYCALL} K')
   })
 

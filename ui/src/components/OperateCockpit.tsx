@@ -2546,7 +2546,7 @@ export function OperateCockpit({
                   paneTitle={labels.waterfall}
                   onPopOut={popOutWaterfall}
                   fixedWindow={tier === 'WSPR' ? WSPR_WATERFALL_WINDOW : undefined}
-                  transmitting={snap.radio.transmitting}
+                  transmitting={snap.radio.transmitting || snap.radio.tuning}
                   passbandHz={snap.radio.filterWidthHz ?? null}
                   passbandMode={snap.radio.rigMode || snap.radio.sideband}
                   rxOffsetHz={snap.radio.rxOffsetHz}
@@ -2575,11 +2575,10 @@ export function OperateCockpit({
                       {t('waterfall.tags.toggle.label')}
                     </button>
                   }
-                  // An FT over is 13 s: the dark band reads as "that was us", and there is
-                  // genuinely no receiver to picture during it. Explicit here because the
-                  // default is OFF — the shared Waterfall also draws RTTY's and SSTV's band,
-                  // where an over runs minutes and a black band reads as a dead display.
-                  txBlanks
+                  // The picture stands still through our own over and a Tune, as WSJT-X's (#727); the
+                  // strip under it turns red and says TX. Explicit here because the default is OFF — the shared
+                  // Waterfall also draws RTTY's and SSTV's band, where an over runs minutes.
+                  txHolds
                 />
               )}
               {shown('rfScope') && (

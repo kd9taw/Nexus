@@ -14,12 +14,18 @@
 //! logged with the station; an answer worked out from a country centre or a grid the operator
 //! typed must never grade one.
 //!
+//! **Meteors.** Asked for `Meteors 6m` or `Meteors 2m` in place of a mode, the same placing is
+//! answered by [`propagation::meteor`] instead: geometry and the meteor calendar, no path prediction
+//! and no space weather. A heading from a country centre would be wrong by more than the turn it
+//! suggests, so that placing gets no meteor answer ([`for_meteors`]).
+//!
 //! Display only: nothing here transmits, tunes or turns anything.
 
 use propagation::besttimes::{best_times, BestAsk, BestMode, BestTimes};
 use propagation::geo::{
     bearing_deg, haversine_km, is_logged_grid, maidenhead_to_latlon, StationFix,
 };
+use propagation::meteor::{meteor_hours, MeteorBand, MeteorHours};
 use tauri::State;
 
 use crate::{
@@ -76,6 +82,10 @@ pub(crate) enum NoPlace {
     You,
     /// Closer than [`TOO_CLOSE_KM`]: the model cannot tell the bands apart.
     TooClose,
+    /// Meteors: closer than [`TOO_CLOSE_KM`], where a trail is nearly overhead.
+    MeteorClose,
+    /// Meteors: only the entity centre is known, which is no place to point at.
+    MeteorCentre,
 }
 
 /// Below this distance (km) Best times gives no answer. Measured on a release build of the P.533
@@ -94,6 +104,8 @@ impl NoPlace {
             NoPlace::Maritime => "maritime",
             NoPlace::You => "you",
             NoPlace::TooClose => "tooClose",
+            NoPlace::MeteorClose => "meteorClose",
+            NoPlace::MeteorCentre => "meteorCentre",
         }
     }
 }
@@ -263,6 +275,23 @@ pub(crate) fn not_too_close(placed: Placed, mygrid: &str) -> Result<Placed, NoPl
     }
 }
 
+/// `Meteors 6m` or `Meteors 2m` (any case): the band of a meteor ask; anything else is none.
+fn meteor_ask(mode: &str) -> Option<MeteorBand> {
+    match normalise(mode).as_str() {
+        "METEORS6M" => Some(MeteorBand::Six),
+        "METEORS2M" => Some(MeteorBand::Two),
+        _ => None,
+    }
+}
+
+/// `placed`, unless it is no place to point a meteor path at: an entity centre, or too close.
+fn for_meteors(placed: Placed, mygrid: &str) -> Result<Placed, NoPlace> {
+    if placed.basis.kind == "entity" {
+        return Err(NoPlace::MeteorCentre);
+    }
+    not_too_close(placed, mygrid).map_err(|_| NoPlace::MeteorClose)
+}
+
 /// A stroked call's callbook answer that came from another record: the home call it came from, and
 /// whether that home call is in the same DXCC entity as the call asked.
 struct BaseHome {
@@ -308,6 +337,12 @@ pub(crate) struct BestTimesView {
     bearing: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     answer: Option<BestTimes>,
+    /// The answer to a meteor ask, in place of `answer`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    meteor: Option<MeteorHours>,
+    /// With `meteorFar`: the longest path one trail spans on the band, km.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limit_km: Option<f64>,
     /// The engine the setting names, and whether it could not run (the heuristic answered).
     engine: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -336,6 +371,8 @@ impl BestTimesView {
             km: None,
             bearing: None,
             answer: None,
+            meteor: None,
+            limit_km: None,
             engine,
             engine_fallback: false,
             power: None,
@@ -368,7 +405,8 @@ fn tx_bands(class: tempo_app::settings::LicenseClass, mode: BestMode) -> Option<
 }
 
 /// Best times to work `call` (or the square `call` names): `grid` is a grid the operator typed
-/// for it this session, `mode` one of FT8, FT4, CW, SSB (FT8 when absent or unknown).
+/// for it this session, `mode` one of FT8, FT4, CW, SSB (FT8 when absent or unknown), or
+/// `Meteors 6m` / `Meteors 2m`.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub(crate) async fn get_best_times(
@@ -381,6 +419,7 @@ pub(crate) async fn get_best_times(
     aurora: State<'_, AuroraCache>,
     protons: State<'_, ProtonCache>,
 ) -> Result<BestTimesView, String> {
+    let meteors = mode.as_deref().and_then(meteor_ask);
     let mode = mode
         .as_deref()
         .and_then(BestMode::parse)
@@ -400,13 +439,20 @@ pub(crate) async fn get_best_times(
             &fixes,
             record.as_deref(),
         )
-        .and_then(|p| not_too_close(p, &st.mygrid));
+        .and_then(|p| match meteors {
+            Some(_) => for_meteors(p, &st.mygrid),
+            None => not_too_close(p, &st.mygrid),
+        });
         (station, placed, tx_bands(st.license_class, mode))
     };
     let placed = match placed {
         Ok(p) => p,
         Err(why) => return Ok(BestTimesView::none(why.code(), asked, station.prop_engine)),
     };
+    if let Some(band) = meteors {
+        let now = crate::now_unix();
+        return below_normal(move || meteor_answer(&station, placed, band, now)).await;
+    }
     let inputs = PathInputs::read(&cache, &kp_cache, &aurora, &protons)?;
     below_normal(move || answer(&station, &inputs, placed, mode, tx.as_deref())).await
 }
@@ -433,10 +479,7 @@ fn answer(
         forecast: inputs.forecast.as_ref(),
         now: inputs.t,
     });
-    let entity = (placed.basis.from != Some("typed") || !is_logged_grid(&placed.call))
-        .then(|| propagation::dxcc::resolve(&placed.call))
-        .flatten()
-        .map(|i| i.entity.to_string());
+    let entity = entity_of(&placed);
     BestTimesView {
         state: "answer",
         entity,
@@ -446,12 +489,50 @@ fn answer(
         basis: Some(placed.basis),
         my_grid: Some(station.mygrid.trim().to_string()),
         answer: Some(answer),
+        meteor: None,
+        limit_km: None,
         engine: station.prop_engine.clone(),
         engine_fallback: pred.engine_fallback,
         power: Some(station.power),
         ant_gain_dbi: Some(station.ant_gain_dbi),
         storm: pred.storm,
         space_now: pred.space_now.clone(),
+    }
+}
+
+/// The DXCC entity of a placed call, none for a bare grid.
+fn entity_of(placed: &Placed) -> Option<String> {
+    (placed.basis.from != Some("typed") || !is_logged_grid(&placed.call))
+        .then(|| propagation::dxcc::resolve(&placed.call))
+        .flatten()
+        .map(|i| i.entity.to_string())
+}
+
+/// The meteor answer for a placed station, over the 24 hours from `now`'s.
+fn meteor_answer(
+    station: &PathStation,
+    placed: Placed,
+    band: MeteorBand,
+    now: i64,
+) -> BestTimesView {
+    let entity = entity_of(&placed);
+    let none = BestTimesView::none("noGrid", placed.call, station.prop_engine.clone());
+    let Some(me) = maidenhead_to_latlon(&station.mygrid) else {
+        return none;
+    };
+    let meteor = meteor_hours(me, placed.at, band, now);
+    let far = meteor.is_none();
+    BestTimesView {
+        state: if far { "meteorFar" } else { "answer" },
+        entity,
+        km: Some(haversine_km(me, placed.at)),
+        bearing: Some(bearing_deg(me, placed.at)),
+        basis: Some(placed.basis),
+        my_grid: Some(station.mygrid.trim().to_string()),
+        meteor,
+        // To the nearest 50 km: the limit is a mean trail height's.
+        limit_km: far.then(|| (band.limit_km() / 50.0).round() * 50.0),
+        ..none
     }
 }
 
@@ -727,5 +808,73 @@ mod tests {
         let tech = tx_bands(LicenseClass::Technician, BestMode::Ft8).unwrap();
         assert!(!tech.iter().any(|b| b == "20m"));
         assert!(tech.iter().any(|b| b == "10m"));
+    }
+
+    fn meteor_station() -> PathStation {
+        PathStation {
+            mygrid: MYGRID.into(),
+            prop_engine: "p533".into(),
+            power: propagation::AssumedPower {
+                watts: 100.0,
+                source: propagation::PowerSource::Default,
+                amplifier: false,
+            },
+            ant_gain_dbi: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_meteor_ask_names_its_band_and_no_mode_is_one() {
+        assert_eq!(meteor_ask("Meteors 6m"), Some(MeteorBand::Six));
+        assert_eq!(meteor_ask("Meteors 2m"), Some(MeteorBand::Two));
+        for other in [
+            "FT8",
+            "FT4",
+            "CW",
+            "SSB",
+            "MSK144",
+            "Meteors",
+            "Meteors 70cm",
+            "",
+        ] {
+            assert_eq!(meteor_ask(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn meteors_give_no_answer_from_a_country_centre_or_under_300_km_and_say_which() {
+        let centre = place("EA8ABC", None, MYCALL, MYGRID, &[], None).unwrap();
+        assert!(not_too_close(centre.clone(), MYGRID).is_ok());
+        let why = for_meteors(centre, MYGRID).unwrap_err();
+        assert_eq!(why.code(), "meteorCentre");
+        let near = place("W1ABC", Some("FN31"), "K1XX", MYGRID, &[], None).unwrap();
+        let why = for_meteors(near, MYGRID).unwrap_err();
+        assert_eq!(why.code(), "meteorClose");
+        let far = place("W1ABC", Some("FM18"), "K1XX", MYGRID, &[], None).unwrap();
+        assert!(for_meteors(far, MYGRID).is_ok());
+    }
+
+    #[test]
+    fn a_meteor_answer_has_24_hours_from_this_one_and_nothing_of_the_hf_answer() {
+        let now = 1_804_689_234; // 2027-03-10 14:33:54 UTC
+        let at = place("K1ABC", Some("FM18"), MYCALL, MYGRID, &[], None).unwrap();
+        let v = meteor_answer(&meteor_station(), at, MeteorBand::Two, now);
+        assert_eq!(v.state, "answer");
+        assert!(v.answer.is_none() && v.power.is_none() && v.limit_km.is_none());
+        let m = v.meteor.unwrap();
+        assert_eq!((m.band, m.hours.len()), (MeteorBand::Two, 24));
+        assert_eq!(m.hours[0].unix, now - now % 3600);
+        assert_eq!(v.my_grid.as_deref(), Some(MYGRID));
+        assert_eq!(v.basis.unwrap().grid.as_deref(), Some("FM18"));
+    }
+
+    #[test]
+    fn past_one_trails_reach_the_view_says_how_far_and_what_the_limit_is() {
+        let at = place("K6XYZ", Some("DM13"), MYCALL, MYGRID, &[], None).unwrap();
+        let v = meteor_answer(&meteor_station(), at, MeteorBand::Six, 1_804_689_234);
+        assert_eq!(v.state, "meteorFar");
+        assert!(v.meteor.is_none());
+        assert!(v.km.is_some_and(|km| km > 3_500.0));
+        assert_eq!(v.limit_km, Some(2_200.0));
     }
 }

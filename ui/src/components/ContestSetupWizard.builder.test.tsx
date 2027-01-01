@@ -10,10 +10,11 @@
 // `preview_custom_contest`, `save_custom_contest`, …); the rules themselves are Rust's and pinned
 // there. These tests pin what the screen does with the answers.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { ContestSetupWizard } from './ContestSetupWizard'
+import { ContestSetupHost, ContestSetupWizard } from './ContestSetupWizard'
+import { __resetContestSetupAskForTests, askContestBuild } from './ContestSoon'
 import { cleanCustomDef, ftLine } from './CustomContestBuilder'
 import type { AppSnapshot, Settings } from '../types'
 import type { CustomContest, CustomContestDef, CustomContestPreview, FdRulesetDto } from '../api'
@@ -618,5 +619,21 @@ describe('the contest window echoes its UTC start on the local clock', () => {
     typeIn('Date (UTC)', '2027-03-06')
     typeIn('Start time (UTC)', '14:00')
     expect(echoOf(screen.getByLabelText('Start time (UTC)'))).toMatch(/^= \d\d:\d\d local/)
+  })
+})
+
+describe('the builder asked for from the Calendar screen', () => {
+  afterEach(__resetContestSetupAskForTests)
+  it('opens on the contest it was given, saves nothing by itself, and closing it ends the ask', async () => {
+    render(<ContestSetupHost />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => askContestBuild({ ...SPRINT, id: '', name: 'The DX Contest', exchange: [], window: { kind: 'once', start_utc: '2027-02-20T00:00Z', duration_hours: 48 } }))
+    await screen.findByRole('dialog', { name: 'Build your own contest' })
+    expect((screen.getByLabelText('Contest name') as HTMLInputElement).value).toBe('The DX Contest')
+    expect((screen.getByLabelText('Date (UTC)') as HTMLInputElement).value).toBe('2027-02-20')
+    expect(saved()).toEqual([])
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+    fireEvent.click(button('Cancel'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })

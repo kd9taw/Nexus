@@ -3823,6 +3823,7 @@ pub fn run_radio(engine: Arc<Mutex<Engine>>, mut cfg: RadioConfig) -> Result<(),
                 backend.capture_input(),
             ),
         );
+        cfg.rx_tap.set_raw_peak(backend.raw_peak());
     }
     crate::rxdsp::spawn(
         cfg.rx_tap.clone(),
@@ -9963,15 +9964,18 @@ impl RadioLoop {
             // The sound card back on the tap, unless it already has another source.
             if on_the_tap(&rx.ring) {
                 match backend.spectrum_tap() {
-                    Some((ring, rate)) => self.rx_tap.publish_card_with_origin(
-                        ring,
-                        rate,
-                        crate::receive_audio::ReceiveOrigin::from_open(
-                            self.remote_radio_id,
-                            &self.applied.audio_in,
-                            backend.capture_input(),
-                        ),
-                    ),
+                    Some((ring, rate)) => {
+                        self.rx_tap.publish_card_with_origin(
+                            ring,
+                            rate,
+                            crate::receive_audio::ReceiveOrigin::from_open(
+                                self.remote_radio_id,
+                                &self.applied.audio_in,
+                                backend.capture_input(),
+                            ),
+                        );
+                        self.rx_tap.set_raw_peak(backend.raw_peak());
+                    }
                     None => self.rx_tap.clear_card(),
                 }
             }
@@ -17391,6 +17395,7 @@ impl RadioLoop {
                                     backend.capture_input(),
                                 ),
                             );
+                            self.rx_tap.set_raw_peak(backend.raw_peak());
                         }
                         // ⚠️ AN OPEN IS NOT A RECOVERY — the banner stays up until the card
                         // DELIVERS. Clearing it here (which is what this did) reported success
@@ -22899,6 +22904,12 @@ impl RadioLoop {
             }
         }
 
+        // What the recordings have of this tick, REC's file (below) and the one of a logged contact (the
+        // engine's, with its feed): the live RX capture, and in RADEV2 the decoded voice, which is what
+        // the operator hears then.
+        let decoded = self.freedv.as_ref().and_then(|f| f.for_rec(captured.len()));
+        let recorded: &[f32] = decoded.as_deref().unwrap_or(&captured);
+
         // Voice keyer (phone): play a recorded message to the rig (PTT + 12 kHz mono
         // samples, drop PTT when played out — same TX path as the soundcard CW keyer),
         // and, while recording, accumulate the captured frame into the engine's buffer.
@@ -23139,11 +23150,6 @@ impl RadioLoop {
             // which streams it to a WAV (the header brought up to date ~1×/s, so an abnormal exit
             // still leaves a readable file) and closes the file on stop. What waits for the disk
             // is bounded, so a multi-hour QSO is too.
-            // In RADEV2 the operator hears the decoded voice, and that is what is written then.
-            let decoded = self
-                .freedv
-                .as_ref()
-                .and_then(|f| f.for_rec(qso_rec, captured.len()));
             match (qso_rec, self.qso_recording) {
                 (true, None) => {
                     if let Some(p) = qso_path {
@@ -23155,8 +23161,7 @@ impl RadioLoop {
                     // Otherwise always the shared RX tap: the QSO recording is the
                     // CONTACT, never the operator's mic (which may be live
                     // for a simultaneous voice-message recording).
-                    self.recordings
-                        .audio(id, decoded.as_deref().unwrap_or(&captured));
+                    self.recordings.audio(id, recorded);
                     // Safety auto-stop for a forgotten recording (mirrors the tune-carrier
                     // cap): the (false, Some) arm next pass finalizes the file.
                     if let Some(start) = self.qso_started_ms {
@@ -25514,6 +25519,7 @@ impl RadioLoop {
         self.aprs_on_air &= self.tx_until_ms.is_some();
         eng.set_aprs_on_air(self.aprs_on_air);
         eng.feed_rx_audio(&captured);
+        eng.keep_qso_audio(recorded);
         eng.freedv_tick();
         // JTTY's PSK Reporter spots join the batch the flush below sends ([`jtty_psk_reports`]).
         station
@@ -28147,6 +28153,7 @@ impl RadioLoop {
                                         power: None,
                                         exchange,
                                         serial_sent,
+                                        park: None,
                                     };
                                     let res = if n3_use_enter {
                                         tempo_net::n3fjp::push_qso_enter(&n3_host, n3_port, &push)
@@ -28833,7 +28840,14 @@ fn build_decode<'a>(
 ///   fourth after a bare `R` (`TO DE R GRID`, the NA VHF contest exchange), when that word is a
 ///   locator ([`is_spot_locator`]); a CQ goes with its locator or with none;
 /// - never a low-confidence decode, WSJT-X's `?` (an a-priori decode under 0.17 quality,
-///   lib/decoder.f90; `isLowConfidence`), and never our own signal heard back: a line holding
+///   lib/decoder.f90; `isLowConfidence`, :7567). On an a-priori Q65 line WSJT-X prints none
+///   (`q65_decoded`, lib/decoder.f90:1907-1953), so those are spotted. An a-priori JT65 line it
+///   makes only with "Enable VHF features" on and "Enable AP" ticked, which starts off
+///   (mainwindow.cpp:5461-5462, :13043, :1997); it marks it `a1` and up (lib/decoder.f90:1528-1532),
+///   which `DecodedText` takes off (decodedtext.cpp:58), and spots it. Nexus makes none: its JT65
+///   decoder gets no calls with VHF features off and has a-priori off with them on. A line
+///   another program sent marked (`Decode::NAP_UNTOLD`) is not spotted in any mode;
+/// - never our own signal heard back: a line holding
 ///   our base call and our grid's first four characters (:7568). WSJT-X tests that with no grid
 ///   set too, where an empty string is in every line; here it needs both;
 /// - WSPR never: WSJT-X sends it to WSPRnet (`postWSPRDecode`, :13419). FST4W as `CQ CALL GRID`
@@ -28850,8 +28864,15 @@ fn build_spot(
     time_secs: u32,
     me: (&str, &str),
 ) -> Option<Spot> {
-    // `> 0`: a line another program sent already marked (`Decode::NAP_UNTOLD`) is spotted.
-    if d.nap > 0 && d.low_confidence() {
+    // `> 0`: our own decoder's a-priori line, not one another program marked.
+    let wsjtx_marks_none = d.nap > 0
+        && matches!(
+            d.mode,
+            Some(
+                tempo_core::modes::ModeKind::Q65 { .. } | tempo_core::modes::ModeKind::Jt65 { .. }
+            )
+        );
+    if d.low_confidence() && !wsjtx_marks_none {
         return None;
     }
     let (mycall, mygrid) = me;

@@ -46,11 +46,34 @@ pub mod wwff;
 #[path = "../../../tempo-app/src/test_ports.rs"]
 mod test_ports;
 
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dxped::OperatorNeeds;
 use crate::engine::{PropagationEngine, PropagationSnapshot};
 use crate::model::{PathSpot, SpaceWx};
+
+/// The version of Nexus that is running, given once at start ([`set_app_version`]): this crate's
+/// own version is not it.
+static APP_VERSION: OnceLock<String> = OnceLock::new();
+
+/// Tell the fetchers which version of Nexus they ask for. The first call counts.
+pub fn set_app_version(version: &str) {
+    let _ = APP_VERSION.set(version.to_string());
+}
+
+/// What Nexus calls itself to every public feed: `Nexus/<version> (+https://hamradiotools.io)`. Its
+/// real name and version and its own page, so the people who run the feed know who asks and where
+/// to write; nothing about the operator or the computer. The account services (LoTW, eQSL, QRZ and
+/// the others) and RepeaterBook, which approved one fixed name, have their own.
+pub fn user_agent() -> String {
+    named(APP_VERSION.get().map(String::as_str))
+}
+
+fn named(version: Option<&str>) -> String {
+    let nexus = version.map_or("Nexus".to_string(), hrdlog::product);
+    format!("{nexus} (+https://hamradiotools.io)")
+}
 
 fn now_unix() -> i64 {
     SystemTime::now()
@@ -156,4 +179,62 @@ pub fn snapshot_with_spots(
     }
     .to_string();
     Ok(snap)
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn nexus_gives_its_name_its_version_and_its_page() {
+        assert_eq!(
+            named(Some("1.28.0-beta.1")),
+            "Nexus/1.28.0-beta.1 (+https://hamradiotools.io)"
+        );
+        // Not told its version, it says none rather than a wrong one.
+        assert_eq!(named(None), "Nexus (+https://hamradiotools.io)");
+        // It lands in a header line: nothing in the version can end it.
+        assert!(!named(Some("1.0\r\nX: 1")).contains(['\r', '\n']));
+    }
+
+    /// The services asked under the operator's own account or key, and RepeaterBook, whose approval
+    /// is for one fixed name: no public feeds.
+    const OWN_NAMES: [&str; 9] = [
+        "cloudlog.rs",
+        "clublog.rs",
+        "eqsl.rs",
+        "hamqth.rs",
+        "hrdlog.rs",
+        "lotw.rs",
+        "qrz.rs",
+        "repeaterbook.rs",
+        "wrl.rs",
+    ];
+
+    /// ⭐ Every public feed in this folder is asked under [`user_agent`]: each client built outside
+    /// the tests has it. A new fetcher that names itself otherwise, or not at all, is red here.
+    #[test]
+    fn every_public_feed_is_asked_under_the_same_name() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/live");
+        let (mut asked, mut wrong) = (0, Vec::new());
+        for entry in std::fs::read_dir(&dir).expect("src/live") {
+            let path = entry.expect("entry").path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if OWN_NAMES.contains(&name.as_str()) || name == "body.rs" {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("source");
+            let shipped = source.split("#[cfg(test)]").next().unwrap();
+            let count = |what: &str| shipped.matches(what).count();
+            // The pota.app spot post names itself on the request (`spot_request`).
+            let clients = count("Client::builder()") - usize::from(name == "pota.rs");
+            if count(".user_agent(super::user_agent())") != clients {
+                wrong.push(name);
+            }
+            asked += clients;
+        }
+        wrong.sort();
+        assert!(wrong.is_empty(), "another name, or none: {wrong:?}");
+        assert!(asked >= 24, "only {asked} clients: is the scan looking?");
+    }
 }

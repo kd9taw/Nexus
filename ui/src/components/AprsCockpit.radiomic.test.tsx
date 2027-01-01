@@ -148,6 +148,20 @@ describe('APRS while the radio has the mic', () => {
     expect(statusLine()).toBe(DE['aprs.status.radioHasMic'])
   })
 
+  it('says why the license locks transmit when the engine refuses the send for it', async () => {
+    const why = 'TX locked. CW only on this frequency. Phone starts at 144.100.'
+    vi.mocked(aprsSendBeacon).mockRejectedValueOnce('TX locked — this frequency is outside your license privileges')
+    vi.mocked(aprsSendMessage).mockRejectedValueOnce('TX locked — this frequency is outside your license privileges')
+    const radio = { dialMhz: 144.05, band: '2m', sideband: 'FM', txEnabled: true }
+    render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} radio={radio} lockWords={why} />)
+    await settle()
+    await sendBeacon()
+    expect(statusLine()).toBe(why)
+    await sendMessage()
+    expect(aprsSendMessage).toHaveBeenCalledTimes(1)
+    expect(statusLine()).toBe(why)
+  })
+
   it('sends as before when the radio does not have the mic', async () => {
     await cockpit(false)
     await sendBeacon()

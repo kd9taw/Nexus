@@ -3,6 +3,7 @@ import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import type { AppSnapshot, ArrivalOutlook, BandChannel, ExperienceLevel, KpForecast, LoggedQso, ModeRequest, Settings, SourceKind, Tier } from './types'
 import { useRadioArmed, useRadioOnAir } from './features/widgets/boardLocks'
+import { txOtherDialWords } from './features/txOtherDial'
 import { useShownReceiver } from './shownReceiver'
 import { isOnAir } from './types'
 import { rigModeTransition, RIG_MODE_BY_VIEW, type RigMode } from './rigModeForView'
@@ -182,6 +183,7 @@ import { SatellitesView } from './components/SatellitesView'
 import { ENTRY_SETTLE_MS } from './components/LogEntry'
 import { RadioProgView } from './components/RadioProgView'
 import { ReportCardView } from './components/osn/ReportCardView'
+import { CalendarView, type CalendarPick } from './components/CalendarView'
 import { MemoriesView } from './components/MemoriesView'
 import { ConditionsScreen } from './components/ConditionsScreen'
 import {
@@ -590,7 +592,8 @@ function App() {
   // The card a call menu opens starts on the mode the radio is in (features/bestTimesAsk). Here, with
   // the snapshot and ahead of every early return, so the hook order never changes.
   const radioModeForBestTimes = radioModeOf(snap)
-  useEffect(() => noteRadioMode(radioModeForBestTimes), [radioModeForBestTimes])
+  const radioBandForBestTimes = snap?.radio.band ?? null
+  useEffect(() => noteRadioMode(radioModeForBestTimes, radioBandForBestTimes), [radioModeForBestTimes, radioBandForBestTimes])
   // Night (Settings ▸ Appearance ▸ Theme): App is its one writer. Auto goes by the sun at the
   // station's grid square, which arrives with the snapshot — until then Auto has no grid and stays off.
   const { night, setNight, gridKnown: nightGridKnown } = useNight(snap?.mygrid ?? '')
@@ -3239,6 +3242,8 @@ function App() {
   // operator box answers by taking the caret. Only the view changes. A key in a log line leaves the
   // station's mode as it is, so the FT8/FT4 role `handleView` enters on the way in is not touched.
   const [operatorAsk, setOperatorAsk] = useState(0)
+  // The contest a reminder's press opens the Calendar screen on.
+  const [calendarAt, setCalendarAt] = useState<CalendarPick | null>(null)
   useOperatorBoxAsk(() => {
     setView('fieldDay')
     setOperatorAsk((n) => n + 1)
@@ -4735,6 +4740,13 @@ function App() {
         </main>
       )
       break
+    case 'calendar':
+      workspace = (
+        <main className="layout single">
+          <CalendarView at={calendarAt} onPopOut={() => void openPanelWindow('calendar')} />
+        </main>
+      )
+      break
     case 'card':
       workspace = (
         <main className="layout single">
@@ -4790,7 +4802,7 @@ function App() {
               <Waterfall
                 stripRef={tempoWfRef}
                 zoomKey="nexus.waterfall.tempo.zoom"
-                transmitting={snap.radio.transmitting}
+                transmitting={snap.radio.transmitting || snap.radio.tuning}
                 passbandHz={snap.radio.filterWidthHz ?? null}
                 passbandMode={snap.radio.rigMode || snap.radio.sideband}
                 rxOffsetHz={snap.radio.rxOffsetHz}
@@ -4799,7 +4811,7 @@ function App() {
                 onTune={handleTune}
                 paletteScope={FT_PALETTE_SCOPE}
                 markerWidthHz={ftMarkerWidthHz}
-                txBlanks // FT surface — a 13 s over may go dark; see the prop's doc.
+                txHolds // a timed over, as FT's: the picture stands still through it; see the prop's doc.
               />
             }
             stations={stationsPanel}
@@ -4892,6 +4904,12 @@ function App() {
     onOpenGuide: () => setShowGuide(true),
     onOpenWalk: () => setShowWalk(true),
     onOpenReport: () => setReportAsk({}),
+    onOpenCalendar: features.isOn('calendar')
+      ? (at) => {
+          setCalendarAt(at)
+          handleView('calendar')
+        }
+      : undefined,
     onOpenSettings: openSettingsAt,
     pluggedIn: pluggedIn ?? undefined,
     now: {
@@ -5080,6 +5098,7 @@ function App() {
               onOpenGuide={() => setShowGuide(true)}
               onOpenWalk={() => setShowWalk(true)}
               onOpenServices={() => openSettingsAt('confirmations')}
+              onOpenRxGain={wizardAsks ? undefined : () => openSettingsAt('audio')}
               askExperience={wizardAsks}
               rerun={!wizardAsks}
               plugIn={plugInSetUp}
@@ -5357,6 +5376,7 @@ function App() {
               active={effectiveView === 'aprs'}
               onTune={handleAprsTune}
               radio={snap.radio}
+              lockWords={txOtherDialWords(snap.radio)}
               // FT's TX cluster (2026-10-01): APRS's TX On/Off moved into it, and it gained
               // Stop TX (halt_tx, the stop its Esc sends). Tune and ATU only when the rig reports a
               // tuner — there is nothing to tune a 2 m FM antenna against otherwise.

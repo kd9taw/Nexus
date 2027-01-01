@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
-// "AN AMPLIFIER NEXUS CAN'T READ IS INLINE: LOG MY STATION POWER" (#534). Nexus logs the power the
-// radio measures, which behind an amplifier it cannot read (an IC-PW2 behind an IC-7300) is only
-// the drive. A per-radio switch, off by default, beside Station power on the Digital tab; it saves
-// with the radio's other per-radio settings. LOGGING ONLY — the engine side (what TX_PWR a contact
+// "POWER LOGGED WITH EACH CONTACT" (#534, #817). Nexus logs the power the radio measures, which behind
+// an amplifier it cannot read (an IC-PW2 behind an IC-7300) is only the drive, and on SSB follows the
+// voice. A per-radio choice, Measured by default, beside Station power on the Power and safety page; it
+// saves with the radio's other per-radio settings. LOGGING ONLY — the engine side (what TX_PWR a contact
 // gets) is pinned in engine.rs, and nothing here touches RF power.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
@@ -133,15 +133,15 @@ async function clickSave() {
   await saveAll()
 }
 
-describe('log my Station power with an amplifier inline', () => {
-  it('sits beside Station power, off by default, and saves on', async () => {
+describe('the power logged with each contact', () => {
+  it('sits beside Station power, Measured by default, and saves My Station power', async () => {
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
-    const sw = await screen.findByRole('switch', { name: /can't read is inline: log my Station power/ })
-    expect(sw.getAttribute('aria-checked')).toBe('false')
-    expect(sw.closest('.settings-field')!.textContent).toMatch(/Logging only/)
-    fireEvent.click(sw)
-    expect(sw.getAttribute('aria-checked')).toBe('true')
+    const pick = (await screen.findByRole('combobox', { name: 'Power logged with each contact' })) as HTMLSelectElement
+    expect(pick.selectedOptions[0].textContent).toBe('Measured')
+    expect(pick.closest('.settings-field')!.textContent).toMatch(/Logging only/)
+    fireEvent.change(pick, { target: { value: 'station' } })
+    expect(pick.selectedOptions[0].textContent).toBe('My Station power')
     await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const calls = api.get('setSettings').mock.calls

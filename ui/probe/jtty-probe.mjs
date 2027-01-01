@@ -16,6 +16,9 @@
 // (the keys, Set ▾'s tools, the log box and its prompt) must be reached by that scroll, on screen and topmost, and the
 // send line, the keep row, must stand where it is (Live and Esc Stop on screen unscrolled).
 //
+// IN A CONTEST the keys carry the exchange they send (`%H 2O WI`, src/probe/jtty.tsx `contest=1`): F2's and F8's
+// captions must be whole at every CORE screen, and every part still on screen.
+//
 // THE CONTROL, run every time: the same page at a mid laptop (1440×900, where every part is on screen) with a
 // box laid over Messages and over Log QSO. Both must come back NOT on screen, and everything else still on
 // screen; if not, the check cannot fail and the probe says so instead of passing.
@@ -83,6 +86,15 @@ try {
         console.error(`jtty-probe: RED at ${size.name} (${query}) — a part is clipped, covered or missing (see "seen")`)
         code = code || 1
       }
+    }
+  }
+  for (const row of SIZES.filter(([, zoom]) => zoom === 1).filter(([, , reach]) => !reach)) {
+    const m = await measure(row, 'edit=0&contest=1')
+    console.log(`jtty-probe: in a contest, window ${nameOf(row)}: ${JSON.stringify(m)}`)
+    const whole = (i, text) => m?.captions[i]?.text === text && m.captions[i].whole
+    if (!m || !Object.values(m.seen).every(Boolean) || !whole(1, '%H 2O WI') || !whole(7, '2O WI')) {
+      console.error(`jtty-probe: RED at ${nameOf(row)} in a contest — F2 or F8 does not show the exchange whole, or a part is off screen`)
+      code = code || 1
     }
   }
   const ctl = SIZES.find(([s]) => s.name === CORE[1].name)

@@ -380,7 +380,7 @@ The panes you can assign:
 | Kp outlook | NOAA's three-day planetary-K forecast as bars, the measured hours solid and the forecast hollow, with when a storm is expected to start or settle |
 | Path over the day | the selected station's path through the 24 UTC hours: per band, how well the model expects the short and long path to work and which way around it favors (an **L** marks an hour for the long path; **Best**, **Short path** and **Long path** above the strip choose what it shows), the MUF ceiling, the gray line and the Kp ribbon; click an hour to move the 2-D map to it |
 | Paths to the regions | the same strip for ten DX regions, and for North America too when your grid is outside it, each on its best band (▸ for every band), the regions you need or have worked most first |
-| Best times | type a call (or a grid square) and see whether you can work it now and on which band, then the next good windows over the coming day, the days this week a Kp forecast reaches the path, and a band × hour chart. It says what the answer rests on: the station's grid and where Nexus got it, or only its country's center |
+| Best times | type a call (or a grid square) and see whether you can work it now and on which band, then the next good windows over the coming day, the days this week a Kp forecast reaches the path, and a band × hour chart. It says what the answer rests on: the station's grid and where Nexus got it, or only its country's center. Its **Meteors** choice gives the best hours and the heading for meteor scatter on 6 m and 2 m |
 | Reach by band | where your signal lands on each band right now, and the skip zone it passes over: one bar per band, starting where that band's first hop comes down, with a sentence naming the close-in band. Every bar ends where one hop does, which is the same on every band and is not where the band stops (a second hop goes on). The same rings are the map's **Reach from here** layer. It is modeled from the nearest ionosondes' own readings and covers the first hop only: no second hop, no E layer and no absorption, so a band the band advice calls closed is shown closed |
 | Rate | while a contest runs: whether your rate is holding, falling or climbing (your last ten contacts against the last 60 minutes), the contest strip's own score line, the scoreboard's rate figures, and a bar for each ten minutes of the last two hours. It reads the contest log and counts nothing itself |
 | Available now | while a contest runs: what the spots would add, band by band (the stations you have not worked and the multipliers they would give you), with the richest band marked and the stations that would add a multiplier listed. Dupes and multipliers are judged by the contest's own rules, exactly as the Spots board's DUPE and MULT tags are; a multiplier only your call history predicts is tagged MULT? and not counted |
@@ -406,7 +406,7 @@ The panes you can assign:
 | Measured MUF | real ionosonde MUF measurements |
 | Satellite Passes | next amateur-satellite passes over your grid |
 | Rotor | rotator control + compass, and the elevation on an az/el rotator (appears once a rotctld is configured) |
-| Contests | upcoming HF and VHF contests from the WA7BNM calendar, grouped as on now, soon, this week and later; the calendar's name under the list opens its site. Nexus asks the calendar for its list once a day (once an hour while it gets none) and keeps the last one, so it is there without internet too, for up to ten days |
+| Contests | upcoming HF and VHF contests from the WA7BNM calendar, grouped as on now, soon, this week and later; the calendar's name under the list opens its site. Nexus asks the calendar for its list once a day (once an hour while it gets none) and keeps the last one, so it is there without internet too, for up to ten days. [Events ▸ Calendar](contest-calendar.md) is the screen with contest dates Nexus works out itself |
 | Band Scope | a live spectrum of your radio's passband, band noise and signals at a glance; flat while the radio's audio is not reaching Nexus |
 | Amplifier | your linear's own readings (appears once an amplifier is configured) |
 | Clock | UTC and local time in large digits, the date, and today's sunrise and sunset at your grid |
@@ -817,7 +817,8 @@ hard, it says "Not now". The chart and the later windows are not changed.
 It never gives a percentage, and it never promises that the station is on the air. One line says
 when the Spots board last saw them. That line comes from spots Nexus already has and changes no
 ranking. Bands your license does not let you transmit on in that mode are left out of the answer
-and dimmed in the chart. VHF and up are not predicted.
+and dimmed in the chart. In these four modes VHF and up are not predicted. For meteor scatter on 6 m
+and 2 m, choose **Meteors** (below).
 
 In a wide box the band-by-hour chart sits beside the answer, and in a narrow one it goes below.
 Above the chart, **Best**, **Short path** and **Long path** choose which way around it shows:
@@ -835,6 +836,49 @@ The card's **See full day** opens Conditions in its own window with this call, s
 screen and its Stop TX stay where they are. If you have removed the box from that window's layout,
 See full day puts it back.
 Nothing in the box or the card transmits.
+
+### Find the best hours for meteor scatter
+
+Beside FT8, FT4, CW and SSB, the **Best times** box has a fifth choice, **Meteors**, with **6m** and
+**2m** next to it. Type a call or a grid as before. With your radio in MSK144, the box and the card start
+on Meteors. Otherwise they open as they always did. The band starts on 2m if your radio is on 2 m, and
+on 6m if it is anywhere else.
+
+The answer covers the 24 hours from now:
+
+- **The distance.** About 500 to 1,600 km is good. A shorter path needs the beam lifted, because the
+  trails are high. A longer one is slow and needs a low, clear take-off.
+- **The hours.** This hour, the best hours and the poorest, in UTC and in your own time. Each hour is
+  compared with the best hour of the same day: one of the best, good, fair or poor.
+- **The side and the heading.** A meteor trail only works where it lies like a mirror between the two
+  stations, and that is usually to one side of the direct line. The answer names the side with more of
+  the trails and the hour it changes. It says "Point straight at them" unless turning both beams would
+  add a quarter or more. Then it gives both headings. A turn helps only if the other station turns too.
+- **The shower.** Within about a day of a big shower's peak, its name and its own hours on this path.
+  Big means that the meteor calendar gives it 10 or more meteors an hour and a firm date for its peak.
+  The hours are often not those when the shower stands highest, because meteors from overhead give
+  little.
+
+In the box, a bar for each UTC hour shows the whole day, with the side under it. Point at a bar to read
+its hour. The card beside a call has the distance, the hours, the side and the heading.
+
+There is no answer under 300 km, where a trail is nearly overhead, nor beyond what one trail can span:
+about 2,200 km on 6 m and 2,100 km on 2 m. There is none either if Nexus knows only the station's
+country, because a heading from the center of a country would be wrong. Look the station up or type
+its grid.
+
+**Honest limits.** This is a forecast from geometry and the meteor calendar. Nothing in it was heard on
+the air, and it has not been checked against real contacts, only against published descriptions of when
+and where meteor scatter works. It never says how many pings to expect. It takes a small beam 10 m up
+at both ends, so it is too gloomy about the longest 6 m paths for a better station. Do not compare two
+days or two seasons with it: it does not know how many meteors a day brings. South of the equator it is
+less sure, because its figures for the southern sky mirror those measured in the north.
+
+Nexus never turns your rotator for this and sends the heading nowhere: you turn the beam yourself.
+
+The method follows Recommendation ITU-R P.843, with the everyday meteor sources from M. Campbell-Brown
+(Icarus 196, 2008) and the showers from the International Meteor Organization's 2027 Meteor Shower
+Calendar.
 
 ### Choose the prediction engine
 

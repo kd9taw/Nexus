@@ -202,7 +202,7 @@ const VIEW_ENTRY = /^nexus\.spots\.[A-Za-z]+$/
  *  and means to keep. The rest stay for the run, each for a reason: the search and sort are the question of the
  *  moment, and a search term left over from yesterday would hide nearly the board with no chip to show for it;
  *  Heard on my continent and Hide worked are on again next launch by the operator's choice (how far back Hide
- *  worked reaches is kept: `WORKED_WINDOW`); the state and
+ *  worked reaches is kept: `WORKED_WINDOW`), and the zone filters beside them go with Heard on my continent; the state and
  *  spotted-from chips offer only what the feed holds at launch, so a remembered one would have no chip, and
  *  spotted-from also narrows the Pounce alert, which should not change because a run from last week said so.
  *  My privileges has no such reason against it; it stays for the run only because nobody has asked otherwise. */
@@ -390,6 +390,10 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // DEFAULT ON, and the count of what it hides is printed beside it — a filter that removes
   // rows silently is how "my spots disappeared" becomes an unanswerable report.
   const [localOnly, setLocalOnly] = useSessionState('nexus.spots.localOnly', true, host)
+  // #811: the same question of my own CQ zone and my own ITU zone. OFF until pressed: a zone is a small place, and
+  // most boards would be all but empty.
+  const [cqZoneOnly, setCqZoneOnly] = useSessionState('nexus.spots.cqZoneOnly', false, host)
+  const [ituZoneOnly, setItuZoneOnly] = useSessionState('nexus.spots.ituZoneOnly', false, host)
   // Hide worked (operator decision 2026-09-17): a station already in the log is not what an
   // operator is scanning this board for. DEFAULT ON, like the locality chip, and for the same
   // reason it prints its count: what it hides has to be visible and one click away.
@@ -489,6 +493,8 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     (allowModes ? availableModes.some((m) => !shownModes.includes(m)) : hiddenModes.length > 0) ||
     licensedOnly ||
     localOnly ||
+    cqZoneOnly ||
+    ituZoneOnly ||
     hideWorked ||
     states.length > 0 ||
     spotterConts.length > 0 ||
@@ -519,6 +525,8 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       // The privilege, band, state and search rules are the Needed board's too (spotFilters.ts).
       if (!privilegeOk(licensedOnly, s.licensed)) return false
       if (localOnly && s.spotterLocal === false) return false
+      if (cqZoneOnly && s.spotterInMyCqZone === false) return false
+      if (ituZoneOnly && s.spotterInMyItuZone === false) return false
       const mode = s.submode ?? s.mode
       if (allowModes ? !shownModes.includes(mode) : hiddenModes.includes(mode)) return false
       const bandIn = bandOk(shownBands, s.band)
@@ -582,7 +590,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       return c * dir
     })
     return { rows: filtered, onHidden, workedHidden: worked, bandCounts: facet }
-  }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, hideWorked, workedWindow, needsByCall, watchOf, hides.entries, hides.scoped, keptBands, my, showHiddenBands])
+  }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, cqZoneOnly, ituZoneOnly, hideWorked, workedWindow, needsByCall, watchOf, hides.entries, hides.scoped, keptBands, my, showHiddenBands])
 
   // Looked for in the whole feed, not in the rows shown: while a filter hides the row, no other takes its mark.
   const lastWorked = useSyncExternalStore(subscribeWorkedSpot, () => workedSpot)
@@ -794,6 +802,26 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
               ? t('spots.filter.local.hidden', { count: farHidden })
               : t('spots.filter.local.label')}
           </button>
+          {(
+            [
+              ['CQ', cqZoneOnly, setCqZoneOnly, 'spotterInMyCqZone'],
+              ['ITU', ituZoneOnly, setItuZoneOnly, 'spotterInMyItuZone'],
+            ] as const
+          ).map(([zone, on, setOn, flag]) => {
+            const count = on ? spots.filter((s) => s[flag] === false).length : 0
+            return (
+              <button
+                key={zone}
+                type="button"
+                className={`np-chip${on ? ' active' : ''}`}
+                aria-pressed={on}
+                onClick={() => setOn((v) => !v)}
+                title={t('spots.filter.zone.title', { zone })}
+              >
+                {count > 0 ? t('spots.filter.zone.hidden', { zone, count }) : t('spots.filter.zone.label', { zone })}
+              </button>
+            )
+          })}
           {/* Hide worked + how far back it reaches. Same bargain as the chip above: on by
               default, and the count of what it is hiding is ON it, one click from coming back. */}
           <button
@@ -829,6 +857,8 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
                 setSpotterEntities([])
                 setLicensedOnly(false)
                 setLocalOnly(false)
+                setCqZoneOnly(false)
+                setItuZoneOnly(false)
                 setHideWorked(false)
               }}
               title={t('spots.filter.clear.title')}

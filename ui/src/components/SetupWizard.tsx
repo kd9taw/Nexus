@@ -16,7 +16,7 @@ import type { MessageKey } from '../i18n'
 import type { ProfileId } from '../features/profiles'
 import type { FeatureId, View } from '../features/registry'
 import { asksForModel, CopyUsbDetails, detectedName, detectedPair, detectedRows, detectedSide, detectedSound, fromAnotherRadio, isLikeness, keyedElsewhere, NEW_RADIO_BAUD, offersCat, soundOf, useDetectedPick, useLateSoundCard } from './detectedRigs'
-import type { AudioDevices, CatTestResult, DetectedRig, ExperienceLevel, ImportStats, Settings } from '../types'
+import type { AudioDevices, CatTestResult, DetectedRig, ExperienceLevel, ImportStats, RadioStatus, Settings } from '../types'
 import { EXPERIENCE_LEVELS, featurePreset, finishDefaults } from '../settings/experience'
 import {
   addRadio,
@@ -45,9 +45,11 @@ import { handsOffToRadioSetup, RADIO_COUNTS, showsServices, type RadioCount } fr
 import { KIT_FIELDS, type FinishPlan, type RadioKit } from '../settings/radioSetup'
 import { NO_CAT_PTT_MODELS, NO_CAT_PTT_TRANSCEIVERS } from '../rigFormChecks'
 import { ProveTxButton, SetupHealth } from './SetupHealth'
+import { LiveLevelMeter } from './LiveMeters'
+import { RxAdvice } from './RxAdvice'
 import { isValidGrid } from '../grid'
 import { IS_WINDOWS } from '../platform'
-import { findDaxDevices, isDaxPaired } from '../features/dax'
+import { findDaxDevices, flexClientServes, isDaxPaired } from '../features/dax'
 import { STARTER_PACKS, importPack } from '../features/packs'
 import { memoriesStore } from '../features/memories'
 import { TCI_DEFAULT_HOST, TCI_DEFAULT_PORT, TCI_RIG_MODEL, TCI_RIG_MODEL_NAME, tciProbeMessage, tciServerName } from '../tci'
@@ -99,7 +101,7 @@ interface Props {
     txEnabled: boolean
     tuning?: boolean
     txPower?: number | null
-  }
+  } & Partial<Pick<RadioStatus, 'transmitting' | 'txBusyReason' | 'rigKeyed' | 'rigMode'>>
   /** Apply goal profile(s) + modes + license + the station/rig draft, then navigate.
    * `license` is the class picked here, or null when it is the class the station already holds:
    * like the draft, an untouched wizard writes nothing. `experience` is the About-you answer given
@@ -147,6 +149,9 @@ interface Props {
   /** Open Settings ▸ Confirmations once the wizard finishes, if the operator asked for it beside
    * the logbook services (the switching-apps journey). Omitted ⇒ no offer is shown. */
   onOpenServices?: () => void
+  /** Open Settings ▸ Audio, where RX Gain is, from the receive level on the rig step. It closes the
+   * wizard as the way to Appearance does, so App gives it on a re-run only. Omitted ⇒ no button. */
+  onOpenRxGain?: () => void
   /** "Set it up" on the plug-in message: open on the rig step, with the device on this port filled in
    *  once the scan finds it (null: several, so the step alone). */
   plugIn?: { port: string | null } | null
@@ -249,7 +254,7 @@ type Lead = 'about' | 'look'
  * Settings ▸ re-open path acts as an editor. Built on the Radix [`Dialog`].
  * See feature-modularity.md §4.6.
  */
-export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, onSkip, onOpenGuide, onOpenWalk, onOpenServices, askExperience = false, rerun = false, plugIn, look, layoutChoice }: Props) {
+export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, onSkip, onOpenGuide, onOpenWalk, onOpenServices, onOpenRxGain, askExperience = false, rerun = false, plugIn, look, layoutChoice }: Props) {
   const [step, setStep] = useState(plugIn ? 1 : 0) // 0 station · 1 rig · 2 log · (3 layout, where asked) · the last: finish
   // THE LAYOUT STEP stands before the finish where it is asked, so the finish is the last step either way.
   const LAYOUT_STEP = layoutChoice ? 3 : -1
@@ -952,6 +957,21 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       : null
   const keyingMissing = asksKeying && keyingChoice == null
 
+  /** RE-RUN ONLY: a way on to a page of Settings closes the wizard, so it KEEPS what was edited on the
+   * station, rig, log and layout steps: the same write Finish makes (applyPicks: the draft, the licence
+   * class and the layout pick), without the last step's offers (packs, the guide, the walk), which this
+   * press never showed. Where Finish could not be pressed (a malformed grid, a radio with no keying
+   * picked) nothing is written and nothing is lost: the press goes to that step. */
+  const keepAndOpen = (open: () => void) => () => {
+    if (gridState === 'bad' || keyingMissing) {
+      setLead(null)
+      setStep(gridState === 'bad' ? 0 : 1)
+      return
+    }
+    applyPicks(preset.profiles, 'operate', preset.extraOn)
+    open()
+  }
+
   // The four steps in order. One key per step, read by the dot, its tooltip AND the progress
   // label, so a reworded step cannot end up saying two different things in one dialog.
   const layoutStep: { titleKey: MessageKey } = { titleKey: 'setup.steps.layout' }
@@ -1066,24 +1086,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       {onLook && (
         <WizardLook
           {...look}
-          // RE-RUN ONLY: the way on to Settings ▸ Appearance closes the wizard, so it KEEPS what was
-          // edited on the station, rig, log and layout steps: the same write Finish makes (applyPicks: the
-          // draft, the licence class and the layout pick), without the last step's offers (packs, the
-          // guide, the walk), which this press never showed. Where Finish could not be pressed (a
-          // malformed grid, a radio with no keying picked) nothing is written and nothing is lost: the
-          // press goes to that step.
-          onOpenAppearance={
-            look.onOpenAppearance &&
-            (() => {
-              if (gridState === 'bad' || keyingMissing) {
-                setLead(null)
-                setStep(gridState === 'bad' ? 0 : 1)
-                return
-              }
-              applyPicks(preset.profiles, 'operate', preset.extraOn)
-              look.onOpenAppearance?.()
-            })
-          }
+          onOpenAppearance={look.onOpenAppearance && keepAndOpen(look.onOpenAppearance)}
         />
       )}
 
@@ -1535,6 +1538,25 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
               </select>
             </label>
           </div>
+
+          {/* The receive level and what it asks for, under the card it is heard from. Over TCI, and
+              from the Flex itself, no sound card is heard. */}
+          {radio && !radio.audioError && rigConn !== 'tci' && !(settings && flexClientServes(settings) && settings.flexNativeAudio) && (
+            <div className="wizard-rxlevel">
+              <LiveLevelMeter label={t('settings.audio.rxLevel.meter')} variant="full" />
+              <RxAdvice
+                radio={radio}
+                model={rigModel ?? settings?.rigModel ?? 0}
+                card={`${audioIn} ${audioLabel(audioIn, 'input')}`}
+                instead={
+                  audioIn !== (settings?.audioIn ?? '')
+                    ? t('rxAdvice.notYet.test')
+                    : audioIn === '' ? t('rxAdvice.defaultInput') : null
+                }
+                onRxGain={onOpenRxGain && keepAndOpen(onOpenRxGain)}
+              />
+            </div>
+          )}
 
           <div className="wizard-detect">
             <button

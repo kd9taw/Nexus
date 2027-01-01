@@ -17,6 +17,13 @@ fn quiet() -> Times {
     }
 }
 
+/// Frames that the program has not answered yet.
+#[cfg(target_os = "linux")]
+pub(crate) fn unanswered(proc: &FreedvProc) -> usize {
+    let mut state = proc.shared.lock();
+    state.running().map_or(0, |run| run.unanswered.len())
+}
+
 /// Every number an operator meets.
 #[test]
 fn it_waits_1_5_and_30_seconds_and_no_more_often() {

@@ -14,7 +14,6 @@ use crate::solar_wind::{assemble, SolarWind};
 
 const MAG_URL: &str = "https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json";
 const PLASMA_URL: &str = "https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json";
-const UA: &str = "nexus-propagation/0.1 (+ham radio space weather)";
 
 fn get_json(c: &reqwest::blocking::Client, url: &str) -> Result<Value, String> {
     let resp = c
@@ -39,7 +38,7 @@ const WIND_REPLY_BYTES: u64 = 32 * 1024 * 1024;
 pub fn fetch_solar_wind() -> Result<SolarWind, String> {
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| e.to_string())?;
     let mag = get_json(&c, MAG_URL)?;

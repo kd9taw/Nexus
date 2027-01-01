@@ -567,8 +567,8 @@ pub trait AccountVault: Send + Sync {
 /// an enrolment's entry, its computer stayed in the book with no proof's age held to it. A save asks
 /// for this, so no writer saves without it.
 ///
-/// Taken before the book's own lock (`super::lan::book`): an enrolment takes the book's while it
-/// holds this one, and nothing that holds the book's takes this one (an expiry and a code pairing
+/// Taken before the book's own lock (`super::lan::book`): an enrolment and a list take the
+/// book's while they hold this one, and nothing that holds the book's takes this one (an expiry and a code pairing
 /// write the book first and let its lock go).
 pub struct DevicesHeld<'a> {
     _held: std::sync::MutexGuard<'a, ()>,

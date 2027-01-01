@@ -90,6 +90,7 @@ import {
 } from '../api'
 import { bandLabelForMhz, sidebandForQsy } from '../band'
 import { announce } from '../announce'
+import { toastRefusal, txOtherDialWords } from '../features/txOtherDial'
 import { pushToast, withErrorToast } from '../toast'
 import { drivesAnotherStation } from '../features/durableStore'
 import { showWhenDriving } from '../features/drivingRefusal'
@@ -1892,7 +1893,11 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
         packed.slug,
         idCarried,
         overlayCalls,
-      )
+      ).catch((e) => {
+        const radio = snapRef.current?.radio
+        toastRefusal(e, radio && txOtherDialWords(radio), { what: t('sstv.tx.send.failed') })
+        return null
+      })
     }, t('sstv.tx.send.failed')).then((s) => {
       if (s) {
         ownStop.current = false // a new picture: its end is said afresh
@@ -2147,10 +2152,9 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
               active={active}
               rowMs={50} // live band instrument — rig-scope cadence, not the FT slot default
               keepRowRemainder // even 50 ms rows, as RTTY's: 3 or 4 frames in turn, never always 4
-              // NO `txBlanks` — deliberately, do not add it. Scottie DX is ~4.5 minutes of
-              // continuous keying; the FT surfaces' dark band would scroll solid black for the
-              // whole transmission, which is exactly what field reports (2026-08-17) called
-              // "the waterfall stops". See the prop's doc in Waterfall.tsx.
+              // NO `txHolds` — deliberately, do not add it. Scottie DX is ~4.5 minutes of
+              // continuous keying, and a picture that stops for that long is exactly what field
+              // reports (2026-08-17) called "the waterfall stops". See the prop's doc in Waterfall.tsx.
               transmitting={snap?.radio.transmitting ?? false}
               passbandHz={snap?.radio.filterWidthHz ?? null}
               passbandMode={snap?.radio.rigMode || snap?.radio.sideband}

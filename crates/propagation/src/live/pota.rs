@@ -6,13 +6,12 @@ use std::time::Duration;
 
 use crate::pota::{parse_pota_spots, sota_spots_reply, OtaSpot};
 
-const UA: &str = "nexus-pota/0.1 (+ham radio parks/summits on the air)";
 const POTA_SPOTS_URL: &str = "https://api.pota.app/spot/activator";
 
 fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| e.to_string())
 }

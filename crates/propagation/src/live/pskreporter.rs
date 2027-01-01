@@ -42,7 +42,6 @@ const APPCONTACT: &str = "https://github.com/kd9taw/nexus";
 /// The most a reception-report answer is read to: XML rows of about 300 bytes each, so this is
 /// roughly a hundred thousand reports, well past a busy station's window.
 const REPORTS_REPLY_BYTES: u64 = 32 * 1024 * 1024;
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
 
 /// The most reports one query asks for (`rptlimit`), a ceiling on one answer. A thousand is two hundred reports a minute over a five-minute poll, far past a
 /// busy station's rate, and a few hundred kilobytes of XML; only a launch catch-up over many
@@ -130,7 +129,7 @@ pub fn fetch(mycall: &str, q: &Query) -> Result<Reply, String> {
     // fetch copies whichever template exists.
     let c = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .build()

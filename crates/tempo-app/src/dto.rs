@@ -44,6 +44,16 @@ impl GridRarity {
     }
 }
 
+/// When, and on which band and mode, a B4 station was last worked (#753): on this band where the
+/// mark says this band, on any where it says another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkedLast {
+    pub when_unix: u64,
+    pub band: String,
+    pub mode: String,
+}
+
 /// A station in the roster / presence list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +70,10 @@ pub struct Station {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// The contact behind that mark, for the chip's hover. Off the wire while not worked, and
+    /// while a contest is open: the roster's marks are then the contest's own dupes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_last: Option<WorkedLast>,
     /// Worked on the current band, but only before the B4 cutoff (`Settings::b4_since`), so
     /// `worked_band` is false. What a needed confirmation asks beside it (#350): needs go by the
     /// whole log. Off the wire while false.
@@ -280,6 +294,9 @@ pub struct DecodeRow {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// The contact behind that mark, for the chip's hover. Off the wire while not worked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_last: Option<WorkedLast>,
     /// Sender's DXCC entity name (country), resolved from the callsign. `None`
     /// unless a DXCC resolver is wired (always None in headless tests). DX chasers
     /// scan by country, so this rides on every decode + roster row.
@@ -903,7 +920,8 @@ pub struct JttyTxState {
     pub refusal: Option<String>,
     /// The Tx offset, Hz (WSJT-X's Tx spin box for JTTY).
     pub tx_hz: f32,
-    /// The contest serial number (`%E` / `%N`).
+    /// The serial number the next send carries (`%N`, and `%E` outside a contest): the contest
+    /// log's in a contest that sends one, else JTTY's own.
     pub serial: u32,
     /// JTTY audio is on the air.
     pub sending: bool,
@@ -923,8 +941,11 @@ pub struct JttyTxState {
     pub log_prompt: Option<JttyLogPrompt>,
     /// WSJT-X's "Message style": which of the two F-key sets F1-F8 send.
     pub style: crate::settings::JttyMessageStyle,
-    /// The eight templates F1-F8 send in that style (the keys' captions).
+    /// The eight templates F1-F8 send in that style: the messages Edit keys edits.
     pub fkeys: Vec<String>,
+    /// The keys' captions: the templates, in a contest with the exchange they send in place of
+    /// `%E`.
+    pub fkey_captions: Vec<String>,
 }
 
 /// WSJT-X's Log QSO prompt after a JTTY send starting "TU " goes out (`logQSOTimer`): whom the
@@ -2473,6 +2494,11 @@ pub struct RadioStatus {
     /// outside your license privileges". Skipped when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_mode_refusal: Option<DataModeRefusal>,
+    /// The lock is the US license where this radio transmits, and no reason above: whether it is the
+    /// mode, the band or the class, and the way out (`Engine::licence_lock_reason`). `tx_allowed` is
+    /// false with it. Skipped when `None`, so every other snapshot is byte for byte what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_lock_reason: Option<TxLockReason>,
     /// The rig is held on an FM channel at or above 29 MHz (`Engine::fm_channel`), so FM is
     /// commanded whatever the section's own policy says: in Phone, the FM channel kept from the
     /// SSTV screen. The Phone cockpit's AUTO reads FM from it. Skipped when false.
@@ -3006,6 +3032,101 @@ pub enum DataModeRule {
     FixedCentre,
 }
 
+/// Why the license locks transmit ([`RadioStatus::tx_lock_reason`]), for the one sentence every
+/// screen shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxLockReason {
+    pub why: TxLockWhy,
+    /// What the operator wants to send.
+    pub mode: TxLockMode,
+    /// What their class may send on this frequency instead.
+    #[serde(default)]
+    pub here: Vec<TxLockMode>,
+    /// A higher class may send more here than `here` names, so the sentence names the class.
+    #[serde(default)]
+    pub here_for_class: bool,
+    /// The class set in Settings.
+    pub class: crate::settings::LicenseClass,
+    /// The lowest class that may send this mode on this frequency. `None` = no class may.
+    #[serde(default)]
+    pub needs: Option<crate::settings::LicenseClass>,
+    pub way: TxLockWay,
+    /// The edge `way` names, MHz.
+    #[serde(default)]
+    pub way_mhz: Option<f64>,
+    /// That edge is the class's own: for an Extra the mode goes on past it.
+    #[serde(default)]
+    pub way_for_class: bool,
+    /// The signal that goes out is inside the class's segment, and the gate refuses it for this,
+    /// which it judges beside the signal. `None` = the signal itself is the reason.
+    #[serde(default)]
+    pub also: Option<TxLockAlso>,
+}
+
+/// What the gate judges beside the signal that goes out ([`TxLockReason::also`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockAlso {
+    /// The same signal on the upper side of the dial.
+    Usb,
+    /// …or on the lower one: RADEV2 is always USB, and below 10 MHz the gate checks LSB too.
+    Lsb,
+    /// The dial itself, where the soundcard keyer's tone stands beside it.
+    Dial,
+}
+
+/// What stands in the way ([`TxLockReason`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockWhy {
+    /// No class may send this mode here, an Extra included.
+    WrongMode,
+    /// No class may send anything here.
+    OutsideBands,
+    /// A higher class may send this mode here.
+    ClassTooLow,
+    /// The signal, or what the gate judges beside it, reaches past an edge of the class's own segment.
+    PastAnEdge,
+}
+
+/// The kinds of emission the US rules tell apart. RTTY, PSK and the FT modes are all `Digital`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockMode {
+    Cw,
+    Digital,
+    Phone,
+}
+
+/// The way out of the lock, by the class that is set ([`TxLockReason`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockWay {
+    /// The nearest segment for the mode on this band starts at `way_mhz`, above here.
+    StartsAt,
+    /// …or ends there, below here.
+    EndsAt,
+    /// Part of the signal is below `way_mhz`, where the segment starts.
+    TuneUp,
+    /// …or above it, where the segment ends.
+    TuneDown,
+    /// 60 m, digital: the whole signal on a channel or in the one segment.
+    SixtyMeters,
+    /// …phone: a channel's USB dial, or the segment.
+    SixtyPhone,
+    /// …CW: a channel's center, or the segment.
+    SixtyCw,
+    /// …CW by the soundcard keyer: the segment alone.
+    SixtySoundcardCw,
+    /// A Novice's or Technician's phone on 10 m: one sideband, 28.3 to 28.5 MHz.
+    TenMeterSsb,
+    /// The class has no segment for the mode on this band.
+    OtherBand,
+    /// This is no band.
+    PickABand,
+}
+
 /// serde default helper: TX drive defaults to 0.9.
 fn default_txlevel() -> f32 {
     0.9
@@ -3161,6 +3282,32 @@ pub struct MeterReadout {
     /// How often the S-meter moves, measured. Only while "Extra detail in the diagnostic log" is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<MeterStats>,
+}
+
+/// What the receive audio's level asks of the operator (`get_rx_level_advice`), judged by
+/// tempo-audio's `rxjudge`, whose header says where every limit comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RxLevelState {
+    /// Not listened long enough to say.
+    #[default]
+    Checking,
+    /// No sound at all: every sample zero, or none arriving.
+    Nothing,
+    Quiet,
+    Good,
+    Loud,
+    /// The sound card is at full scale.
+    Clipping,
+}
+
+/// The receive level's verdict. A token and a fact, not prose: the screen owns the words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RxLevelAdvice {
+    pub state: RxLevelState,
+    /// Too loud, or clipping, only through Nexus's own RX Gain: what the sound card delivers is not.
+    pub by_gain: bool,
 }
 
 /// Which way the receive S-meter is read: by a reader with its own connection, or by the radio
@@ -6589,6 +6736,7 @@ mod tests {
             presence: Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,

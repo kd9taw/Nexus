@@ -619,6 +619,12 @@ impl Lan {
         self.state.book.keep()
     }
 
+    /// Take out every computer with one of these pins, as [`Lan::revoke`] takes one out; not every
+    /// one need be paired (a browser never is). Whether they are out of the store too ([`take_out`]).
+    pub fn take_out(&self, pins: &[String]) -> bool {
+        take_out(&self.state.book, &self.state.authority, pins)
+    }
+
     /// Take out every computer enrolled on its own sign-in whose proof is past the offline age
     /// (`enrol`), as a removal at the shack takes it out, and then out of the LAN's device cache: it
     /// signs in again to come back. At launch before anything listens, and after each list the
@@ -699,6 +705,24 @@ fn release(authority: &Authority, devices: &[String]) {
 pub(super) fn tls_admits(operates: tls::Paired, book: &Arc<Book>) -> tls::Paired {
     let book = book.clone();
     Arc::new(move |pin: &[u8; 32]| operates(pin).or_else(|| book.logs(pin)))
+}
+
+/// [`Lan::take_out`]. `false` while the store may still list one: it has not been read yet, or did not
+/// take the change, which the next call writes again.
+fn take_out(book: &Book, authority: &Authority, pins: &[String]) -> bool {
+    let ids: Vec<String> = pins
+        .iter()
+        .filter_map(|pin| pairing::hex32(pin))
+        .map(|pin| device_id(&pin))
+        .collect();
+    let out: Vec<String> = ids.iter().filter(|id| book.forget(id)).cloned().collect();
+    release(authority, &out);
+    if !out.is_empty() || book.behind() {
+        let _ = book.keep();
+    }
+    // Asked of the book again: it may have been read from the store only since.
+    let paired = book.view(Instant::now()).devices;
+    !book.behind() && !paired.iter().any(|computer| ids.contains(&computer.id))
 }
 
 /// [`Lan::expire`]. A computer the book does not hold now (not read yet, or never in it) stays in the

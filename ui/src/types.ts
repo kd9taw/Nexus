@@ -563,6 +563,8 @@ export interface PathDay {
 export type Workability = 'Closed' | 'Marginal' | 'Fair' | 'Good' | 'Excellent'
 /** The mode a Best times answer is for. */
 export type BestMode = 'FT8' | 'FT4' | 'CW' | 'SSB'
+/** What a Best times answer can be asked for: a mode, or meteor scatter on one band. */
+export type BestChoice = BestMode | 'Meteors 6m' | 'Meteors 2m'
 /** A band and its word (`get_best_times`). */
 export interface BestBandWord {
   band: string
@@ -627,9 +629,44 @@ export interface BestBasis {
    *  because it is in another country (with an entity centre). */
   base?: string
 }
+/** One hour of a meteor-scatter answer. */
+export interface MeteorHour {
+  /** The top of the hour (unix seconds UTC). */
+  unix: number
+  /** Against the best of the 24, which is 100: the height of a bar, never printed. */
+  score: number
+  word: 'best' | 'good' | 'fair' | 'poor'
+  /** The side of the direct line with more of the trails, a compass octant. */
+  side: string
+  /** One of the shower's own hours on this path. */
+  shower?: boolean
+}
+/** Meteor scatter over the next 24 hours (`propagation::meteor`): geometry and the calendar. */
+export interface MeteorHours {
+  band: '6m' | '2m'
+  /** 24 entries, this hour first. */
+  hours: MeteorHour[]
+  /** How high the trails stand over the horizon this hour (degrees). */
+  lift: number
+  /** This hour's turn off the direct bearing and the two headings (degrees); absent: point straight. */
+  turn?: { off: number; you: number; they: number }
+  /** The shower near its peak; the hour its radiant is overhead, when that is none of its hours. */
+  shower?: { name: string; overheadUnix?: number }
+}
 /** `get_best_times`: an answer, or the code of a case with no answer. */
 export interface BestTimesView {
-  state: 'answer' | 'noGrid' | 'enterCall' | 'unplaceable' | 'sameEntity' | 'maritime' | 'you' | 'tooClose'
+  state:
+    | 'answer'
+    | 'noGrid'
+    | 'enterCall'
+    | 'unplaceable'
+    | 'sameEntity'
+    | 'maritime'
+    | 'you'
+    | 'tooClose'
+    | 'meteorClose'
+    | 'meteorCentre'
+    | 'meteorFar'
   call: string
   entity?: string
   basis?: BestBasis
@@ -638,6 +675,10 @@ export interface BestTimesView {
   km?: number
   bearing?: number
   answer?: BestTimes
+  /** The answer to a meteor ask, in place of `answer`. */
+  meteor?: MeteorHours
+  /** With `meteorFar`: the longest path one trail spans on the band. */
+  limitKm?: number
   engine: string
   engineFallback?: boolean
   power?: AssumedPower
@@ -1794,6 +1835,14 @@ export type ModeRequest =
   | 'fieldday-run'
   | 'fieldday-sp'
 
+/** When, and on which band and mode, a B4 station was last worked (#753): on this band where the mark
+ *  says this band, on any where it says another. */
+export interface WorkedLast {
+  whenUnix: number
+  band: string
+  mode: string
+}
+
 export interface Station {
   call: string
   grid: string | null
@@ -1806,6 +1855,8 @@ export interface Station {
   /** Worked before ON THE CURRENT BAND (and mode when b4MatchMode is set) — WSJT-X's
    * stronger CallBand scope, shown as the solid B4 chip; call-anywhere is the hollow one. */
   workedBand?: boolean
+  /** The contact behind that mark. Absent: not worked, a contest's own mark, or an older station. */
+  workedLast?: WorkedLast
   /** Worked on the current band, but only before the B4 cutoff (Settings b4Since), so `workedBand`
    *  is false. A needed confirmation asks it beside `workedBand`: needs go by the whole log. */
   workedBandEarlier?: boolean
@@ -2089,6 +2140,32 @@ export interface TxHold {
 
 /** The radio scope's delivery rate (`RadioStatus.scopeRate`). */
 export type ScopeRate = { sweepsPerSec: number; dropped: number; speed: 'slow' | 'mid' | 'fast' | null }
+
+/** Why the US license locks transmit where this radio transmits: an Extra blocked there too means the mode or the
+ *  band, otherwise it is the class. */
+export interface TxLockReason {
+  why: 'wrongMode' | 'outsideBands' | 'classTooLow' | 'pastAnEdge'
+  mode: TxLockMode
+  /** What the operator's class may send on this frequency instead. */
+  here: TxLockMode[]
+  /** A higher class may send more here than that. */
+  hereForClass: boolean
+  /** The class set in Settings. */
+  class: LicenseClass
+  /** The lowest class that may send this mode on this frequency; null = none. */
+  needs: LicenseClass | null
+  way:
+    | 'startsAt' | 'endsAt' | 'tuneUp' | 'tuneDown' | 'otherBand' | 'pickABand'
+    | 'sixtyMeters' | 'sixtyPhone' | 'sixtyCw' | 'sixtySoundcardCw' | 'tenMeterSsb'
+  /** The edge `way` names. */
+  wayMhz: number | null
+  /** That edge is the class's own: the mode goes on past it for an Extra. */
+  wayForClass: boolean
+  /** The signal that goes out is inside, and this, which the gate checks beside it, is not; null = the signal is the reason. */
+  also: 'usb' | 'lsb' | 'dial' | null
+}
+export type TxLockMode = 'cw' | 'digital' | 'phone'
+export type LicenseClass = 'novice' | 'technician' | 'general' | 'advanced' | 'extra' | 'open'
 
 export interface RadioStatus {
   dialMhz: number
@@ -2425,6 +2502,9 @@ export interface RadioStatus {
    *  MSK144's signal at its fixed 1500 Hz centre — and `mode` is the mode as picked ("Q65-30E").
    *  `txAllowed` is false with it. Absent otherwise. */
   dataModeRefusal?: { rule: 'tooWide' | 'tooFast' | 'fixedCentre'; mode: string } | null
+  /** The lock is the US license and no reason above: the mode, the band or the class, and the way out
+   *  (`features/txOtherDial.ts` has the words). `txAllowed` is false with it. Absent otherwise. */
+  txLockReason?: TxLockReason | null
   /** The rig is held on an FM channel at or above 29 MHz, so FM is commanded whatever the
    *  section's own policy says: in Phone, the FM channel kept from the SSTV screen. The Phone
    *  cockpit's AUTO reads FM from it. Absent when false. */
@@ -2938,7 +3018,8 @@ export interface JttyTxState {
   refusal: string | null
   /** The Tx frequency, Hz. */
   txHz: number
-  /** The contest serial number. */
+  /** The serial number the next send carries: the contest log's in a contest that sends one, else
+   *  JTTY's own. */
   serial: number
   /** JTTY audio is on the air. */
   sending: boolean
@@ -2960,8 +3041,11 @@ export interface JttyTxState {
   /** WSJT-X's "Message style": which of the two F-key sets F1-F8 send. Absent in an older
    *  fixture, which reads as Contest. */
   style?: JttyMessageStyle
-  /** The eight templates F1-F8 send in that style: the keys' captions. */
+  /** The eight templates F1-F8 send in that style: the messages Edit keys edits. */
   fkeys?: string[]
+  /** The keys' captions: the templates, in a contest with the exchange they send in place of `%E`.
+   *  Absent in an older fixture, which shows the templates. */
+  fkeyCaptions?: string[]
 }
 
 /** The Log QSO prompt after a JTTY "TU " send (`tempo_app::dto::JttyLogPrompt`). */
@@ -3529,6 +3613,14 @@ export interface SpectrumFrameWire {
   bins: number[]
 }
 
+/** What the receive audio's level asks of the operator (`get_rx_level_advice`): mirrors
+ *  tempo-app's `dto::RxLevelAdvice`. */
+export interface RxLevelAdvice {
+  state: 'checking' | 'nothing' | 'quiet' | 'good' | 'loud' | 'clipping'
+  /** Too loud, or clipping, only through Nexus's own RX Gain. */
+  byGain: boolean
+}
+
 /** Live meter readout (`get_meters`) — polled fast; lock-free backend-side, so a
  * CAT stall can never freeze it (unlike the snapshot, whose engine lock the radio loop holds
  * across blocking CAT). */
@@ -3632,6 +3724,8 @@ export interface DecodeRow {
   /** Worked before ON THE CURRENT BAND (and mode when b4MatchMode is set) — WSJT-X's
    * stronger CallBand scope, shown as the solid B4 chip; call-anywhere is the hollow one. */
   workedBand?: boolean
+  /** The contact behind that mark, as on a Station. */
+  workedLast?: WorkedLast
   /** Sender's DXCC entity name (country), resolved from the callsign. */
   country?: string | null
   /** Sender resolves to a DXCC entity never worked on ANY band — a true all-time new one (ATNO). */
@@ -4285,6 +4379,10 @@ export interface SpotRow {
   spotterConts?: string[]
   /** #174: the DXCC entity names of those voices, same order and rules. */
   spotterEntities?: string[]
+  /** #811: a voice for this spot is in the operator's own CQ zone, and in their own ITU zone. Optional and true
+   *  when it cannot be judged, as `spotterLocal`. */
+  spotterInMyCqZone?: boolean
+  spotterInMyItuZone?: boolean
   /** Set when this spot is a ONE-WAY transmission and so not workable: an NCDXF/IARU beacon
    * slot or a W1AW bulletin. Still displayed (an audible beacon is real propagation evidence)
    * but badged, and never painted with a need colour. Score suppression happens in the

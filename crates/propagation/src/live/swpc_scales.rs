@@ -9,7 +9,6 @@ use serde_json::Value;
 
 use crate::swpc_scales::{parse_alerts, parse_noaa_scales, AlertView, NoaaScalesView};
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio space weather)";
 const SCALES_URL: &str = "https://services.swpc.noaa.gov/products/noaa-scales.json";
 const ALERTS_URL: &str = "https://services.swpc.noaa.gov/products/alerts.json";
 
@@ -33,7 +32,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 fn builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .redirect(reqwest::redirect::Policy::none())
 }
 

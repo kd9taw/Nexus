@@ -17,8 +17,6 @@ use serde_json::Value;
 
 use crate::model::{SpaceWx, SpaceWxStamps};
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
-
 /// Penticton 10.7 cm flux, three readings a day, newest first.
 const SFI_URL: &str = "https://services.swpc.noaa.gov/json/f107_cm_flux.json";
 /// The 1-minute estimated planetary K-index, newest last.
@@ -49,7 +47,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 fn builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .redirect(reqwest::redirect::Policy::none())
 }
 
@@ -311,6 +309,36 @@ pub fn fetch_observed_ssn() -> Result<Vec<crate::solar_indices::ObservedSsn>, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a feed's server is sent, read off the wire: the request, Nexus's name, and what the HTTP
+    /// library adds by itself. Nothing about the operator or the computer.
+    #[test]
+    fn a_feed_is_sent_nexuss_name_and_nothing_else() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("http://{}/x", server.local_addr().expect("addr"));
+        let seen = std::thread::spawn(move || {
+            let (mut s, _) = server.accept().expect("a request");
+            let (mut head, mut b) = (Vec::new(), [0u8; 1]);
+            while !head.ends_with(b"\r\n\r\n") && matches!(s.read(&mut b), Ok(1)) {
+                head.push(b[0]);
+            }
+            let _ = s.write_all(&crate::live::body::ok_reply(b"[]"));
+            String::from_utf8(head).expect("text")
+        });
+        crate::live::set_app_version("9.9.9-beta.1");
+        get_text(&builder().build().expect("client"), &url).expect("the answer");
+        let head = seen.join().expect("the server");
+        let mut lines: Vec<(&str, &str)> = head
+            .trim_end()
+            .lines()
+            .filter_map(|l| l.split_once(": "))
+            .collect();
+        lines.sort_unstable();
+        let names: Vec<&str> = lines.iter().map(|l| l.0).collect();
+        assert_eq!(names, ["accept", "accept-encoding", "host", "user-agent"]);
+        assert_eq!(lines[3].1, "Nexus/9.9.9-beta.1 (+https://hamradiotools.io)");
+    }
 
     /// The raw minutes reach as far back as the flare chip reads them: whether the flux turned up
     /// since NOAA ended a flare, for an hour after the end, beside a newest sample up to 10

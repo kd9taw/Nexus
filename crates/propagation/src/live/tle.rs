@@ -42,7 +42,6 @@ use crate::sat::{self, Tle};
 
 const TLE_URL: &str = "https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle";
 const MIRROR_URL: &str = "https://hamradiotools.io/nexus/tles.json";
-const UA: &str = "nexus-propagation/0.1 (+https://hamradiotools.io; ham radio satellite tracking)";
 
 /// Refresh TTL against the MIRROR: 6 h ≈ 4 conditional GETs (mostly 304s) per
 /// install per day. The Celestrak leg has its own, stricter timing below.
@@ -132,7 +131,7 @@ impl std::fmt::Display for TleFetchError {
 pub fn fetch_tles() -> Result<Vec<Tle>, TleFetchError> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| TleFetchError::Network(e.to_string()))?;
     let resp = client
@@ -297,7 +296,7 @@ pub fn parse_mirror_manifest(json: &str) -> Result<MirrorManifest, serde_json::E
 pub fn fetch_tles_mirror(etag: Option<&str>) -> Result<TleMirrorFetch, TleFetchError> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .build()
         .map_err(|e| TleFetchError::Network(e.to_string()))?;
     let mut req = client.get(MIRROR_URL);

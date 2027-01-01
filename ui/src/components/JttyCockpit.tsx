@@ -61,6 +61,7 @@ import {
 } from '../api'
 import { bandLabelForMhz } from '../band'
 import { pushToast } from '../toast'
+import { refusalWords, toastRefusal, txOtherDialWords } from '../features/txOtherDial'
 import { pollSingleFlight } from '../singleFlight'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { t } from '../i18n'
@@ -443,11 +444,14 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     setDraft(draftRef.current)
     if (r.sent) setCommitted((c) => c + r.sent)
   }
+  const lockWords = snap ? txOtherDialWords(snap.radio) : undefined
+  const lockWordsRef = useRef(lockWords)
+  lockWordsRef.current = lockWords
   const sendWith = (f: () => Promise<JttySent | null>, fromBox: boolean) => {
     chain.current = chain.current
       .then(f)
       .then((r) => applySent(r, fromBox))
-      .catch((e) => pushToast(String(e), 'error'))
+      .catch((e) => toastRefusal(e, lockWordsRef.current))
   }
   // A live commit of each kind waits in the chain at most once: typing faster than the engine
   // answers queues one look at the box, not one per keystroke.
@@ -535,6 +539,8 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     if (Number.isFinite(v) && Math.round(v) !== txHz) commitTx(v)
   }
   const [serialDraft, setSerialDraft] = useState<string | null>(null)
+  // In a contest that sends a serial the contest log gives the number: the box shows it, and is not typed in.
+  const contestSerial = snap?.fieldDay?.sendsSerial === true
   const commitSerial = () => {
     if (serialDraft == null) return
     const v = Math.round(Number(serialDraft))
@@ -568,6 +574,8 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // press, so a key sends what it shows. Editing never sends.
   const style: JttyMessageStyle = tx?.style ?? 'contest'
   const fkeys = tx?.fkeys ?? FKEY_DEFAULTS[style]
+  // What the keys show: in a contest the exchange itself, as the engine sends it, in place of `%E`.
+  const captions = tx?.fkeyCaptions ?? fkeys
   const [editingKeys, setEditingKeys] = useState(false)
   editingRef.current = editingKeys
   const [keyDrafts, setKeyDrafts] = useState<Record<number, string>>({})
@@ -682,7 +690,12 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // The line under the dock: the transmitter's notice, else why a send would be refused right now
   // (the engine's words), else how to send. The first two stand in the keep row, because the operator
   // must be able to see why a send was refused while the dock is folded and its other rows scroll away.
-  const dockReason = tx?.notice ?? tx?.refusal ?? null
+  const dockReason = tx?.notice ?? (tx?.refusal ? refusalWords(tx.refusal, lockWords) : null)
+  // Pressed, the line is said whole in a pop-up.
+  const sayReason = () => {
+    if (tx?.refusal && !tx.notice) toastRefusal(tx.refusal, lockWords, { kind: 'info' })
+    else if (dockReason) pushToast(dockReason, 'info')
+  }
 
   const lines = jtty?.lines ?? []
   const allLines = useMemo(() => jttyAllPane(lines), [lines])
@@ -1011,6 +1024,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           <div className="cw-macros rtty-macros jtty-macros dock-fkeys" role="group" aria-label={t('jtty.macros.aria')}>
             {FKEY_NAMES.map((name, i) => {
               const template = fkeys[i] ?? ''
+              const caption = captions[i] ?? template
               return editingKeys ? (
                 <label key={name} className="jtty-fkey-edit">
                   <span className="cw-macro-key">{name}</span>
@@ -1037,10 +1051,10 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
                   className={`cw-macro${template.trim() ? '' : ' rtty-macro-empty'}`}
                   onClick={() => sendFkey(i + 1)}
                   disabled={!template.trim()}
-                  title={template.trim() ? t('jtty.fkey.title', { key: name, template }) : t('jtty.fkey.empty.title', { key: name })}
+                  title={template.trim() ? t('jtty.fkey.title', { key: name, template: caption }) : t('jtty.fkey.empty.title', { key: name })}
                 >
                   <span className="cw-macro-key">{name}</span>
-                  <span className="cw-macro-label">{template.trim() ? template : t('jtty.fkey.empty.label')}</span>
+                  <span className="cw-macro-label">{template.trim() ? caption : t('jtty.fkey.empty.label')}</span>
                 </button>
               )
             })}
@@ -1061,7 +1075,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
             />
     </>
   const jttyFixed = <>
-            <label className="jtty-serial" title={t('jtty.serial.title')}>
+            <label className="jtty-serial" title={contestSerial ? t('jtty.serial.contest.title') : t('jtty.serial.title')}>
               <span>{SERIAL_LABEL}</span>
               <input
                 className="settings-input jtty-serial-input"
@@ -1070,6 +1084,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
                 max={SERIAL_MAX}
                 step={1}
                 aria-label={t('jtty.serial.aria')}
+                disabled={contestSerial}
                 value={serialDraft ?? String(serial)}
                 onFocus={() => setSerialDraft(String(serial))}
                 onChange={(e) => setSerialDraft(e.target.value)}
@@ -1259,7 +1274,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
       </div>
     ) : null
     const note = dockReason ? (
-      <span className="jtty-dock-reason" role="status" title={dockReason} onClick={() => pushToast(dockReason, 'info')}>
+      <span className="jtty-dock-reason" role="status" title={dockReason} onClick={sayReason}>
         {dockReason}
       </span>
     ) : jtty?.notice ? (
@@ -1515,7 +1530,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           {sendBtn}
           {escStopBtn}
           {dockReason && (
-            <div className="psk-drive-hint jtty-dock-reason" role="status" title={dockReason} onClick={() => pushToast(dockReason, 'info')}>
+            <div className="psk-drive-hint jtty-dock-reason" role="status" title={dockReason} onClick={sayReason}>
               {dockReason}
             </div>
           )}

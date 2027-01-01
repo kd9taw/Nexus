@@ -90,7 +90,7 @@ describe('the call menus', () => {
     await waitFor(() => expect(card()!.textContent).toMatch(/Now: try 20m/))
     // The card has no transmit, tune or work control.
     for (const b of card()!.querySelectorAll('button'))
-      expect((b.textContent ?? '').trim()).toMatch(/^(FT8|FT4|CW|SSB|Look up|See full day|Use)$/)
+      expect((b.textContent ?? '').trim()).toMatch(/^(FT8|FT4|CW|SSB|Meteors|Look up|See full day|Use)$/)
   })
 
   it('put Best times first on a JS8 station row, and on no group row', () => {
@@ -168,6 +168,11 @@ describe('the card on its own', () => {
     act(() => noteRadioMode('CW'))
     act(() => openBestTimesCard('EA8ABC', anchor))
     await waitFor(() => expect(vi.mocked(api.getBestTimes).mock.lastCall?.[2]).toBe('CW'))
+    act(() => closeBestTimesCard())
+    // A radio in MSK144 on 2 m is noted as meteor scatter there.
+    act(() => noteRadioMode('Meteors 2m', '2m'))
+    act(() => openBestTimesCard('EA8ABD', anchor))
+    await waitFor(() => expect(vi.mocked(api.getBestTimes).mock.lastCall?.[2]).toBe('Meteors 2m'))
     act(() => closeBestTimesCard())
     act(() => noteRadioMode(null))
     act(() => openBestTimesCard('EA8XYZ', anchor))

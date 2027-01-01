@@ -55,7 +55,7 @@
 //! [`WRONG_PROOFS`]th wrong proof, whichever comes first. A computer that proves the code
 //! (`super::pairing`) is paired at once, with no second press. The code is kept nowhere but here
 //! and on the shack's screen.
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -283,6 +283,8 @@ pub struct Book {
     revision: watch::Sender<u64>,
     /// The same count, read without a lock ([`Book::revisions`]).
     revisions: AtomicU64,
+    /// Whether the store may not hold what memory holds ([`Book::behind`]).
+    behind: AtomicBool,
     /// One write to the store at a time. Never held with `kept` or `window`, and never on the
     /// path that refuses a computer: that is memory's.
     writing: Mutex<()>,
@@ -298,6 +300,7 @@ impl Book {
             serial: AtomicU64::new(0),
             revision: watch::Sender::new(0),
             revisions: AtomicU64::new(0),
+            behind: AtomicBool::new(true),
             writing: Mutex::new(()),
         }
     }
@@ -363,6 +366,7 @@ impl Book {
             Key::Absent => Some(Vec::new()),
             Key::Unread | Key::Locked => None,
         };
+        let unread = devices.is_none();
         if let Ok(mut kept) = self.kept.lock() {
             kept.key = key;
             kept.devices = devices;
@@ -370,6 +374,7 @@ impl Book {
             kept.log_removed = log_removed;
             kept.generation = kept.generation.wrapping_add(1);
         }
+        self.behind.store(unread, Ordering::SeqCst);
         self.revised();
     }
 
@@ -742,6 +747,12 @@ impl Book {
         gone
     }
 
+    /// Whether the store may still list a computer taken out of memory, or has lost those still
+    /// paired: it has not been read yet, or it did not take the last [`Book::keep`] as it was.
+    pub fn behind(&self) -> bool {
+        self.behind.load(Ordering::SeqCst)
+    }
+
     /// Write who is paired now to the store. If the store will not take it, its entry is deleted
     /// instead, so a restart admits nobody rather than a computer removed here. `Err` only when
     /// neither could be done.
@@ -750,6 +761,7 @@ impl Book {
             .writing
             .lock()
             .map_err(|_| "credentialStoreUnavailable")?;
+        self.behind.store(true, Ordering::SeqCst);
         // The log-removal marker first: whatever happens to the roles entry after, a key taken out
         // of the log stays out. Then the roles entry, on its own: an operate entry that does not
         // read must not keep a log role taken away from being written.
@@ -766,13 +778,17 @@ impl Book {
                 _ => return loggers,
             }
         };
-        let operators =
-            if !record.devices.is_empty() && self.vault.save_lan_devices(&record).is_ok() {
-                Ok(())
-            } else {
-                self.vault.remove_lan_devices()
-            };
-        operators.and(loggers)
+        let refused = !record.devices.is_empty() && self.vault.save_lan_devices(&record).is_err();
+        let operators = if refused || record.devices.is_empty() {
+            self.vault.remove_lan_devices()
+        } else {
+            Ok(())
+        };
+        let kept = operators.and(loggers);
+        // Refused and so deleted, the list is still to be written, for those who stay paired.
+        self.behind
+            .store(refused || kept.is_err(), Ordering::SeqCst);
+        kept
     }
 
     /// [`Self::keep`]'s half for the roles entry, by the same rule: written, or deleted when the

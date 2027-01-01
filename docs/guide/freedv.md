@@ -122,8 +122,8 @@ once, and one over lasts ten minutes at most.
   records the band as it is. While you transmit it records what the radio sends to the computer at that
   time, as in the other modes: on many radios nothing. RADEV2 can be switched on or off in the
   middle of a recording.
-- **Save a WAV per logged QSO** does not do this: in RADEV2 too it saves the radio's undecoded
-  signal, not the voice.
+- **Save a WAV per logged QSO** saves the same as REC: with RADEV2 on, the last minute before you log
+  has the decoded voice, and silence where no station is decoded.
 - **Listen in Nexus Remote** carries the band as the radio hears it, not the decoded voice.
 
 The rest of this page is about FreeDV's own app beside Nexus.

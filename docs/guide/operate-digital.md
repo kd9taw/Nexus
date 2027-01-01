@@ -113,7 +113,8 @@ annotations stock WSJT-X never had:
 
 - the **country / DXCC entity** name,
 - a **B4** chip when you've worked the call before (ever, this year, or since a date you pick in
-  [Settings ▸ Logbook](settings-reference.md#worked-before-b4--dupes)),
+  [Settings ▸ Logbook](settings-reference.md#worked-before-b4--dupes)); rest the pointer on it to
+  see when you last worked them, and on which band and mode,
 - **new-DXCC** and **new-grid** tags,
 - **CQ** and **YOU** badges,
 - **AP** / low-confidence markers,
@@ -417,7 +418,9 @@ use the canonical type numbers.
 With the **PSK Reporter** switch on, Nexus spots what WSJT-X spots. A decode is
 spotted when it is a CQ or carries the sender's grid, which goes with it; a report,
 a roger, a 73, free text, a low-confidence (`?`) decode and your own signal heard
-on another radio are not. Below 49 MHz a station is spotted once every five minutes
+on another radio are not. A Q65 decode is spotted with its `?` too: WSJT-X
+puts no `?` on those, and spots them. A decode that another program sent to Nexus
+already marked as uncertain is not spotted in any mode. Below 49 MHz a station is spotted once every five minutes
 however often you hear it; on 6 m and up, every decode is. WSPR is not sent to PSK
 Reporter (WSJT-X sends it to WSPRnet), and an FST4W beacon is spotted under its call
 with its grid. The spots go every five minutes, in packets of at most 952 bytes, the

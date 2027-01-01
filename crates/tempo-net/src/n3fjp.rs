@@ -116,6 +116,19 @@ pub struct N3fjpQso {
     /// contacts: set with SETSERIALNUMBER before ENTER, so N3FJP logs the number that
     /// went on the air rather than the next one in its own count.
     pub serial_sent: Option<u32>,
+    /// The other station's park (#814), for the general (ACLog) push. `None` emits nothing.
+    pub park: Option<N3fjpPark>,
+}
+
+/// The park a contact was made with. ACLog has no column named for it: N3FJP's own park setup
+/// (the POTA and WWFF answers of its FAQ) puts ADIF `SIG_INFO` in **Other1**, `fldOther1` here,
+/// and that is where its ADIF export takes `SIG_INFO` from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct N3fjpPark {
+    /// The reference, as logged ("US-1234").
+    pub number: String,
+    /// Its name, where the park list knows it.
+    pub name: Option<String>,
 }
 
 /// Which side of a contact an entry control's value comes from.
@@ -259,7 +272,14 @@ pub fn build_adddirect(q: &N3fjpQso) -> String {
     if !q.operator.is_empty() {
         s.push_str(&format!("<fldOperator>{}</fldOperator>", esc(&q.operator)));
     }
-    s.push_str("<fldComments>via Nexus</fldComments></CMD>");
+    let mut comments = "via Nexus".to_string();
+    if let Some(park) = &q.park {
+        s.push_str(&format!("<fldOther1>{}</fldOther1>", esc(&park.number)));
+        if let Some(name) = &park.name {
+            comments = format!("{}, {comments}", esc(name));
+        }
+    }
+    s.push_str(&format!("<fldComments>{comments}</fldComments></CMD>"));
     s
 }
 
@@ -564,6 +584,7 @@ mod tests {
             power: None,
             exchange: Vec::new(),
             serial_sent: None,
+            park: None,
         };
         let line = build_adddirect(&q);
         assert!(line.starts_with("<CMD><ADDDIRECT><EXCLUDEDUPES>TRUE</EXCLUDEDUPES>"));
@@ -598,12 +619,39 @@ mod tests {
             power: Some("100".into()),
             exchange: Vec::new(),
             serial_sent: None,
+            park: None,
         };
         let line = build_adddirect(&q);
         assert!(line.contains("<fldRstS>59</fldRstS>"));
         assert!(line.contains("<fldRstR>57</fldRstR>"));
         assert!(line.contains("<fldNameR>Scott</fldNameR>"));
         assert!(line.contains("<fldPower>100</fldPower>"));
+    }
+
+    /// #814: the park number goes where N3FJP's own park setup keeps SIG_INFO, its name in front
+    /// of the comment. A park the list cannot name leaves the comment as it was.
+    #[test]
+    fn a_park_goes_to_other1_and_its_name_to_the_comments() {
+        let mut q = fd_qso();
+        q.park = Some(N3fjpPark {
+            number: "US-4567".into(),
+            name: Some("Salt & Pepper State Park".into()),
+        });
+        let line = build_adddirect(&q);
+        assert!(line.contains("<fldOther1>US-4567</fldOther1>"), "{line}");
+        assert!(
+            line.contains("<fldComments>Salt &amp; Pepper State Park, via Nexus</fldComments>"),
+            "{line}"
+        );
+        q.park.as_mut().unwrap().name = None;
+        let line = build_adddirect(&q);
+        assert!(line.contains("<fldOther1>US-4567</fldOther1>"), "{line}");
+        assert!(
+            line.contains("<fldComments>via Nexus</fldComments>"),
+            "{line}"
+        );
+        q.park = None;
+        assert!(!build_adddirect(&q).contains("fldOther1"));
     }
 
     /// #106, the other direction: absent fields emit NOTHING — no empty tags — and
@@ -625,6 +673,7 @@ mod tests {
             power: None,
             exchange: Vec::new(),
             serial_sent: None,
+            park: None,
         };
         let line = build_adddirect(&fd);
         for tag in ["fldRstS", "fldRstR", "fldNameR", "fldPower"] {
@@ -666,6 +715,7 @@ mod tests {
             power: None,
             exchange: Vec::new(),
             serial_sent: None,
+            park: None,
         };
         let line = build_adddirect(&q);
         assert!(line.contains("<fldCall>A&amp;B&lt;C&gt;</fldCall>"));
@@ -688,6 +738,7 @@ mod tests {
             power: None,
             exchange: Vec::new(),
             serial_sent: None,
+            park: None,
         };
         let block = build_enter_sequence(&q);
         // Rig polls frozen for the whole sequence, then released.
@@ -735,6 +786,7 @@ mod tests {
             power: None,
             exchange: Vec::new(),
             serial_sent: None,
+            park: None,
         };
         let block = build_enter_sequence(&q);
         assert!(
@@ -804,6 +856,7 @@ mod tests {
             power: None,
             exchange: Vec::new(),
             serial_sent: None,
+            park: None,
         }
     }
 
@@ -941,6 +994,7 @@ mod tests {
                 ("TXTENTRYSTATE", "A&B".into()),
             ],
             serial_sent: Some(7),
+            park: None,
             ..fd_qso()
         };
         assert_eq!(
@@ -964,6 +1018,7 @@ mod tests {
             build_adddirect(&N3fjpQso {
                 exchange: Vec::new(),
                 serial_sent: None,
+                park: None,
                 ..q.clone()
             })
         );
