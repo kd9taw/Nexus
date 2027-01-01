@@ -33,8 +33,16 @@ pub(super) struct MemoryVault {
     written: Arc<Mutex<Vec<&'static str>>>,
     /// How long each save or removal of a remembered entry takes, in milliseconds.
     slow_ms: Arc<std::sync::atomic::AtomicU64>,
+    after: lan::tests::AfterWrite,
 }
 impl MemoryVault {
+    /// What the store holds now, in a store of its own.
+    fn copied(&self) -> Self {
+        Self {
+            values: Arc::new(Mutex::new(self.values.lock().unwrap().clone())),
+            ..Self::default()
+        }
+    }
     /// Whether the store refuses `entry`: every entry while `fail` is set, or this one alone.
     fn refuses(&self, entry: &str) -> bool {
         self.fail.load(Ordering::Relaxed) || self.refusing.lock().unwrap().contains(entry)
@@ -69,6 +77,9 @@ impl MemoryVault {
             .lock()
             .unwrap()
             .insert(name.into(), serde_json::to_string(value).unwrap());
+        if let Some(after) = &*self.after.lock().unwrap() {
+            after();
+        }
         Ok(())
     }
 }
@@ -93,6 +104,10 @@ impl vault::AccountVault for MemoryVault {
         _held: &vault::DevicesHeld<'_>,
         cache: &tempo_client::account::DeviceCache,
     ) -> Result<(), &'static str> {
+        // Refused alone, it is still read, as on a disk with no room.
+        if self.refuses("account-devices") {
+            return Err("credentialStoreUnavailable");
+        }
         self.save_account_entry("account-devices", cache)
     }
     fn devices_lock(&self) -> &Mutex<()> {

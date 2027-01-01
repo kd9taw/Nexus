@@ -669,11 +669,12 @@ fn cached(pin: String) -> CachedDevice {
 }
 
 /// ★ Each list the station hears sweeps the LAN's devices: one no longer listed as approved is
-/// taken out and its pin handed back; a cache kept for another station is dropped whole.
+/// taken out and its pin handed back; a cache kept for another station is dropped whole. Either only
+/// once the LAN has them out.
 #[test]
 fn each_list_sweeps_the_devices_kept_for_the_lan() {
     let store = Store::default();
-    assert_eq!(sweep(&[], &store, STATION, 50), Ok(vec![]));
+    assert_eq!(sweep(&[], &store, STATION, 50, |_| true), Ok(vec![]));
     let mut cache = DeviceCache::new(STATION);
     cache.keep(cached(pin_of("computerLan"))).unwrap();
     cache.keep(cached(pin_of("browser"))).unwrap();
@@ -683,14 +684,23 @@ fn each_list_sweeps_the_devices_kept_for_the_lan() {
     let browser_waiting = json!({"kind": "browser", "approved": 0, "publicKey": key("browser")});
     let rows = [computer_row(&token("computer")), browser_waiting];
     assert_eq!(
-        sweep(&rows, &store, STATION, 50),
+        sweep(&rows, &store, STATION, 50, |_| true),
         Ok(vec![pin_of("browser")])
     );
     let kept = store.device_cache().unwrap().unwrap();
     assert_eq!(kept.devices.len(), 1);
     assert_eq!(kept.devices[0].confirmed_at, 50);
+    // Not out of the LAN yet: the cache stays as it was, for the next list.
+    for station in [STATION, "another-station"] {
+        assert_eq!(
+            sweep(&[], &store, station, 60, |gone| gone
+                != [pin_of("computerLan")]),
+            Err("credentialStoreUnavailable")
+        );
+        assert_eq!(store.device_cache().unwrap(), Some(kept.clone()));
+    }
     assert_eq!(
-        sweep(&rows, &store, "another-station", 60),
+        sweep(&rows, &store, "another-station", 60, |_| true),
         Ok(vec![pin_of("computerLan")])
     );
     assert_eq!(

@@ -1051,6 +1051,8 @@ impl AccountVault for Holding {
 #[derive(Clone, Default)]
 struct HoldingLan {
     inner: LanStore,
+    /// Held with who is paired read, and the book's memory not holding them yet.
+    reads: Hold,
     saves: Hold,
 }
 impl LanVault for HoldingLan {
@@ -1061,7 +1063,9 @@ impl LanVault for HoldingLan {
         self.inner.save_lan_key(key)
     }
     fn lan_devices(&self) -> Result<Option<LanDevices>, &'static str> {
-        self.inner.lan_devices()
+        let read = self.inner.lan_devices();
+        self.reads.here();
+        read
     }
     fn save_lan_devices(&self, devices: &LanDevices) -> Result<(), &'static str> {
         self.saves.here();
@@ -1184,7 +1188,7 @@ fn an_enrolment_during_a_list_is_held_to_its_proofs_age() {
     beside(
         &vault.saves,
         move || {
-            account::sweep(&listed, &list, SERVICE_STATION, fixture_now()).unwrap();
+            account::sweep(&listed, &list, SERVICE_STATION, fixture_now(), |_| true).unwrap();
         },
         move || enrols(&into, &enrolling),
     );
@@ -1210,6 +1214,61 @@ fn an_enrolment_during_a_list_is_held_to_its_proofs_age() {
         !restarted.admits(&pin),
         "started again on its thirtieth day"
     );
+}
+
+/// ★ Removed on the web and signed in again on purpose, a computer stays: the lists that name it leave
+/// it in the book and in the device cache, held to its new proof. Also when the LAN's store had not
+/// taken the removal yet.
+#[test]
+fn a_computer_removed_on_the_web_that_signs_in_again_stays() {
+    let pin = tls::pin(&spki("computerLan"));
+    for refused in [false, true] {
+        let vault = holding(Vec::new());
+        let enrolment = enrolment_in(&vault, fixture_now);
+        let store = LanStore::holding(&fixture_key(), STATION, &[]);
+        let book = book_on(&store);
+        enrols(&book, &enrolment);
+        store.locked.store(refused, Ordering::SeqCst);
+        assert_eq!(hears(&[], &vault, &book).is_err(), refused);
+        enrolment.reread();
+        assert_eq!(on_the_lan(&book, &enrolment, &pin), None, "removed");
+        store.locked.store(false, Ordering::SeqCst);
+
+        enrols(&book, &enrolment);
+        for _ in 0..2 {
+            let gone = hears(&[approved(&key("computerLan"))], &vault, &book);
+            assert_eq!(gone, Ok(Vec::new()));
+            enrolment.reread();
+        }
+        assert!(on_the_lan(&book, &enrolment, &pin).is_some(), "back");
+        assert_eq!(cached_pins(&vault), vec![tempo_client::hex(&pin)]);
+        assert_eq!(book_on(&store).paired(&pin), book.paired(&pin), "stored");
+    }
+}
+
+/// ★ A list heard while the book is being read, as Nexus starts: the computer it no longer names is
+/// not in the book's memory yet. Its entry in the device cache stays, so the next list takes it out.
+#[test]
+fn a_list_beside_the_books_first_read_keeps_the_cache_entry_for_the_next() {
+    let pin = tls::pin(&spki("computerLan"));
+    let vault = holding(vec![kept(&pin, false, issued_at())]);
+    let store = HoldingLan {
+        inner: LanStore::holding(&fixture_key(), STATION, &[(&pin, "DESKTOP-7Q")]),
+        ..HoldingLan::default()
+    };
+    let book = Arc::new(Book::new(Arc::new(store.clone())));
+    let (reading, from, list) = (book.clone(), book.clone(), vault.clone());
+    beside(
+        &store.reads,
+        move || reading.load(),
+        move || {
+            let _ = hears(&[], &list, &from);
+        },
+    );
+    let left = (book.paired(&pin).is_some(), cached_pins(&vault).len());
+    assert_ne!(left, (true, 0), "its entry went first");
+    hears(&[], &vault, &book).unwrap();
+    assert_eq!((book.paired(&pin), cached_pins(&vault)), (None, Vec::new()));
 }
 
 /// What a writer of the device cache is given: the store, and the enrolment kept in it.
@@ -1248,7 +1307,7 @@ fn every_writer_of_the_device_cache_waits_for_one_held_between_its_read_and_its_
         (
             "a list's sweep",
             Box::new(move |vault: &Holding, _: &lan_enrol::Enrolment| {
-                account::sweep(&list, vault, SERVICE_STATION, fixture_now()).unwrap();
+                account::sweep(&list, vault, SERVICE_STATION, fixture_now(), |_| true).unwrap();
             }),
             vec![&q_hex, &r_hex, &enrolled],
         ),
@@ -1306,6 +1365,18 @@ fn every_writer_of_the_device_cache_waits_for_one_held_between_its_read_and_its_
     assert_eq!(cached, wanted, "each beside an enrolment");
 }
 
+/// A list as the controller hears it: each computer it no longer names taken out of `book` then out
+/// of the device cache.
+fn hears(
+    list: &[Value],
+    vault: &dyn AccountVault,
+    book: &Book,
+) -> Result<Vec<String>, &'static str> {
+    account::sweep(list, vault, SERVICE_STATION, fixture_now(), |gone| {
+        super::super::take_out(book, &Authority::default(), gone)
+    })
+}
+
 /// ★ A list never lands between an enrolment's entry in the device cache and its pairing in the
 /// book. The enrolment held in the book's write (its entry kept, the computer not yet paired), a
 /// list that does not name the computer (it enrolled after the list was asked for) waits for it,
@@ -1336,17 +1407,7 @@ fn a_list_never_lands_between_an_enrolments_cache_entry_and_its_pairing() {
         &store.saves,
         move || enrols(&into, &enrolling),
         move || {
-            // The list as the controller hears it: the sweep, then each computer it hands back
-            // taken out of the LAN (`Lan::revoke`: out of the book, then the store told).
-            let gone = account::sweep(&listed, &list, SERVICE_STATION, fixture_now()).unwrap();
-            for pin in gone
-                .iter()
-                .filter_map(|pin| super::super::pairing::hex32(pin))
-            {
-                if from.forget(&book::device_id(&pin)) {
-                    from.keep().unwrap();
-                }
-            }
+            hears(&listed, &list, &from).unwrap();
         },
     );
     enrolment.reread();
@@ -1516,7 +1577,7 @@ fn each_writer_holds_the_cache_from_its_read_to_its_save() {
         (
             "a list's sweep",
             Box::new(move |vault: &Holding, _: &lan_enrol::Enrolment| {
-                account::sweep(&list, vault, SERVICE_STATION, fixture_now()).unwrap();
+                account::sweep(&list, vault, SERVICE_STATION, fixture_now(), |_| true).unwrap();
             }),
             vec![&q_hex, &r_hex, &s_hex],
         ),
