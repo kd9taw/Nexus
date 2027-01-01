@@ -18,6 +18,12 @@
 // screen matrix: 2400 px once was, and fits a 2560 window). There the probe must see the sideways overflow; if it
 // does not, the check cannot fail and the probe says so instead.
 //
+// Then a laptop set to another class than its Winter Field Day club (`?view=otherclass`), in English and in
+// German: the line that names both, the one that says how many contacts already went, and the button are on
+// screen inside the club block with nothing sideways, and a real mouse press on the button sends the club's
+// class and section, once, and nothing before it. ITS CONTROL: with something laid over the button the same
+// press must arrive nowhere, and the probe must say the button is covered.
+//
 // exit: 0 every size clear · 1 a red, or a control that could not fail · 2 a page never drew the list
 import { createServer } from 'vite'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -82,6 +88,31 @@ const MEASURE = `(() => {
   }
 })()`
 
+const COVER = `(() => {
+  const over = document.createElement('div')
+  over.style.cssText = 'position:fixed;inset:0;z-index:99999'
+  document.body.append(over)
+})()`
+
+/** The other-class line, its count and its button: what is on screen, where to press, what was sent. */
+const OTHER = `(() => {
+  const line = document.querySelector('[aria-label] [data-club-link=otherExchange]')
+  const count = document.querySelector('[data-club-link=otherExchangeLogged]')
+  const button = line?.querySelector('button')
+  if (!line || !count || !button) return null
+  const shown = (el) => {
+    el.scrollIntoView({ block: 'nearest' })
+    const r = el.getBoundingClientRect()
+    const top = document.elementFromPoint(r.left + Math.min(r.width / 2, 20), r.top + Math.min(r.height / 2, 8))
+    return r.width > 1 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && top != null && el.contains(top)
+  }
+  const said = { line: shown(line), count: shown(count), button: shown(button) }
+  const r = button.getBoundingClientRect()
+  let sideways = 0
+  for (let a = line; a; a = a.parentElement) sideways = Math.max(sideways, a.scrollWidth - a.clientWidth)
+  return { said, sideways, text: line.textContent, at: [r.left + r.width / 2, r.top + r.height / 2], sent: window.__moved }
+})()`
+
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-clublog-probe-'))
 const server = await createServer({
   root: UI,
@@ -114,6 +145,41 @@ async function measure(size, view, control) {
   }
   await browser.call('Target.closeTarget', { targetId })
   return last
+}
+
+/** The other-class view at `size`: what is wrong with it before and after one real press, as words. */
+async function pressOther(size, lang, control) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true })).result.value
+  await call('Emulation.setDeviceMetricsOverride', metrics(size))
+  await call('Page.navigate', { url: `${origin}/probe/clublog.html?view=otherclass&lang=${lang}` })
+  let m = null
+  for (let i = 0; i < 100; i++) {
+    await sleep(150)
+    const now = await evaluate(OTHER)
+    const still = now && JSON.stringify(now) === JSON.stringify(m)
+    m = now
+    if (still) break
+  }
+  if (!m) {
+    await browser.call('Target.closeTarget', { targetId })
+    return null
+  }
+  if (control) m = (await evaluate(COVER), await evaluate(OTHER))
+  const f = Object.entries(m.said).filter(([, on]) => !on).map(([what]) => `the ${what} is not on screen or is covered`)
+  if (m.sideways > 0) f.push(`sideways by ${m.sideways} px`)
+  if (!m.text.includes('3O WI') || !m.text.includes('1H WI')) f.push(`the line does not name both: "${m.text}"`)
+  if (m.sent.length) f.push('something was sent before the press')
+  const [x, y] = m.at
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+    await call('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 })
+  await sleep(300)
+  const sent = JSON.stringify(await evaluate('window.__moved'))
+  if (sent !== '[[["CLASS","3O"],["SECTION","WI"]]]') f.push(`the press sent ${sent}`)
+  await browser.call('Target.closeTarget', { targetId })
+  return f
 }
 
 /** What is wrong with a measure, as words; empty when nothing is. */
@@ -152,9 +218,26 @@ try {
       }
     }
   }
+  for (const lang of ['en', 'de']) {
+    for (const size of SIZES) {
+      const red = await pressOther(size, lang, false)
+      const caught = await pressOther(size, lang, true)
+      console.log(`clublog-probe: otherclass ${lang} ${size.name}: ${JSON.stringify(red)}; CONTROL caught ${JSON.stringify(caught)}`)
+      if (!red || !caught) {
+        console.error(`clublog-probe: the other-class line never drew in ${lang} at ${size.name}`)
+        code = 2
+      } else if (red.length) {
+        console.error(`clublog-probe: RED other class in ${lang} at ${size.name} — ${red.join('; ')}`)
+        code = code || 1
+      } else if (!caught.some((s) => s.includes('button')) || !caught.some((s) => s.includes('the press sent []'))) {
+        console.error(`clublog-probe: CONTROL FAILED, other class in ${lang} at ${size.name} — a covered button passed`)
+        code = code || 1
+      }
+    }
+  }
   if (code === 0)
     console.log(
-      `clublog-probe: PASS — a joined laptop's club log under its club board, its head, newest and hundredth contact on screen with nothing sideways, on the Contest screen and in the pop-out at ${SIZES.map((s) => s.name).join(' and ')}; each control caught`,
+      `clublog-probe: PASS — a joined laptop's club log under its club board, its head, newest and hundredth contact on screen with nothing sideways, on the Contest screen and in the pop-out, and the line and button of a laptop on another class, at ${SIZES.map((s) => s.name).join(' and ')}; each control caught`,
     )
   process.exitCode = code
 } finally {
