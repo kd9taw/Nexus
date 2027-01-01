@@ -11352,6 +11352,34 @@ mod edit_tests {
         assert_eq!(freq_of(&fd), "14000", "Field Day keeps the band");
     }
 
+    /// **Not for a contact through a satellite.** Its line gives the downlink; and when the pass
+    /// named no frequency, the log's dial, never the mark.
+    #[test]
+    fn an_rtty_contact_through_a_satellite_does_not_write_the_mark() {
+        let freq = |down_hz: u64| -> String {
+            let mut l = contest("ilqp", "IL", "KANE");
+            l.dial_khz = 29_460;
+            l.on_air_hz = 29_457_875;
+            let leg = SatLeg {
+                band: "10m".into(),
+                down_hz,
+                bird: "TEST BIRD".into(),
+                ..SatLeg::default()
+            };
+            let got = pairs(&[("RST", "599"), ("QTH", "COOK")]);
+            assert!(l.log_satellite_at("K9AAE", &got, "DIG", "RTTY", &leg, T0));
+            let cab = l.cabrillo(14_000).expect("exports");
+            let line = cab.lines().find(|l| l.starts_with("QSO:")).expect(&cab);
+            line.split_whitespace().nth(1).expect("freq").to_string()
+        };
+        assert_eq!(freq(29_430_000), "29430", "the downlink");
+        assert_eq!(
+            freq(0),
+            "29460",
+            "no downlink known: the dial, not the mark"
+        );
+    }
+
     /// ⭐ **An FT-family contact's Cabrillo frequency is the dial plus its TX audio offset, in
     /// whole kHz, as WSJT-X writes it** — `m_freqNominal + TxFreqSpinBox` handed to the log
     /// (3.0.2 `widgets/mainwindow.cpp`, `on_logQSOButton_clicked`), stored as `frequency` and

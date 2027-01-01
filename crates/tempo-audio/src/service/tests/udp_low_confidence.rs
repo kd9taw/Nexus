@@ -279,7 +279,7 @@ fn a_plain_fst4_decode_is_not_marked() {
 /// Q65 and JT65 hand over no quality. WSJT-X prints no `?` on a line of theirs made with a-priori
 /// help (3.0.2 `lib/decoder.f90:1907-1953`, `q65_decoded`; `:1502-1548`, `jt65_decoded`, where it is
 /// for the deep search alone, which Nexus does not run), so `pskPost` sends it: marked on our list,
-/// and spotted all the same.
+/// and spotted all the same. For JT65 this holds the rule only: Nexus's decoder makes no such line.
 fn marked_and_spotted(mode: ModeKind) {
     assert_eq!(told(cq_in(mode, 0, 0.0)), PLAIN, "{mode:?}, plain");
     for nap in 1..=5 {

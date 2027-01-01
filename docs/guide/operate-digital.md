@@ -417,7 +417,7 @@ use the canonical type numbers.
 With the **PSK Reporter** switch on, Nexus spots what WSJT-X spots. A decode is
 spotted when it is a CQ or carries the sender's grid, which goes with it; a report,
 a roger, a 73, free text, a low-confidence (`?`) decode and your own signal heard
-on another radio are not. A Q65 or JT65 decode is spotted with its `?` too: WSJT-X
+on another radio are not. A Q65 decode is spotted with its `?` too: WSJT-X
 puts no `?` on those, and spots them. A decode that another program sent to Nexus
 already marked as uncertain is not spotted in any mode. Below 49 MHz a station is spotted once every five minutes
 however often you hear it; on 6 m and up, every decode is. WSPR is not sent to PSK

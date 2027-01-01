@@ -28833,10 +28833,12 @@ fn build_decode<'a>(
 ///   fourth after a bare `R` (`TO DE R GRID`, the NA VHF contest exchange), when that word is a
 ///   locator ([`is_spot_locator`]); a CQ goes with its locator or with none;
 /// - never a low-confidence decode, WSJT-X's `?` (an a-priori decode under 0.17 quality,
-///   lib/decoder.f90; `isLowConfidence`, :7567). On an a-priori Q65 or JT65 line WSJT-X prints none
-///   (`q65_decoded`, lib/decoder.f90:1907-1953; `jt65_decoded`, :1502-1548, where it is for the deep
-///   search, which Nexus does not run), so those are spotted. With "Enable VHF features" on, where
-///   WSJT-X writes other flags on a JT65 line, Nexus's JT65 makes no a-priori decode. A line
+///   lib/decoder.f90; `isLowConfidence`, :7567). On an a-priori Q65 line WSJT-X prints none
+///   (`q65_decoded`, lib/decoder.f90:1907-1953), so those are spotted. An a-priori JT65 line it
+///   makes only with "Enable VHF features" on and "Enable AP" ticked, which starts off
+///   (mainwindow.cpp:5461-5462, :13043, :1997); it marks it `a1` and up (lib/decoder.f90:1528-1532),
+///   which `DecodedText` takes off (decodedtext.cpp:58), and spots it. Nexus makes none: its JT65
+///   decoder gets no calls with VHF features off and has a-priori off with them on. A line
 ///   another program sent marked (`Decode::NAP_UNTOLD`) is not spotted in any mode;
 /// - never our own signal heard back: a line holding
 ///   our base call and our grid's first four characters (:7568). WSJT-X tests that with no grid
