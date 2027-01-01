@@ -31443,6 +31443,36 @@ mod rotctld_supervisor_tests {
         assert_eq!(moves(), 1, "{:?}", heard());
     }
 
+    #[test]
+    fn pressing_only_turn_brings_a_network_rotator_back() {
+        use tempo_audio::rotator::{asked_now, read_position, turn_by_hand};
+        if !rotctld_here() {
+            return;
+        }
+        // No Rotor pane open. Each turn first asks `\dump_state`, which rotctld answers from
+        // memory with the link gone.
+        let controller = NetworkController::start();
+        let port = daemon_port();
+        let mut st = station(port, 603);
+        st.rotator_port = format!("127.0.0.1:{}", controller.port);
+        st.rotator_baud = 9600;
+        let addr = format!("127.0.0.1:{port}");
+        let mut owner = owner();
+        assert_eq!(sync_rotctld_owned(&mut owner, &st), RotctldSync::Started);
+        listening(port);
+        let turn = || turn_by_hand(&addr, asked_now(), false, Some(200.0), None);
+        turn().expect("the link is up");
+        controller.drop_link();
+        for _ in 0..3 {
+            turn().expect_err("the link is down");
+        }
+        assert_eq!(
+            rotctld_tick(&mut owner, &st, spawn_settled),
+            Some(RotctldSync::Started)
+        );
+        read_position(&addr).expect("answering again");
+    }
+
     /// A rotctld that takes every connection and hangs up on its command, as 4.7.1 does once its
     /// network link is gone, after three position reads from it. Its TCP port.
     fn hangs_up_on_three_reads() -> u16 {

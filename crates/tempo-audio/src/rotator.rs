@@ -380,7 +380,8 @@ fn exchange_kept(
     let failed = if hung_up {
         Some(true)
     } else {
-        watch::controller_failed(&result)
+        // rotctld answers this one from memory, with the link gone too: no sign of a good link.
+        watch::controller_failed(&result).filter(|failed| *failed || line != DUMP_STATE)
     };
     watch::note_controller(addr, failed);
     result
@@ -698,7 +699,9 @@ pub fn mask_port(text: &str, port: &str) -> String {
 /// port to the controller, or hung up on, on both connections Nexus makes for a command: `0` once
 /// one got any other answer, `None` when neither has happened since [`forget_controller`]. A rotctld
 /// that is not there or stays silent, and `RPRT -5`, count neither way: a controller that is
-/// switched off answers `-5` as a link that may still heal does.
+/// switched off answers `-5` as a link that may still heal does. Nor does an answer to
+/// `\dump_state`, which rotctld gives from memory: every turn asks it first, and it used to end the
+/// count, so pressing only Turn never brought the rotator back.
 ///
 /// ⚠️ **What a dropped network link looks like** (measured on rotctld's GS-232B backend with
 /// `127.0.0.1:<port>` in its `-r`): once the TCP connection under rotctld is gone, by a hang-up or
@@ -1108,16 +1111,13 @@ pub fn read_limits(addr: &str) -> std::io::Result<Option<Limits>> {
     }
 }
 
+/// The question what the rotator accepts.
+const DUMP_STATE: &str = "\\dump_state\n";
+
 /// [`read_limits`], with a hang-up still the `Err` it is: a rotctld that has declared before did
 /// not take it back by dropping a connection ([`declared_limits`]).
 fn ask_limits(addr: &str) -> std::io::Result<Option<Limits>> {
-    match exchange(
-        addr,
-        "\\dump_state\n",
-        POLL_DEADLINE_MS,
-        None,
-        dump_state_done,
-    ) {
+    match exchange(addr, DUMP_STATE, POLL_DEADLINE_MS, None, dump_state_done) {
         Ok(reply) => Ok(parse_limits(&reply)),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
@@ -3523,6 +3523,43 @@ pub(crate) mod tests {
         assert_eq!(controller_streak(&addr), Some(2));
         read_position(&addr).expect("answered on the second connection");
         assert_eq!(controller_streak(&addr), Some(0));
+    }
+
+    #[test]
+    fn what_rotctld_says_from_memory_counts_neither_way() {
+        // With the link to the controller gone, rotctld still answers `\dump_state`, which every
+        // turn asks first. Only an answer that came from the rotator ends the count.
+        let works = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let now = works.clone();
+        let (addr, _rx, _end) = crowd(move |cmd| {
+            if cmd == "\\dump_state" || now.load(std::sync::atomic::Ordering::SeqCst) {
+                g5500(cmd)
+            } else {
+                "HANGUP".to_string()
+            }
+        });
+        let declares = || read_limits(&addr).expect("answered").expect("declared");
+        declares();
+        assert_eq!(controller_streak(&addr), None, "no evidence of a good link");
+        type Real = fn(&str) -> std::io::Result<()>;
+        let real: [Real; 3] = [
+            |a| read_position(a).map(|_| ()),
+            |a| point_azel(a, 200.0, 45.0),
+            stop,
+        ];
+        for good in real {
+            works.store(false, std::sync::atomic::Ordering::SeqCst);
+            for n in 1..=3 {
+                declares();
+                point_keeping(&addr, Some(200.0), None).expect_err("the link is gone");
+                assert_eq!(controller_streak(&addr), Some(n));
+            }
+            declares();
+            assert_eq!(controller_streak(&addr), Some(3));
+            works.store(true, std::sync::atomic::Ordering::SeqCst);
+            good(&addr).expect("the link is back");
+            assert_eq!(controller_streak(&addr), Some(0));
+        }
     }
 
     #[test]
