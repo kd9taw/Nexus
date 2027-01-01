@@ -1102,7 +1102,7 @@ pub fn parse_push_response(body: &str) -> QrzPush {
 }
 
 /// Minimal `application/x-www-form-urlencoded` value decoder (`+`→space, `%XX`).
-fn urldecode(s: &str) -> String {
+pub fn urldecode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

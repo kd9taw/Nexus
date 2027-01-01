@@ -30,11 +30,13 @@ pub fn fetch(url: &str, app_version: &str) -> Result<String, String> {
 /// POST a `name=value` form body — the QRZ Logbook push (`ACTION=INSERT`). Same
 /// HTTPS + redacted discipline as [`fetch`]. ⚠️ The `body` carries the per-logbook
 /// API key, so it must NEVER be logged; transport errors echo the URL (no secret)
-/// only, and are redacted regardless.
+/// only, and are redacted regardless. A refusal's message carries QRZ's reason without the key
+/// ([`read_logbook_answer`]).
 pub fn post_form(url: &str, app_version: &str, body: String) -> Result<String, String> {
     let client = client(LOGBOOK_TIMEOUT)?;
+    let key = form_key(&body);
     let request = post_request(&client, url, app_version, body)?;
-    read_logbook_body(client.execute(request).map_err(redact)?)
+    read_logbook_answer(client.execute(request).map_err(redact)?, &key)
 }
 
 /// The most a QRZ Logbook answer is read to. A FETCH with no option returns the WHOLE book as one
@@ -172,6 +174,53 @@ fn read_callbook_body(resp: reqwest::blocking::Response) -> Result<String, Strin
     read_body(resp, super::body::CALLBOOK_REPLY_BYTES)
 }
 
+/// The API key in a Logbook form `body`.
+fn form_key(body: &str) -> String {
+    let key = body.split('&').find_map(|pair| pair.strip_prefix("KEY="));
+    tempo_core::qrz::urldecode(key.unwrap_or_default())
+}
+
+/// The answer to a Logbook request made with `key`. QRZ answers a key it does not know with HTTP
+/// 401 and says why in the body (`RESULT=AUTH&REASON=…`), so a refusal's message ends with the
+/// reason its body gives (#825).
+fn read_logbook_answer(resp: reqwest::blocking::Response, key: &str) -> Result<String, String> {
+    if resp.status().is_success() {
+        return read_logbook_body(resp);
+    }
+    let refused = format!("QRZ: server returned HTTP {}", resp.status().as_u16());
+    let body = super::body::read_capped(resp, super::body::CALLBOOK_REPLY_BYTES, "QRZ");
+    let reason = tempo_core::qrz::parse_push_response(&body.unwrap_or_default()).reason;
+    match reason.and_then(|words| words_without_key(&words, key)) {
+        Some(words) => Err(format!("{refused}: {words}")),
+        None => Err(refused),
+    }
+}
+
+/// The start of QRZ's `words`, on one line, with the API key masked. `None` when there are none, or
+/// when they still show the key in another case, with other separators or percent-encoded.
+fn words_without_key(words: &str, key: &str) -> Option<String> {
+    let fold = |text: &str| -> String {
+        let kept = text.chars().filter(char::is_ascii_alphanumeric);
+        kept.map(|c| c.to_ascii_lowercase()).collect()
+    };
+    let encoded = |b: u8| match b.is_ascii_alphanumeric() {
+        true => (b as char).to_string(),
+        false => format!("%{b:02X}"),
+    };
+    let words = tempo_core::qrz_correct::scrub_key(words, key);
+    let shown = fold(&words);
+    let forms = [
+        fold(key),
+        fold(&key.bytes().map(encoded).collect::<String>()),
+    ];
+    if forms.iter().any(|f| !f.is_empty() && shown.contains(f)) {
+        return None;
+    }
+    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line: String = line.chars().take(200).collect();
+    (!line.is_empty()).then_some(line)
+}
+
 /// A Logbook API answer ([`post_form`]), which may be the whole logbook.
 fn read_logbook_body(resp: reqwest::blocking::Response) -> Result<String, String> {
     read_body(resp, LOGBOOK_REPLY_BYTES)
@@ -240,6 +289,83 @@ mod tests {
         assert!(tempo_core::qrz::is_whole_fetch(&fetched));
         let err = read_callbook_body(get()).unwrap_err();
         assert!(err.contains("larger than 256 KB"), "{err}");
+    }
+
+    /// What [`post_form`] says of a `status` answer carrying `said`, to a request made with the
+    /// key `ABCD-0A0B-1C1D-2E2F`.
+    fn refused(status: &str, said: &str) -> String {
+        refused_with("ABCD-0A0B-1C1D-2E2F", status, said)
+    }
+
+    fn refused_with(key: &str, status: &str, said: &str) -> String {
+        let reply = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{said}",
+            said.len()
+        );
+        let port = super::super::body::serve(vec![reply.into_bytes()]);
+        let resp = reqwest::blocking::get(format!("http://127.0.0.1:{port}/")).expect("reply");
+        let key = form_key(&tempo_core::qrz::build_status_body(key));
+        read_logbook_answer(resp, &key).unwrap_err()
+    }
+
+    /// The operator reads why QRZ refused (#825). The 401 is QRZ's own answer to a made-up key
+    /// (2027-01-01); the 403's words are invented, since no real one has been seen. A page that
+    /// is not the API's answer still gives the number alone.
+    #[test]
+    fn a_refusal_says_why_in_qrz_own_words() {
+        assert_eq!(
+            refused(
+                "401 Unauthorized",
+                "STATUS=AUTH&RESULT=AUTH&REASON=invalid api key\n&EXTENDED=\n"
+            ),
+            "QRZ: server returned HTTP 401: invalid api key"
+        );
+        assert_eq!(
+            refused("403 Forbidden", "RESULT=AUTH&REASON=no+subscription"),
+            "QRZ: server returned HTTP 403: no subscription"
+        );
+        for page in ["<html><p>Blocked & REASON</p></html>", "RESULT=AUTH", ""] {
+            assert_eq!(
+                refused("403 Forbidden", page),
+                "QRZ: server returned HTTP 403"
+            );
+        }
+        let long = refused("403 Forbidden", &format!("REASON={}", "x".repeat(5000)));
+        assert!(long.len() < 300, "{}", long.len());
+    }
+
+    /// QRZ may echo the request, and the request holds the key: masked where it stands as it was
+    /// sent, and no words at all where it shows in another form.
+    #[test]
+    fn a_refusal_never_shows_the_api_key() {
+        assert_eq!(
+            refused(
+                "403 Forbidden",
+                "REASON=bad request KEY ABCD-0A0B-1C1D-2E2F here"
+            ),
+            "QRZ: server returned HTTP 403: bad request KEY «api key» here"
+        );
+        for echo in [
+            "abcd-0a0b-1c1d-2e2f",
+            "ABCD 0A0B 1C1D 2E2F",
+            "ABCD0A0B1C1D2E2F",
+            "ABCD%252D0A0B%252D1C1D%252D2E2F",
+        ] {
+            assert_eq!(
+                refused("403 Forbidden", &format!("REASON=key {echo} refused")),
+                "QRZ: server returned HTTP 403",
+                "{echo}"
+            );
+        }
+        // A key pasted with something in it that is sent percent-encoded.
+        for echo in ["ABCD 0A0B/1C1D", "ABCD%25200A0B%252F1C1D"] {
+            let said = refused_with(
+                "ABCD 0A0B/1C1D",
+                "403 Forbidden",
+                &format!("REASON=key {echo} refused"),
+            );
+            assert!(!said.contains("0A0B"), "{said}");
+        }
     }
 
     /// Every QRZ request, the callbook lookup and login and each Logbook post, names Nexus and its
