@@ -18,8 +18,6 @@ use super::neterr;
 use std::io::Read;
 use std::time::{Duration, Instant};
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
-
 /// How long the fetch may be SILENT before it is called dead.
 ///
 /// ⚠️ #266. This is the client's `timeout`, and it is deliberately **not** a whole-body
@@ -85,7 +83,7 @@ fn fetch_report_with(
 ) -> Result<String, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(idle)
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .https_only(true) // reject any non-https URL outright
         .redirect(reqwest::redirect::Policy::none()) // never follow a redirect off https
         .build()
