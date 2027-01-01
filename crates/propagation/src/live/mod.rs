@@ -62,10 +62,11 @@ pub fn set_app_version(version: &str) {
     let _ = APP_VERSION.set(version.to_string());
 }
 
-/// What Nexus calls itself to every public feed: `Nexus/<version> (+https://hamradiotools.io)`. Its
-/// real name and version and its own page, so the people who run the feed know who asks and where
-/// to write; nothing about the operator or the computer. The account services (LoTW, eQSL, QRZ and
-/// the others) and RepeaterBook, which approved one fixed name, have their own.
+/// What Nexus calls itself to every public feed and to LoTW, eQSL, Club Log, HamQTH and World Radio
+/// League: `Nexus/<version> (+https://hamradiotools.io)`. Its real name and version and its own
+/// page, so the people who run the service know who asks and where to write; nothing about the
+/// operator or the computer. QRZ, HRDLog and RepeaterBook, which approved one fixed name, have
+/// their own.
 pub fn user_agent() -> String {
     named(APP_VERSION.get().map(String::as_str))
 }
@@ -197,33 +198,30 @@ mod name_tests {
         assert!(!named(Some("1.0\r\nX: 1")).contains(['\r', '\n']));
     }
 
-    /// The services asked under the operator's own account or key, and RepeaterBook, whose approval
-    /// is for one fixed name: no public feeds.
-    const OWN_NAMES: [&str; 9] = [
-        "cloudlog.rs",
-        "clublog.rs",
-        "eqsl.rs",
-        "hamqth.rs",
-        "hrdlog.rs",
-        "lotw.rs",
-        "qrz.rs",
-        "repeaterbook.rs",
-        "wrl.rs",
-    ];
+    /// The services that are told something else: QRZ (`Nexus/<version>`, the form it suggests),
+    /// HRDLog (the same and the project's GitHub page), RepeaterBook, whose approval is for one
+    /// fixed name, and Cloudlog, the operator's own server, which is told no name.
+    const OWN_NAMES: [&str; 4] = ["cloudlog.rs", "hrdlog.rs", "qrz.rs", "repeaterbook.rs"];
 
-    /// ⭐ Every public feed in this folder is asked under [`user_agent`]: each client built outside
-    /// the tests has it. A new fetcher that names itself otherwise, or not at all, is red here.
+    /// ⭐ Every public feed and every other log service in this folder is asked under
+    /// [`user_agent`]: each client built outside the tests has it. A new fetcher that names itself
+    /// otherwise, or not at all, is red here, and so is an old internal name in any file.
     #[test]
-    fn every_public_feed_is_asked_under_the_same_name() {
+    fn every_service_is_asked_under_the_same_name() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/live");
         let (mut asked, mut wrong) = (0, Vec::new());
         for entry in std::fs::read_dir(&dir).expect("src/live") {
             let path = entry.expect("entry").path();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let source = std::fs::read_to_string(&path).expect("source");
+            for old in ["propagation", "pota"] {
+                if source.contains(&format!("nexus-{old}/")) {
+                    wrong.push(format!("{name}: nexus-{old}"));
+                }
+            }
             if OWN_NAMES.contains(&name.as_str()) || name == "body.rs" {
                 continue;
             }
-            let source = std::fs::read_to_string(&path).expect("source");
             let shipped = source.split("#[cfg(test)]").next().unwrap();
             let count = |what: &str| shipped.matches(what).count();
             // The pota.app spot post names itself on the request (`spot_request`).
@@ -235,6 +233,6 @@ mod name_tests {
         }
         wrong.sort();
         assert!(wrong.is_empty(), "another name, or none: {wrong:?}");
-        assert!(asked >= 24, "only {asked} clients: is the scan looking?");
+        assert!(asked >= 29, "only {asked} clients: is the scan looking?");
     }
 }

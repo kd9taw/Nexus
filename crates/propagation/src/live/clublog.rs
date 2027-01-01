@@ -14,8 +14,6 @@
 use super::neterr;
 use std::time::Duration;
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
-
 /// POST a realtime form body and return `(http_status, body_text)` for any
 /// response. The caller classifies the status. `Err` only on a transport failure
 /// (timeout/connect/etc.), always **redacted** — never the URL, the
@@ -70,7 +68,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 fn builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .redirect(reqwest::redirect::Policy::none())
 }
 
