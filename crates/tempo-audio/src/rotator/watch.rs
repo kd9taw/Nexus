@@ -365,7 +365,8 @@ pub(crate) fn rescues(addr: &str) -> u32 {
 
 /// Did rotctld answer that its own port to the controller is broken (`RPRT -6`, an I/O error)?
 /// `Some(false)` for any other answer; `None` for no evidence either way: rotctld itself did not
-/// answer (rotctld down, or Nexus's own deadline), or it answered `RPRT -5`.
+/// answer (rotctld down, or Nexus's own deadline), or it answered `RPRT -5`. A rotctld that hangs up
+/// on both of a command's connections is counted by [`super::exchange_kept`], which alone knows it.
 ///
 /// ⚠️ **`RPRT -5` is not evidence of a broken link** (measured on rotctld 4.6.5, GS-232B on a network
 /// Port box): a controller that is switched off and a link that has just gone quiet both answer it,
@@ -386,11 +387,11 @@ pub(crate) fn controller_failed(result: &std::io::Result<String>) -> Option<bool
     }
 }
 
-/// Per rotctld address: how many answers in a row were `RPRT -6`, `0` once one
-/// did not. No entry until rotctld answers something after a [`forget_controller`].
+/// Per rotctld address: how many commands in a row failed that way, `0` once one did not. No entry
+/// until rotctld answers, or hangs up on, one after a [`forget_controller`].
 static CONTROLLER: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
 
-/// Count one answer from the rotctld at `addr` ([`controller_failed`]).
+/// Count one command to the rotctld at `addr` ([`controller_failed`]).
 pub(crate) fn note_controller(addr: &str, failed: Option<bool>) {
     let Some(failed) = failed else { return };
     let Ok(mut map) = CONTROLLER.lock() else {
@@ -403,8 +404,8 @@ pub(crate) fn note_controller(addr: &str, failed: Option<bool>) {
     *streak = if failed { streak.saturating_add(1) } else { 0 };
 }
 
-/// The answers in a row from the rotctld at `addr` that said its controller is not there; `None`
-/// when it has answered nothing since it was last forgotten.
+/// The commands in a row that showed the rotctld at `addr` without its controller; `None` when there
+/// is no evidence since it was last forgotten.
 pub(crate) fn controller_streak(addr: &str) -> Option<u32> {
     CONTROLLER.lock().ok()?.as_ref()?.get(addr).copied()
 }
