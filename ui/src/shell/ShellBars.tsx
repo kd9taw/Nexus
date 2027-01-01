@@ -40,6 +40,7 @@ import { isOnAir, isRxOnly } from '../types'
 import { Menu } from '../components/ui/Menu'
 import { FrequencyControl } from '../components/FrequencyControl'
 import { StatusLane } from '../components/StatusLane'
+import { CalendarReminder } from '../components/CalendarReminder'
 import { LiveLevelMeter } from '../components/LiveMeters'
 import { RadioSwitcher } from '../components/RadioSwitcher'
 import { StopTxButton } from '../components/StopTxButton'
@@ -414,11 +415,16 @@ function LogTag({ name }: { name: string }) {
  *
  *  ITS CELL IS RESERVED. With no chip to show, an empty cell of the same floor stands in its place, so
  *  the bar's line (and, where the bar wraps, every line of it) breaks the same with the chip and
- *  without: contest mode coming on can never add a line to the bar and move a Stop TX under it. */
+ *  without: contest mode coming on can never add a line to the bar and move a Stop TX under it. A starred
+ *  contest's reminder stands in that cell, in the chip's own box (CalendarReminder). */
+const operatorShown = ({ operator, fdActive }: ShellChrome) => fdActive || (operator != null && operator.trim() !== '')
 function OperatorChip({ c }: { c: ShellChrome }) {
-  const { operator, operatorRoster, onSetOperator, fdActive } = c
+  const { operator, operatorRoster, onSetOperator } = c
   const set = operator != null && operator.trim() !== ''
-  if (!fdActive && !set) return <span className="shell-opslot topbar-opchip" data-fit-floor="" aria-hidden="true" />
+  if (!operatorShown(c)) {
+    const empty = <span className="shell-opslot topbar-opchip" data-fit-floor="" aria-hidden="true" />
+    return c.onOpenCalendar ? <CalendarReminder box="topbar-opchip" empty={empty} onOpen={c.onOpenCalendar} /> : empty
+  }
   return (
     <Menu
       trigger={
@@ -683,6 +689,7 @@ export function GlobalBar() {
           is also shown beside Stop TX on the TX strip. */}
       <StatusLane
         keepCritical={!screen.alarmCell}
+        reminder={c.onOpenCalendar && operatorShown(c) && <CalendarReminder box="status-chip" onOpen={c.onOpenCalendar} />}
         lead={
           radio.qsoRecording ? (
             <button

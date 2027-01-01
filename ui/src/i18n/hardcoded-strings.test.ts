@@ -56,6 +56,7 @@ import { PANEL_FILES } from '../settings/panelSource.testkit'
  * proven on a real shipped sentence rather than on a fixture.
  */
 const MIGRATED = [
+  'components/ExchangeFill.tsx',
   'components/HeardMeMark.tsx',
   'features/heardMe.ts',
   'components/OsnScoreChip.tsx',
@@ -212,6 +213,8 @@ const MIGRATED = [
   // The graphics card choice (#670) — born migrated: the command it names is a named constant.
   'components/SettingsGraphicsCard.tsx',
   'components/SettingsOwnLogbook.tsx',
+  // The button that takes the club's class and section, born migrated.
+  'components/ClubTakeExchange.tsx',
   'features/ownLogbook.ts',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
@@ -409,6 +412,7 @@ const MIGRATED = [
   'openingAlert.ts',
   // An opening's name and hover on the maps, both 2-D and 3-D.
   'features/openingWedges.ts',
+  'features/b4Last.ts',
   'stormAlert.ts',
   // The Kp-now words and the aurora chip's watch word (caps and ovals).
   'capsNow.ts',
@@ -482,6 +486,7 @@ const MIGRATED = [
   'components/prop/BestTimesAnswer.tsx',
   'components/prop/BestTimesChart.tsx',
   'components/prop/BestTimesPane.tsx',
+  'components/prop/MeteorHourStrip.tsx',
   'components/prop/ReachPane.tsx',
   'components/prop/RatePane.tsx',
   'components/prop/AvailablePane.tsx',
@@ -622,6 +627,10 @@ const MIGRATED = [
   'features/contestPick.ts',
   // The contest setup's quiet line, split from it so a panel draws the line without the setup.
   'components/ContestSoon.tsx',
+  // The Calendar screen and its reminder: born migrated; the contests' names and rules are data in English.
+  'components/CalendarView.tsx',
+  'components/CalendarReminder.tsx',
+  'features/calendar.ts',
   // The board control (which board a screen shows, Boards ▾): born migrated. A board's name is the operator's own.
   'components/BoardControl.tsx',
   'components/boardActions.ts',
@@ -1377,7 +1386,7 @@ const VISIBLE_ATTRS = new Set([
 ])
 
 /** Calls whose first argument becomes visible prose. */
-const PROSE_CALLS = new Set(['pushToast', 'withErrorToast', 'confirm', 'alert', 'confirmDialog'])
+const PROSE_CALLS = new Set(['pushToast', 'pushLockToast', 'withErrorToast', 'confirm', 'alert', 'confirmDialog'])
 
 interface Finding {
   file: string

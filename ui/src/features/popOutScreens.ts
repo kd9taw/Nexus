@@ -32,6 +32,7 @@ const OPEN: Partial<Record<View, () => Promise<void>>> = {
   logbook: () => openPanelWindow('logbook'),
   pota: () => openPanelWindow('pota'),
   memories: () => openPanelWindow('memories'),
+  calendar: () => openPanelWindow('calendar'),
 }
 
 /** The screens being opened now. */

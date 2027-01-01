@@ -82,6 +82,8 @@ export const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; 
   { widget: 'neededTable', text: () => t('needed.filter.privileges.title'), why: 'the My privileges filter’s title: it filters needs by licence class' },
   // The Spots section's table is the same board (components/SpotsPanel): the same chip.
   { widget: 'spotsTable', text: () => t('spots.filter.privileges.title'), why: 'the My privileges filter’s title: it filters spots by licence class' },
+  // The same board's "Heard in my CQ zone" chip, in both: it names the zone its filter reads spots by. It keys nothing.
+  ...(['spotsBoard', 'spotsTable'] as const).map((widget) => ({ widget, text: () => t('spots.filter.zone.title', { zone: 'CQ' }), why: 'the CQ zone filter’s title: it filters spots by who heard them' })),
   // The Spots section's band map: its legend toggle's title names the colour key it shows. It shows a key, keys nothing.
   { widget: 'bandMap', text: () => t('bandMap.legend.title'), why: 'the legend toggle’s title: it shows or hides the colour and type key' },
   // FT's decode windows and roster (senders): two filter titles that name transmitting to say what they do NOT touch.
@@ -95,13 +97,15 @@ export const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; 
 
 /** A BUTTON'S OWN NAME a sender may carry although "CQ" is in it (see the header: "CQ" stays live in a
  *  button's name). Each exactly one string on one widget: the decode windows' CQ and CQ+73 filter chips (the
- *  pane's own tokens, which filter the list), and the Stations band row (★ and its catalogue label). */
+ *  pane's own tokens, which filter the list), the Stations band row (★ and its catalogue label), and the Spots
+ *  board's CQ zone filter chip. */
 export const ALLOWED_NAMES: ReadonlyArray<{ widget: string; text: () => string; why: string }> = [
   ...(['bandActivity', 'rxfreq'] as const).flatMap((widget) => [
     { widget, text: () => 'CQ', why: 'the CQ filter chip: shows only the CQ lines' },
     { widget, text: () => 'CQ+73', why: 'the CQ+73 filter chip: shows only the CQ and 73 lines' },
   ]),
   { widget: 'stations', text: () => `★${t('roster.band.label')}`, why: 'the band row (Tempo’s band chat); FT hands it no handler' },
+  ...(['spotsBoard', 'spotsTable'] as const).map((widget) => ({ widget, text: () => t('spots.filter.zone.label', { zone: 'CQ' }), why: 'the CQ zone filter chip: shows only the spots my zone heard' })),
 ]
 
 /** FT'S RADIO LINE (features/widgets/ft/RadioLine) is the FT header's frequency controls as a widget: its

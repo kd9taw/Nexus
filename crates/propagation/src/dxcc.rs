@@ -53,6 +53,8 @@ pub struct DxccInfo {
     pub lat: f64,
     pub lon: f64,
     pub cq_zone: u8,
+    /// ITU zone: the prefix's `[itu]` override, else the entity's default, as the CQ zone is.
+    pub itu_zone: u8,
     /// Continent code from cty.dat's `Cont` field — one of `AF`/`AS`/`EU`/`NA`/
     /// `OC`/`SA` (empty only if the file ever omits it).
     ///
@@ -87,6 +89,8 @@ struct Entity {
     lon: f64,
     /// Default CQ zone (cty.dat header field 2); 0 if unparsed.
     cq_zone: u8,
+    /// Default ITU zone (cty.dat header field 3); 0 if unparsed.
+    itu_zone: u8,
     /// Continent code (cty.dat header field 4) — see [`DxccInfo::cont`].
     cont: String,
     /// `false` if the primary-prefix field is `*`-marked (WAE/CQ-only, non-DXCC).
@@ -95,12 +99,19 @@ struct Entity {
     dxcc: Option<u32>,
 }
 
+/// The zones one call or prefix gives in place of its entity's: `(cq)` and `[itu]`.
+#[derive(Clone, Copy, Default)]
+struct Zones {
+    cq: Option<u8>,
+    itu: Option<u8>,
+}
+
 struct Resolver {
     entities: Vec<Entity>,
-    /// Full uppercased call → (entity index, optional per-call CQ-zone override).
-    exact: HashMap<String, (u32, Option<u8>)>,
-    /// Prefix → (entity index, optional per-prefix CQ-zone override).
-    prefixes: HashMap<String, (u32, Option<u8>)>,
+    /// Full uppercased call → (entity index, its own zones).
+    exact: HashMap<String, (u32, Zones)>,
+    /// Prefix → (entity index, its own zones).
+    prefixes: HashMap<String, (u32, Zones)>,
     /// AD1C's release date, from the `=VERyyyymmdd` pseudo-call in the exact
     /// list (`=VER20250115` in the vendored file). `None` if the file carries
     /// no marker.
@@ -168,8 +179,8 @@ fn resolver() -> &'static Resolver {
 /// other bracketed) annotations which we strip.
 fn parse_cty(text: &str) -> Resolver {
     let mut entities: Vec<Entity> = Vec::new();
-    let mut exact: HashMap<String, (u32, Option<u8>)> = HashMap::new();
-    let mut prefixes: HashMap<String, (u32, Option<u8>)> = HashMap::new();
+    let mut exact: HashMap<String, (u32, Zones)> = HashMap::new();
+    let mut prefixes: HashMap<String, (u32, Zones)> = HashMap::new();
     let mut cur: Option<u32> = None;
     let mut buf = String::new();
     let mut ver: Option<String> = None;
@@ -186,6 +197,7 @@ fn parse_cty(text: &str) -> Resolver {
             }
             let name = parts[0].trim().to_string();
             let cq_zone = parts[1].trim().parse::<u8>().unwrap_or(0);
+            let itu_zone = parts[2].trim().parse::<u8>().unwrap_or(0);
             let cont = parts[3].trim().to_ascii_uppercase();
             let lat = parts[4].trim().parse::<f64>().unwrap_or(0.0);
             // cty.dat longitude is West-positive → negate to East-positive.
@@ -205,6 +217,7 @@ fn parse_cty(text: &str) -> Resolver {
                 lat,
                 lon,
                 cq_zone,
+                itu_zone,
                 cont,
                 is_dxcc,
                 dxcc,
@@ -230,12 +243,15 @@ fn parse_cty(text: &str) -> Resolver {
                     if key.is_empty() {
                         continue;
                     }
-                    // Per-prefix CQ-zone override `(N)`, when present.
-                    let zone = body.find('(').and_then(|p| {
-                        body[p + 1..]
-                            .find(')')
-                            .and_then(|q| body[p + 1..p + 1 + q].trim().parse::<u8>().ok())
-                    });
+                    // Per-prefix zone overrides, CQ `(N)` and ITU `[N]`, when present.
+                    let within = |open: char, close: char| {
+                        let after = &body[body.find(open)? + 1..];
+                        after[..after.find(close)?].trim().parse::<u8>().ok()
+                    };
+                    let zones = Zones {
+                        cq: within('(', ')'),
+                        itu: within('[', ']'),
+                    };
                     if is_exact {
                         // AD1C's release-date marker rides the exact list as a
                         // pseudo-call (`=VERyyyymmdd`, in Canada's block in
@@ -246,9 +262,9 @@ fn parse_cty(text: &str) -> Resolver {
                                 ver = Some(d.to_string());
                             }
                         }
-                        exact.insert(key, (idx, zone));
+                        exact.insert(key, (idx, zones));
                     } else {
-                        prefixes.insert(key, (idx, zone));
+                        prefixes.insert(key, (idx, zones));
                     }
                 }
                 buf.clear();
@@ -677,7 +693,7 @@ pub fn resolve_home(call: &str) -> Option<DxccInfo> {
         let home = mobile_at_sea_or_in_air(&full)?;
         let r = resolver();
         match r.exact.get(&full) {
-            Some(&(i, zone)) => Some(info(r, i, zone)),
+            Some(&(i, zones)) => Some(info(r, i, zones)),
             None => resolve(home),
         }
     })
@@ -693,15 +709,17 @@ pub fn resolve(call: &str) -> Option<DxccInfo> {
         return None;
     }
     // Exact-call exceptions win (full call, before affix stripping).
-    if let Some(&(i, zone)) = r.exact.get(&full) {
-        return Some(info(r, i, zone));
+    if let Some(&(i, zones)) = r.exact.get(&full) {
+        return Some(info(r, i, zones));
     }
     // Longest-prefix on the base call.
     let prefix = matched_prefix(r, base_call(&full))?;
-    let &(i, zone) = r.prefixes.get(prefix)?;
+    let &(i, mut zones) = r.prefixes.get(prefix)?;
     // A state the call names is in one CQ zone, whatever zone the call's own prefix is in.
-    let zone = us_area_and_state(&full).map(|(_, z)| z).or(zone);
-    Some(info(r, i, zone))
+    if let Some((_, cq)) = us_area_and_state(&full) {
+        zones.cq = Some(cq);
+    }
+    Some(info(r, i, zones))
 }
 
 /// Whether the country file can call a contact logged under `call` with the DXCC number `logged`
@@ -721,7 +739,7 @@ pub fn prefix_decides(call: &str, logged: u32) -> bool {
     let Some(prefix) = matched_prefix(r, base_call(&full)) else {
         return false;
     };
-    let of_logged = |&(i, _): &(u32, Option<u8>)| r.entities[i as usize].dxcc == Some(logged);
+    let of_logged = |&(i, _): &(u32, Zones)| r.entities[i as usize].dxcc == Some(logged);
     // An exception by the call it is under its affix: `=W0SD/VE2` is a Canadian `VE2` call, no
     // sign that a `W` call may be Canadian.
     let shares = r
@@ -779,15 +797,16 @@ fn matched_prefix<'a>(r: &Resolver, base: &'a str) -> Option<&'a str> {
     None
 }
 
-/// Build a [`DxccInfo`], using the per-prefix CQ-zone override when present, else
-/// the entity's default zone.
-fn info(r: &'static Resolver, i: u32, zone_override: Option<u8>) -> DxccInfo {
+/// Build a [`DxccInfo`], using the per-prefix zone overrides when present, else
+/// the entity's default zones.
+fn info(r: &'static Resolver, i: u32, zones: Zones) -> DxccInfo {
     let e = &r.entities[i as usize];
     DxccInfo {
         entity: e.name.as_str(),
         lat: e.lat,
         lon: e.lon,
-        cq_zone: zone_override.unwrap_or(e.cq_zone),
+        cq_zone: zones.cq.unwrap_or(e.cq_zone),
+        itu_zone: zones.itu.unwrap_or(e.itu_zone),
         cont: e.cont.as_str(),
         is_dxcc: e.is_dxcc,
         dxcc: e.dxcc,
@@ -1498,6 +1517,26 @@ mod cty_refresh_tests {
 mod zone_tests {
     use super::*;
     #[test]
+    fn resolves_itu_zone() {
+        for (call, cq, itu) in [
+            ("JA1XYZ", 25, 45),
+            ("G3XYZ", 14, 27),
+            // The prefix's own `[itu]`, with and without a `(cq)` beside it.
+            ("W1AW", 5, 8),
+            ("K0ABC", 4, 7),
+            ("VE2ABC", 5, 4),
+            ("IG9A", 33, 37),
+        ] {
+            let at = resolve(call).unwrap();
+            assert_eq!((at.cq_zone, at.itu_zone), (cq, itu), "{call}");
+        }
+        // Every entity and every override in the country file is a real ITU zone.
+        for e in &resolver().entities {
+            assert!((1..=90).contains(&e.itu_zone), "{}", e.name);
+        }
+    }
+
+    #[test]
     fn resolves_cq_zone() {
         // W = multi-zone (3/4/5); W1 (New England) is CQ zone 5 via prefix override.
         assert_eq!(resolve("W1AW").unwrap().cq_zone, 5, "W1 → CQ 5");
@@ -2058,7 +2097,7 @@ mod dxcc_numbers {
         let r = resolver();
         let mut areas = Vec::new();
         for i in 0..r.entities.len() {
-            let e = info(r, i as u32, None);
+            let e = info(r, i as u32, Zones::default());
             if e.is_dxcc {
                 assert_eq!(card_entity(Some(&e), None), Some(e.entity));
             } else {

@@ -39,7 +39,7 @@ Which section is in which area:
 | **Conditions** | Conditions |
 | **Hunt** | Needed, Spots, DXped, Satellites |
 | **Log** | Logbook, Awards, Stats |
-| **Events** | Contest, POTA/SOTA |
+| **Events** | Contest, POTA/SOTA, Calendar |
 | **Station** | Memories, Repeaters, Report card |
 | **Networks** | Mail, hidden for now (see the [Mail guide](mail.md)) |
 | **Settings** | Settings |

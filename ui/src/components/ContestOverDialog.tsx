@@ -42,7 +42,7 @@ import { t } from '../i18n'
 import type { FdMergeReport, Settings } from '../types'
 import type { FdRulesetDto } from '../api'
 import { exportLog, fdMergeToGeneral, saveTextToDownloads, setUnassistedMode } from '../api'
-import { contestFileStem, contestName, contestSubmit } from '../fdEvent'
+import { cabrilloFileName, contestFileStem, contestName, contestSubmit } from '../fdEvent'
 import { cabrilloLineWords, READ_AS_THE_SESSION_STARTS } from '../features/contestStart'
 import { isStreamInput } from '../remote-native/stream-input'
 import { pushToast } from '../toast'
@@ -247,7 +247,7 @@ export function ContestOverDialog({
         if (Object.keys(typed).length > 0) await patchSettings(() => typed)
         // The Contest screen's own export: the same command and the same file name.
         const text = await exportLog('cabrillo')
-        const path = await saveTextToDownloads(`${contestFileStem(offer.event)}-log-${stamp}.cbr`, text)
+        const path = await saveTextToDownloads(cabrilloFileName(offer.event, text, stamp), text)
         pushToast(t('fieldDay.export.done', { path }), 'success')
       }
       if (ticked.has('summary') && summaryText) {

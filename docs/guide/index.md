@@ -132,7 +132,7 @@ operating screen is drawn the same way: the radio at the top, the transmit strip
 under it, your panels in the middle, the dock at the foot. [Coming from 1.25](whats-moved.md#the-frame-on-every-screen)
 has the table of which section is in which area.
 
-Sixteen panels tear off into their own OS window — see
+Seventeen panels tear off into their own OS window — see
 [Windows you can tear off](#windows-you-can-tear-off) below.
 
 ## The sections
@@ -196,6 +196,8 @@ Sixteen panels tear off into their own OS window — see
 - **[Field Day & POTA/SOTA](contesting-pota.md)** — Contest mode for ARRL/Winter Field
   Day and every other contest in the picker, with Cabrillo and club interop, plus the
   POTA/SOTA hunter.
+- **[Contest calendar](contest-calendar.md)** — which contests are on now and next, in UTC and on
+  your own clock, with the setup for those Nexus logs and a reminder for those you star.
 
 ### System
 - **[Boards](boards.md)** — arrange a screen your way: move, resize, add and remove its
@@ -352,7 +354,7 @@ the middle of a contact. With Alt, Ctrl or Cmd held a key is left to the system.
 
 ## Windows you can tear off
 
-Sixteen panels open in their own OS window for a multi-monitor shack. The
+Seventeen panels open in their own OS window for a multi-monitor shack. The
 control sits on the panel's own header — **⧉ Pop out** in most places, **↗ Pop out**
 on Memories, **⧉ Pop out board** on the club band board, and a bare **⧉**
 on Operate and Satellites. Where a panel has no such control, it does not
@@ -378,6 +380,7 @@ with no window of its own says so and nothing opens.
 | Logbook | **Tools ▸ ⧉ Pop out**, Logbook toolbar | The whole Logbook, editing included. Both windows show the same log. [More](logbook-qsl.md#the-logbook-in-a-window-of-its-own) |
 | Memories | ↗ Pop out, Memories toolbar | |
 | POTA / SOTA | POTA/SOTA header | |
+| Contest calendar | ⧉ Pop out, Calendar header | |
 | Contest scoreboard | ⧉ Pop out, over the Contest screen's score tiles | |
 | Contest screen | ⧉ Pop out, at the end of the Contest screen's top line | Everything below the log line. The main window keeps the log line and the last contacts; closing the window brings the rest back. Opens where it was last put. |
 | Club band board | ⧉ Pop out board on the Contest screen, and Club Board under Contest in the left bar | Opens wider and shorter, set in glance type: it is read across a tent. |

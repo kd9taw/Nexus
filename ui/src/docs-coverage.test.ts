@@ -37,6 +37,7 @@ const docsDir = fileURLToPath(new URL('../../docs/', import.meta.url))
 const CHAPTER_ALIASES: Record<string, string> = {
   // The nav id is short, the chapter is spelled out.
   card: 'report-card',
+  calendar: 'contest-calendar',
   // POTA/SOTA is documented together with contesting because an activation and a contest are
   // the same operating problem in this app — a run rate, a log, and a spot.
   pota: 'contesting-pota',

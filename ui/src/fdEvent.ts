@@ -14,6 +14,7 @@
 import { t } from './i18n'
 import { customContest, isCustomId } from './features/customContests'
 import { contestEntry } from './features/contestTable'
+import { CLASS_LETTERS } from './features/fieldDayExchange'
 
 export type FdKind = 'arrlfd' | 'wfd'
 
@@ -62,6 +63,11 @@ export function contestSubmit(id: string | undefined): string | null {
 export const isFieldDay = (id: string | undefined): boolean =>
   !id || id === 'arrlfd' || id === 'wfd'
 
+/** Is `value` a class as sent in Field Day event `id` (`2A` in June, `1H` in winter)? Never in any
+ *  other contest. Upper case, and a number of transmitters that is not 0. */
+export const isFdClass = (id: string | undefined, value: string): boolean =>
+  isFieldDay(id) && new RegExp(`^[1-9][0-9]?[${CLASS_LETTERS[id || 'arrlfd']}]$`).test(value)
+
 /**
  * ⭐ **A contest whose screen is its contact count alone**: not Field Day, and no multiplier declared
  * (the WAE DX Contest, whose QTCs and band-weighted multipliers this build does not compute; a custom
@@ -95,6 +101,19 @@ export function contestSendsPower(id: string | undefined): boolean {
  *  each run of them becomes one `-`; every shipped id passes through unchanged. */
 export function contestFileStem(id: string | undefined): string {
   return (id?.trim() || 'arrlfd').replace(/[^A-Za-z0-9_-]+/g, '-')
+}
+
+/** ⭐ The name a contest's Cabrillo file `text` is saved under: `<contest>-log-<date>.cbr`, and the
+ *  club's merged one (`club`) `<contest>-club-log-<date>.cbr`. Winter Field Day's, both of them, is
+ *  the callsign used in the event, because its sponsor asks for that ("If your event call is K4SCO,
+ *  make sure your file name is K4SCO.log or K4SCO.txt", 2027 rules). The call is read off the
+ *  file's own `CALLSIGN:` line, so the name cannot disagree with the log in it. A stroke, which no
+ *  Windows file name can hold, becomes a dash (K4SCO/4 is `K4SCO-4.log`), as in a park
+ *  activation's file name. */
+export function cabrilloFileName(event: string | undefined, text: string, stamp: string, club = false): string {
+  const call = event === 'wfd' ? /^CALLSIGN: *(\S+)/m.exec(text)?.[1] : undefined
+  if (call) return `${call.replace(/[^A-Za-z0-9]+/g, '-')}.log`
+  return `${contestFileStem(event)}-${club ? 'club-' : ''}log-${stamp}.cbr`
 }
 
 /** ⭐ The side of a contest the operator's location puts them on, in words — never the rules

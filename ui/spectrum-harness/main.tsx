@@ -83,8 +83,8 @@ if (rowsLook) localStorage.setItem('nexus.phonescope.rows', rowsLook)
 // pictures and cadence were recorded on WebGL2 and keep being checked there, by this setting. `perf`
 // is left to the renderer's choice, so it measures what an operator on this machine gets. Storage
 // outlives the page in this profile, so every page sets the key or clears it.
-// The offsets probe's WebGL2 arm (`backend=webgl2`) asks for WebGL2 the same way: its clicks are checked on both backends.
-const backendSetting = q.get('setting') ?? (mode === 'pixel' || mode === 'cadence' || (mode === 'offsets' && q.get('backend') === 'webgl2') ? 'webgl2' : null)
+// The offsets and txhold probes' WebGL2 arms (`backend=webgl2`) ask for WebGL2 the same way: both are checked on both backends.
+const backendSetting = q.get('setting') ?? (mode === 'pixel' || mode === 'cadence' || ((mode === 'offsets' || mode === 'txhold') && q.get('backend') === 'webgl2') ? 'webgl2' : null)
 if (backendSetting) localStorage.setItem('nexus.spectrum.backend', backendSetting)
 else localStorage.removeItem('nexus.spectrum.backend')
 
@@ -888,6 +888,100 @@ async function overlays() {
   return { reading, storm, control, live, drawnBy: drawnBy(), unexpected }
 }
 
+/**
+ * FT's waterfall through our own over (#727), its picture read back off the renderer's canvas. The source is
+ * the station's: live rows, then the last of them again and again while the key is down, then live rows, with
+ * the word `transmitting` falling well after the key (the end of the period). The picture must be the same,
+ * byte for byte, from the key down to the key up; a Shift+click in between must move the TX marker and leave it
+ * so; then it must scroll on, with no dark row anywhere in what was drawn. `holds=0` mounts it without
+ * `txHolds` (RTTY's way), whose picture goes on moving, and `mute=1` has the source serve the muted receiver
+ * with no word of a transmission: each must come back caught.
+ */
+async function txhold() {
+  pickBackend()
+  keepDrawingBuffer()
+  const set = INDEXED_SETS['two-tone']
+  const live = (i: number) => frameJson(indexedFrame(set, i % set.count))
+  // The same row 40 dB down: what the rig's muted receiver sends.
+  const quiet = (i: number) => {
+    const f = JSON.parse(live(i)) as { row: number[] }
+    return JSON.stringify({ ...f, row: f.row.map((v) => v * 0.2) })
+  }
+  let source: 'live' | 'held' | 'mute' = 'live'
+  let n = 0
+  let last = live(0)
+  installIpc(() => {
+    if (source !== 'held') last = source === 'live' ? live(n) : quiet(n)
+    return { json: last, seq: ++n, tMs: wallMs(performance.now()), tail: '' }
+  })
+  const api: { word?: (on: boolean) => void } = {}
+  function Host() {
+    const [word, setWord] = useState(false)
+    const [tx, setTx] = useState(1300)
+    api.word = setWord
+    return (
+      <Waterfall
+        transmitting={word}
+        txHolds={q.get('holds') !== '0'}
+        theme={THEME}
+        rxOffsetHz={700}
+        txOffsetHz={tx}
+        rowMs={16}
+        fixedWindow={{ lo: 0, hi: 4000 }}
+        onTune={(hz, target) => target === 'tx' && setTx(hz)}
+      />
+    )
+  }
+  const host = document.getElementById('root')!
+  host.className = 'hx-fixed'
+  createRoot(host).render(<Host />)
+  const canvas = () => document.querySelector<HTMLCanvasElement>('.waterfall-canvas')!
+  /** The rows drawn, newest first: how bright the 1900 Hz tone is in each, for as many as hold it at all. */
+  const tone = () => {
+    const cv = rowCanvas()
+    const px = pixelsOf(cv)
+    const x = Math.round((1900 / 4000) * cv.width)
+    return Array.from({ length: cv.height }, (_, y) => {
+      let m = 0
+      for (let dx = -2; dx <= 2; dx++) for (let c = 0; c < 3; c++) m = Math.max(m, px[(y * cv.width + x + dx) * 4 + c])
+      return m
+    })
+  }
+  const LIT = 120
+  const deepest = () => tone().reduce((d, v, y) => (v > LIT ? y + 1 : d), 0)
+  /** Dark rows above the oldest lit one: a gap in the picture. */
+  const dark = () => tone().slice(0, deepest()).filter((v) => v <= LIT).length
+  const same = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.length === b.length && a.every((v, i) => v === b[i])
+  const marker = (hz: number) => {
+    const cv = document.querySelector<HTMLCanvasElement>('.waterfall-overlay')!
+    const px = cv.getContext('2d')!.getImageData(Math.round((hz / 4000) * cv.width), Math.round(cv.height / 2), 1, 1).data
+    return px[3]
+  }
+  await until(() => n > 10, 10_000, 'rows under the waterfall')
+  await until(() => deepest() >= 40, 20_000, 'live rows')
+  source = q.get('mute') === '1' ? 'mute' : 'held'
+  if (source === 'held') api.word!(true)
+  // The frames the word takes to reach the picture, and a row in flight.
+  await sleep(250)
+  const before = pixelsOf(rowCanvas())
+  const depth = deepest()
+  await sleep(1200)
+  const still = same(before, pixelsOf(rowCanvas()))
+  const box = canvas().getBoundingClientRect()
+  const from = marker(1300)
+  canvas().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, shiftKey: true, clientX: box.left + (2500 / 4000) * box.width, clientY: box.top + 60 }))
+  await sleep(200)
+  const moved = { from, left: marker(1300), to: marker(2500) }
+  const stillAfterClick = same(before, pixelsOf(rowCanvas()))
+  source = 'live'
+  await until(() => deepest() >= depth + 40, 20_000, 'rows after the key up, the word still up')
+  const goesOn = deepest() - depth
+  const gap = dark()
+  api.word!(false)
+  await sleep(300)
+  return { drawnBy: drawnBy(), depth, still, moved, stillAfterClick, goesOn, dark: gap, darkAfterTheWord: dark(), unexpected }
+}
+
 const MODES: Record<string, () => Promise<unknown>> = {
   backend,
   pixel,
@@ -896,6 +990,7 @@ const MODES: Record<string, () => Promise<unknown>> = {
   ipc,
   offsets,
   overlays,
+  txhold,
   // The renderer core (ui/src/spectrum), mounted bare: renderer.ts.
   render: () => render(q, palette),
   capability: () => capability(q),

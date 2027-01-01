@@ -62,6 +62,11 @@
 //! contact's 2 points. Its QSO line did not move, nor did any `.adi` file, nor
 //! `arrlfd.cbr` (ARRL Field Day allows FT8). One pinned number moved with them: WFD's QSO
 //! points in `both_events_score_exactly_what_head_scored`, from 11 to 9.
+//!
+//! ⚠️ **A fifth deliberate movement: the space after Winter Field Day's `END-OF-LOG:`.** The
+//! sponsor asks for it by name ("add a space after the colon", 2027 rules, p.10), so the last
+//! line of `wfd.cbr` and `wfd-classes.cbr` gained one byte. `arrlfd.cbr` did not move, nor did
+//! any `.adi` file.
 // The fixture builder lives in the capture arm so the bytes and the builder can never
 // drift apart. `main` — the capture arm's own entry point — is dead here by
 // construction, and re-exporting it would be worse than allowing it.

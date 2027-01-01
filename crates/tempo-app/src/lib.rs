@@ -321,6 +321,7 @@ impl AppState {
                 phone_mode: String::new(),
                 held_log_mode: String::new(),
                 sat_section_mode: false,
+                sstv: false,
                 rig_keyed: false,
                 hrd_link_up: None,
                 hrd_queued: 0,
@@ -419,6 +420,7 @@ impl AppState {
                 tx_sat_uplink_refused: false,
                 tx_xit_remembered: false,
                 data_mode_refusal: None,
+                tx_lock_reason: None,
                 fm_channel: false,
                 tuning: false,
                 tx_watchdog: false,
@@ -751,6 +753,12 @@ impl AppState {
         self.store.pending()
     }
 
+    /// A directed message is still to be sent, or sent again: not delivered, confirmed or given up.
+    pub fn has_unsent(&self) -> bool {
+        let unsent = |p: &tempo_core::store::Pending| !p.delivered && !p.confirmed && !p.no_acked;
+        self.store.export().iter().any(unsent)
+    }
+
     /// The undelivered outbound queue, for the engine's restart journal.
     pub fn export_pending(&self) -> Vec<tempo_core::store::Pending> {
         self.store.export()
@@ -898,6 +906,14 @@ impl AppState {
         // Keep the in-memory threads bounded so the hot state (deep-cloned in full on
         // every ~300 ms snapshot poll) can't grow without limit over a long session.
         self.bound_conversations();
+    }
+
+    /// An ACK we owe is still within its `ttl` slots.
+    pub fn owes_ack(&self, ttl: u64) -> bool {
+        let now = self.slot;
+        self.pending_acks
+            .iter()
+            .any(|(_, _, at)| now.saturating_sub(*at) <= ttl)
     }
 
     /// Drain the id-bearing ACKs we owe. The engine sends one `"<sender> <me> RR73 <id>"`
@@ -1058,6 +1074,7 @@ impl AppState {
             // Set by the engine from the logbook (worked-before); default false here.
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -1112,6 +1129,7 @@ impl AppState {
             new_mode_by_class: false,
             link: self.link.clone(),
             chat_cq: String::new(), // Engine fills the run state in snapshot()
+            chat_busy: false,
             stations,
             conversations,
             active_peer: self.active_peer.clone(),
@@ -1126,6 +1144,7 @@ impl AppState {
             field_day: None,
             // The engine's club link (fills in snapshot()).
             club_link: None,
+            contest_exchange: None,
             // Filled by the engine from its last decodes; empty at the AppState layer.
             recent_decodes: Vec::new(),
             earlier_decodes: Vec::new(),

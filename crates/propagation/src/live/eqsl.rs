@@ -17,8 +17,6 @@ use std::time::Duration;
 use super::neterr;
 use tempo_core::eqsl;
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
-
 /// Run the eQSL two-step InBox download. `inbox_url` is the step-1 URL from
 /// [`tempo_core::eqsl::build_inbox_url`] (it carries the credentials). Returns the
 /// raw ADIF body; the caller validates it with `eqsl::is_eqsl_adif` /
@@ -105,7 +103,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 fn builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(60))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .redirect(reqwest::redirect::Policy::none())
 }
 

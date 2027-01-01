@@ -49,6 +49,7 @@ export type View =
   | 'memories'
   | 'program'
   | 'card'
+  | 'calendar'
   | 'settings'
 
 /** Every section id is a `View`; capabilities add a few cross-cutting ids. */
@@ -546,6 +547,19 @@ export const FEATURES: FeatureDef[] = [
       return t('features.pota.oneLine')
     },
   },
+  feature({
+    id: 'calendar',
+    labelKey: 'features.calendar.label',
+    kind: 'section',
+    category: 'Contesting',
+    core: false,
+    dependsOn: [],
+    // It also says why the bands are busy, so it is not for contesters alone.
+    intents: ['casual', 'dx', 'contest', 'pota', 'vhf'],
+    view: 'calendar',
+    // global (no workspace): a list to read, worked out on the station; it asks no server and never touches the rig.
+    oneLineKey: 'features.calendar.oneLine',
+  }),
 
   // ---- Optional capabilities ----
   feature({

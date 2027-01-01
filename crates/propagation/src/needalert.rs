@@ -487,6 +487,7 @@ pub fn score_heard(
             lat: 0.0,
             lon: 0.0,
             cq_zone: 0,
+            itu_zone: 0,
             cont: "",
             is_dxcc: false,
             dxcc: None,
@@ -1315,9 +1316,13 @@ fn spotter_continent(call: &str) -> Option<&'static str> {
 /// "spotted from" filter (#174) and the locality gate can never place a skimmer differently.
 /// `None` for a call that doesn't resolve, or whose entity carries no continent.
 pub fn spotter_origin(call: &str) -> Option<(&'static str, &'static str)> {
-    dxcc::resolve(&skimmer_base(call))
-        .filter(|i| !i.cont.is_empty())
-        .map(|i| (i.cont, i.entity))
+    spotter_place(call).map(|i| (i.cont, i.entity))
+}
+
+/// All the country file says of where a spotter is: [`spotter_origin`]'s continent and entity, and
+/// the CQ and ITU zones its call is listed in (#811).
+pub fn spotter_place(call: &str) -> Option<dxcc::DxccInfo> {
+    dxcc::resolve(&skimmer_base(call)).filter(|i| !i.cont.is_empty())
 }
 
 /// On VHF the TRANSMITTER must also be FAR — beyond groundwave/local-tropo range —

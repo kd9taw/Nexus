@@ -49,6 +49,7 @@ describe('what a contact opens with', () => {
       ['RTTY', 'RTTY'],
       ['FT8', 'FT8'],
       ['FT4', 'FT4'],
+      ['SSTV', 'SSTV'],
     ])
     expect(bandOptions(row('K9AAA', 'COOK'), ['80m', '40m', '20m'])).toEqual(['20m', '80m', '40m'])
   })

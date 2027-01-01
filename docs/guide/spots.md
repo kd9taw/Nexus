@@ -111,6 +111,13 @@ them work in opposite directions, which is the thing to learn:
   a path from your station, which is the same test the Needed board applies. The chip carries
   the count of what it is holding back — *Heard on my continent · 4 hidden* — so the answer to
   "where are my spots" is on the chip. Turn it off for the worldwide cluster feed.
+- **Heard in my CQ zone** and **Heard in my ITU zone** — the same question of a smaller place, off
+  until you press them. Each keeps only the spots somebody in your own zone heard, and carries
+  the count of what it is holding back. Your zones are the **CQ zone** and **ITU zone** in
+  [Settings ▸ Contests](settings-reference.md#contests), or, where those are 0, the ones your
+  callsign gives. Nexus places a spotter by its callsign, so a station operating away from home,
+  or a US call kept after a move, can land in the wrong zone. A spot nobody is named as hearing
+  stays.
 - **Hide worked** — **this one starts ON too.** It holds back stations you logged inside the
   window chosen in the list beside it, on any band or mode: **Today (UTC)** (since 0000Z,
   the default; it starts again at 0000Z), 1 h, 4 h, 24 h, 7 days or **Always**, which hides a
@@ -134,7 +141,9 @@ them work in opposite directions, which is the thing to learn:
   period again, and the stations of the contest count as worked once its log is merged into your
   logbook.
 - **Clear** wipes the chips, the privileges toggle, the continent filter and Hide worked. **It does not touch the search box**
-  — that is the one thing Clear leaves alone.
+  — nor the stations in countries you hide with
+  [**Spots too**](operate-digital.md) in Band Activity: a button in the header, such as
+  **12 in hidden countries**, counts those, and a press shows them here or hides them again.
 
 While any chip filter is set the drawer stays on screen — you can't end up
 looking at a short list with no visible sign of what is shortening it, and the Filter button

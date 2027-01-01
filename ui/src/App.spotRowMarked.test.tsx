@@ -10,7 +10,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import type { SpotRow } from './types'
 import { pressNav } from './shell/nav.testkit'
 
-const h = vi.hoisted(() => ({ peer: null as string | null, band: '40m', dialMhz: 7.2, tick: 0, spots: [] as unknown[] }))
+const h = vi.hoisted(() => ({ peer: null as string | null, qso: null as unknown, band: '40m', dialMhz: 7.2, tick: 0, spots: [] as unknown[] }))
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -18,7 +18,7 @@ vi.mock('./api', async (importOriginal) => {
   for (const k of Object.keys(actual)) auto[k] = typeof actual[k] === 'function' ? vi.fn(async () => ({})) : actual[k]
   const { appApiAnswers, APP_SNAPSHOT } = await import('./appCockpits.testkit')
   const now = () => ({
-    ...structuredClone(APP_SNAPSHOT), activePeer: h.peer, bandChangeTick: h.tick,
+    ...structuredClone(APP_SNAPSHOT), activePeer: h.peer, qso: h.qso, bandChangeTick: h.tick,
     radio: { ...APP_SNAPSHOT.radio, band: h.band, dialMhz: h.dialMhz, sideband: h.band === '40m' ? 'LSB' : 'USB' },
   })
   return {
@@ -60,7 +60,7 @@ beforeEach(() => {
   // The Phone pane shows both bands, as the reporter's did.
   localStorage.setItem('nexus.spots.bands.phone', JSON.stringify(['40m', '20m']))
   Object.assign(window, { innerWidth: 1920, innerHeight: 1080 })
-  Object.assign(h, { peer: null, band: '40m', dialMhz: 7.2, tick: 0, spots: [spot('K3BAL', '40m', 7.204), spot('S51DX', '20m', 14.31), spot('N4JAH', '40m', 7.233)] })
+  Object.assign(h, { peer: null, qso: null, band: '40m', dialMhz: 7.2, tick: 0, spots: [spot('K3BAL', '40m', 7.204), spot('S51DX', '20m', 14.31), spot('N4JAH', '40m', 7.233)] })
   vi.mocked(api.workSpot).mockClear()
   globalThis.ResizeObserver = class {
     observe() {}
@@ -115,5 +115,15 @@ describe('a clicked spot in the real App', () => {
     await act(async () => {})
     await waitFor(() => expect(onScreen('main .spots-panel, main.spots-panel').length).toBeGreaterThan(0))
     expect(marked(), 'back on the Spots screen').toEqual(['S51DX'])
+  })
+
+  it('my country hidden with "Spots too" on: my own spot and the station the sequencer is working stay', async () => {
+    localStorage.setItem('nexus.decodes.countryExclude', '["us"]')
+    localStorage.setItem('nexus.decodes.countryExclude.spots', '1')
+    // Without S51DX, which the test before clicked: the spot last clicked stays too.
+    h.spots = [spot('K3BAL', '40m', 7.204), spot('N4JAH', '40m', 7.233), spot('KD9TAW', '40m', 7.21)]
+    h.qso = { dxcall: 'N4JAH', state: 'report' }
+    await open('spots')
+    await waitFor(() => expect(onScreen('.sp-row').map((r) => r.querySelector('.qrz-link-call')!.textContent).sort()).toEqual(['KD9TAW', 'N4JAH']))
   })
 })

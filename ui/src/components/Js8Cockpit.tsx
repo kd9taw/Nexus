@@ -134,6 +134,8 @@ import {
   js8ListedStations,
 } from '../js8Vocab'
 import { Js8ComposeBox } from './Js8ComposeBox'
+import { ExchangeFill } from './ExchangeFill'
+import { caretOf, insertExchange, typeOnAt } from '../features/contestExchange'
 import { Js8ComposeActions } from './Js8ComposeActions'
 import { NeededPanel } from './NeededPanel'
 import { useNeededBoard } from '../features/selfFed/feeds'
@@ -152,7 +154,7 @@ import { JS8_DEFAULT_SAVED, JS8_DEFAULT_STATUS, js8FormatSnr, js8MacroValues, re
 import { patchSettings } from '../settings/patch'
 import { upperTyped } from '../typedInput'
 import { openBestTimesCard } from './BestTimesCard'
-import { txOtherDialWords } from '../features/txOtherDial'
+import { pushLockToast, txOtherDialWords } from '../features/txOtherDial'
 
 interface Props {
   /** Open the Logbook filtered to a callsign — handed to the log strip's recall card. */
@@ -557,7 +559,7 @@ export function Js8Cockpit({
     }
     if (snapRef.current && !snapRef.current.radio.txAllowed) {
       const radio = snapRef.current.radio
-      pushToast(radio.txRefusal ?? txOtherDialWords(radio) ?? t('js8.toast.txLocked'), 'info', 3500)
+      pushLockToast(radio.txRefusal ?? txOtherDialWords(radio) ?? t('js8.toast.txLocked'))
       return true
     }
     return false
@@ -768,6 +770,15 @@ export function Js8Cockpit({
     const box = fill(words, { keepCmd })
     if (box === null || !compose.sendAtOnce) return
     sendBox(box, keepCmd ? cmdId : null)
+  }
+  /** Your contest exchange into the box at the caret, for you to send: whatever "send at once" says,
+   *  this sends nothing. Not while the box's message goes out (typeahead): what is in it then goes. */
+  const fillExchange = (exchange: string) => {
+    if (typeahead.active) return
+    const at = insertExchange(textRef.current, caretOf(composeRef.current, textRef.current), exchange)
+    textRef.current = at.text
+    setText(at.text)
+    typeOnAt(composeRef.current, at.caret)
   }
   const boxCall = () => toCall.trim().toUpperCase()
   /** The To box's call as heard and inside JS8Call's callsign aging, which SNR needs (:4598-4606). */
@@ -1826,7 +1837,7 @@ export function Js8Cockpit({
           transmitting={snap?.radio.transmitting ?? false}
           passbandHz={snap?.radio.filterWidthHz ?? null}
           passbandMode={snap?.radio.rigMode || snap?.radio.sideband}
-          // #230: JS8 paints no dark band either, so its held picture says so — including
+          // #230: JS8's held picture says so too — including
           // under a tune carrier, which holds it the same way (see RttyCockpit's note).
           keyed={sending || (snap?.radio.tuning ?? false)}
           rxOffsetHz={snap?.radio.rxOffsetHz ?? 1500}
@@ -1920,6 +1931,9 @@ export function Js8Cockpit({
           </span>
     </>
   )
+  // Last among the keys, so the others stand where they stood, and not in the compose line, whose box it would halve at
+  // 1366×768. At most eleven keys stand there without it, so the grid (12, 8 or 4 to a row) needs no row more.
+  const exchangeEl = <ExchangeFill exchange={snap?.contestExchange} into="message" disabled={typeahead.active} onFill={fillExchange} />
   const sendBtn = (
     <>
           <button type="button" className="cw-send-btn js8-send" onClick={send} disabled={!canSend}>
@@ -2246,6 +2260,7 @@ export function Js8Cockpit({
                   {cqEl}
                   {hbEls}
                   {armChipsEl}
+                  {exchangeEl}
                 </div>
               }
               keyCount={10}
@@ -2488,6 +2503,7 @@ export function Js8Cockpit({
           {cqEl}
           {hbEls}
           {armChipsEl}
+          {exchangeEl}
           {idleEl}
         </div>
 

@@ -18,8 +18,6 @@
 use super::neterr;
 use std::time::Duration;
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
-
 /// Fetch a HamQTH XML URL (login or lookup, both built by [`tempo_core::hamqth`]).
 /// Returns the raw XML body; the caller validates with `hamqth::is_hamqth_xml` and
 /// parses with `hamqth::parse_session`/`parse_callsign`.
@@ -34,7 +32,7 @@ pub fn fetch(url: &str) -> Result<String, String> {
 fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .build()

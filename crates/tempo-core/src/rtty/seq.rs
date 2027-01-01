@@ -648,6 +648,19 @@ impl RttySeq {
         &self.peer_fields
     }
 
+    /// My own exchange values as this machine sends them: what a contact it logs was sent.
+    pub fn my_exchange(&self) -> &[(String, String)] {
+        &self.my_exchange
+    }
+
+    /// A new value for a slot I already send. ⚠️ The caller's to ask only with no contact under
+    /// way: one that is keeps the exchange its peer copied, its repeats too.
+    pub fn set_my_field(&mut self, key: &str, value: &str) {
+        if let Some((_, v)) = self.my_exchange.iter_mut().find(|(k, _)| k == key) {
+            *v = value.trim().to_ascii_uppercase();
+        }
+    }
+
     /// The exchange this session was ARMED with — the one [`peer_exchange`] was
     /// copied against, so its slot ids are the only ones that can appear there.
     ///

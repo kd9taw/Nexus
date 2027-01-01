@@ -18,6 +18,7 @@ import { noteOsnSettings } from './features/osnFigures'
 import { noteEraseDecodesAfterBandChange } from './decodeHistory'
 import { BestTimesCardHost } from './components/BestTimesCard'
 import { ContestSetupHost } from './components/ContestSetupWizard'
+import { CalendarView } from './components/CalendarView'
 import { listenForHandoff, noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -312,7 +313,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   useCommitSlices()
   // A call menu's Best times card starts on the mode the radio is in (features/bestTimesAsk).
   const radioModeForBestTimes = radioModeOf(snap)
-  useEffect(() => noteRadioMode(radioModeForBestTimes), [radioModeForBestTimes])
+  const radioBandForBestTimes = snap?.radio.band ?? null
+  useEffect(() => noteRadioMode(radioModeForBestTimes, radioBandForBestTimes), [radioModeForBestTimes, radioBandForBestTimes])
   // Night follows the station into a pop-out: this document's own writer of data-night, going by
   // the same grid square and the same sun as the main window.
   useNight(snap?.mygrid ?? '')
@@ -802,7 +804,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     return (
       <DetachedShell className="detached-waterfall">
         <Waterfall
-          transmitting={snap?.radio.transmitting ?? false}
+          transmitting={(snap?.radio.transmitting || snap?.radio.tuning) ?? false}
           passbandHz={snap?.radio.filterWidthHz ?? null}
           passbandMode={snap?.radio.rigMode || snap?.radio.sideband}
           rxOffsetHz={snap?.radio.rxOffsetHz ?? 1500}
@@ -824,7 +826,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
             q65Submode: settings?.q65Submode,
             jt65Submode: settings?.jt65Submode,
           })}
-          txBlanks // the torn-off FT waterfall — same surface, same 13 s over.
+          txHolds // the torn-off FT waterfall: its picture stands still through an over, as the docked one's.
+          // This window has no transmit strip to turn red: the picture itself says why it stands still.
+          keyed={(snap?.radio.transmitting || snap?.radio.tuning) ?? false}
         />
       </DetachedShell>
     )
@@ -871,6 +875,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     spotMe: snap
       ? { section: snap.radio.operatingMode, keyboardMode: snap.radio.keyboardMode, sideband: snap.radio.sideband, tier: snap.link.tier }
       : undefined,
+    myCall: snap?.mycall ?? '',
+    workingCall: snap?.qso?.dxcall ?? snap?.fieldDay?.dxcall ?? null,
   }
 
   if (panel === 'spots') {
@@ -1073,6 +1079,14 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     return (
       <DetachedShell>
         <DxpeditionsView snap={prop} spots={hasSpotFeed(settings, feedHealth) ? allSpots : undefined} onWorkSpot={onWorkSpot} onShowOnMap={onSelect} />
+      </DetachedShell>
+    )
+  }
+
+  if (panel === 'calendar') {
+    return (
+      <DetachedShell>
+        <CalendarView />
       </DetachedShell>
     )
   }

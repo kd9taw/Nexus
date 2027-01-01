@@ -33,18 +33,22 @@
 //            and RX position, on both backends, against the values the waterfall set before it drew
 //            through the renderer (baselines/waterfall-offsets.json). The TX offset is where an FT
 //            over is keyed, so these are compared exactly.
+//   txhold   FT's waterfall through our own over, on both backends: the picture the same byte for byte
+//            from the key down to the key up, the TX marker moved by a click meanwhile, and no dark row
+//            in what is drawn after.
 //
 // Controls run every time, because an instrument that cannot fail proves nothing: a WRONG PALETTE
 // must fail the pixel comparison (the components' and the renderer's, on each backend), a PLANTED
 // extra row must be found by the cadence probe, a BROKEN context must fail the renderer's self-test,
 // a DROPPED restore handler must fail the loss check, and an axis pinned to a WRONG REFERENCE must
-// miss the drawn line, and a click 2 px off must not set the recorded offsets. A run where any
+// miss the drawn line, a click 2 px off must not set the recorded offsets, and a waterfall that does
+// not hold, or one served the muted receiver, must be caught by the txhold probe. A run where any
 // control comes back clean is red.
 //
 // A check can carry a KNOWN-FAILURE marker: it is expected red and keeps the run green while it is,
 // and the run goes red the day it passes, so the marker cannot outlive the defect it names.
 //
-// usage: node ui/spectrum-harness/run.mjs [--only backend,pixel,cadence,perf,ipc,render,capability,loss,rperf,axis,offsets]
+// usage: node ui/spectrum-harness/run.mjs [--only backend,pixel,cadence,perf,ipc,render,capability,loss,rperf,axis,offsets,overlays,txhold]
 //          [--out DIR] [--record] [--palette NAME] [--plant N] [--chrome PATH] [--cpu-throttle N]
 // exit:  0 everything as expected · 1 something is not (a picture moved, a control stayed clean, a
 //        known failure passed, the backend is not the pinned one) · 2 could not run (usage, no
@@ -63,7 +67,7 @@ const UI = resolve(HERE, '..')
 const BASELINES = join(HERE, 'baselines')
 
 const USAGE = `usage: node ui/spectrum-harness/run.mjs [options]
-  --only LIST         backend,pixel,cadence,perf,ipc,render,capability,loss,rperf,axis,offsets,overlays
+  --only LIST         backend,pixel,cadence,perf,ipc,render,capability,loss,rperf,axis,offsets,overlays,txhold
                       (default: all; the backend always runs)
   --out DIR           results.json, rendered pictures and diffs (default: $TMPDIR/nexus-spectrum-harness)
   --record            re-record the stored pictures of the probes selected (pixel, render): each
@@ -75,7 +79,7 @@ const USAGE = `usage: node ui/spectrum-harness/run.mjs [options]
   --chrome PATH       Chrome binary (default: $CHROME_BIN or google-chrome)
   --cpu-throttle N    DevTools CPU throttling for the perf probe (default 1)`
 
-const PROBES = ['backend', 'pixel', 'cadence', 'perf', 'ipc', 'render', 'capability', 'loss', 'rperf', 'axis', 'offsets', 'overlays']
+const PROBES = ['backend', 'pixel', 'cadence', 'perf', 'ipc', 'render', 'capability', 'loss', 'rperf', 'axis', 'offsets', 'overlays', 'txhold']
 const opt = {
   only: new Set(PROBES),
   out: join(tmpdir(), 'nexus-spectrum-harness'),
@@ -1089,6 +1093,36 @@ async function overlayChecks(cdp, base) {
   if (!clean) line('OVERLAYS', 'unexpected commands', r.unexpected.join(', '), 'FAIL')
 }
 
+// ---------------------------------------------------------------------------------------------
+// The txhold probe: FT's waterfall through our own over (main.tsx `txhold`).
+
+async function txHoldRun(cdp, base, backend, extra = '') {
+  const page = await openPage(cdp, `${base}/index.html?mode=txhold&comp=waterfall&backend=${backend}&palette=${opt.palette}${extra}`)
+  try {
+    return await waitFor(page, 'done', 60_000)
+  } finally {
+    await page.close()
+  }
+}
+
+async function txHoldChecks(cdp, base) {
+  for (const backend of ['webgl2', 'canvas2d']) {
+    const r = await txHoldRun(cdp, base, backend)
+    const marker = r.moved.from > 0 && r.moved.left === 0 && r.moved.to > 0
+    const ok = r.drawnBy === backend && r.still && r.stillAfterClick && marker && r.goesOn >= 40 && r.dark === 0 && r.darkAfterTheWord === 0 && r.unexpected.length === 0
+    const text = `${r.depth} rows ${r.still && r.stillAfterClick ? 'stood still' : 'MOVED'}; TX marker ${marker ? 'moved by a click' : `NOT MOVED (${JSON.stringify(r.moved)})`}; ${r.goesOn} rows after it, ${r.dark + r.darkAfterTheWord} dark`
+    record({ kind: 'txhold', id: backend, outcome: ok ? 'pass' : 'fail', ...r })
+    line('TXHOLD', `the picture through an over, ${backend}`, text, ok ? 'ok' : 'FAIL')
+  }
+  // CONTROLS: a waterfall that does not hold must be seen moving, and the muted receiver's rows must be seen as dark.
+  const moving = await txHoldRun(cdp, base, 'canvas2d', '&holds=0')
+  record({ kind: 'control', id: 'txhold: a waterfall that does not hold', outcome: moving.still ? 'fail' : 'control-fired', still: moving.still })
+  line('CONTROL', 'txhold: a waterfall that does not hold', moving.still ? 'read as still' : 'seen moving', moving.still ? 'ACCEPTED — the check is blind' : 'rejected, as it must be')
+  const mute = await txHoldRun(cdp, base, 'canvas2d', '&mute=1')
+  record({ kind: 'control', id: 'txhold: the muted receiver drawn', outcome: mute.dark > 0 ? 'control-fired' : 'fail', dark: mute.dark })
+  line('CONTROL', 'txhold: the muted receiver drawn', `${mute.dark} dark rows`, mute.dark > 0 ? 'seen, as they must be' : 'ACCEPTED — the check is blind')
+}
+
 async function main() {
   if (spawnSync(opt.chrome, ['--version'], { encoding: 'utf8' }).status !== 0) bail(2, `no Chrome at "${opt.chrome}" (set --chrome or CHROME_BIN)`)
   mkdirSync(opt.out, { recursive: true })
@@ -1130,6 +1164,7 @@ async function main() {
       if (opt.only.has('axis')) await axisChecks(cdp, server.base)
       if (opt.only.has('offsets')) await offsetChecks(cdp, server.base)
       if (opt.only.has('overlays')) await overlayChecks(cdp, server.base)
+      if (opt.only.has('txhold')) await txHoldChecks(cdp, server.base)
     }
   } catch (e) {
     record({ kind: 'harness', id: 'run', outcome: 'fail', detail: e.message })

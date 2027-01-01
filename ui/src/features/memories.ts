@@ -386,11 +386,12 @@ export const memoriesStore = {
 // Cross-window sync: a torn-off panel is its OWN webview with its own module
 // singleton, but shares localStorage. Without this, edits in one window would
 // leave the other's cached bankState stale and a later save would last-writer-
-// win clobber. On another window's write, reload + notify our subscribers.
+// win clobber. On another window's write, notify our subscribers, and load again
+// when next read: a window still opening has not loaded its own file yet.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (e.key === STORAGE_KEY) {
-      bankState = loadBank()
+      bankState = null
       for (const fn of listeners) fn()
     }
   })

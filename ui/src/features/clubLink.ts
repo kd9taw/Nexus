@@ -49,6 +49,9 @@ export interface ClubLinkLine {
   addrs?: string[]
   /** The joined line: this laptop's club code, shown after the words. */
   code?: string
+  /** The line of a laptop on another class or section: the club's ("3O WI"), which the button
+   *  after the words takes (`ClubTakeExchange`). */
+  take?: string
 }
 
 /** How long ago a club laptop was last heard, in seconds, minutes or hours: "12 s ago", "4 min
@@ -114,10 +117,23 @@ function hostingLines(link: ClubLink): ClubLinkLine[] {
  * those are not said twice. The host's own position joins it over loopback, so of its link only
  * a refusal is news; its hosting line says the rest. Last, on the host as on any other laptop,
  * the contacts this laptop logged on another call than the club's, which the club chip does not
- * count: they stay in its own log.
+ * count: they stay in its own log. Before those, a laptop set to another class or section than the
+ * club's, and how many of its contacts already went out with another one.
  */
 export function clubLinkLines(link: ClubLink, inClubBlock = false): ClubLinkLine[] {
   const lines = linkLines(link, inClubBlock)
+  const other = link.otherExchange
+  if (other) {
+    const { club, mine, logged } = other
+    lines.push({ key: 'otherExchange', text: t('fieldDay.club.link.otherExchange', { club, mine }), alert: true, take: club })
+    if (logged > 0) {
+      lines.push({
+        key: 'otherExchangeLogged',
+        text: t('fieldDay.club.link.otherExchange.logged', { count: logged }),
+        alert: false,
+      })
+    }
+  }
   if (link.otherCall) {
     lines.push({ key: 'otherCall', text: t('fieldDay.club.link.otherCall', { count: link.otherCall }), alert: true })
   }

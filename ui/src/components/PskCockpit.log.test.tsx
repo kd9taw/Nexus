@@ -155,6 +155,21 @@ const fdSnap = {
 afterEach(cleanup)
 
 describe('the PSK cockpit can log a contact (#159)', () => {
+  // #711: the log form's Call box takes the Latin letter on the key pressed. Not here: this call and the Call box's
+  // are one field, and that one is transmitted, so what it holds is what was typed.
+  it('a letter of another keyboard layout stays as typed, in the strip and the Call box', async () => {
+    await renderCockpit()
+    const box = document.querySelector('[data-pane="log"] .le-call') as HTMLInputElement
+    act(() => {
+      fireEvent.keyDown(box, { key: 'ц', code: 'KeyW' })
+      fireEvent.change(box, { target: { value: 'ц' } })
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect([box.value, (document.querySelector('.rtty-hiscall') as HTMLInputElement).value]).toEqual(['Ц', 'Ц'])
+  })
+
   it('renders the shared log strip in a framed pane, above the pinned TX dock', async () => {
     await renderCockpit()
     const pane = document.querySelector('[data-pane="log"]')

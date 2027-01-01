@@ -83,7 +83,7 @@ import { contactLabel } from '../features/contestRemoval'
 import { isStreamInput } from '../remote-native/stream-input'
 import { useOperatorBoxAsk } from '../features/contestKeys'
 import { useLoggerLayout } from '../features/contestLoggerLayout'
-import { contestLogMode, stationMode, useKeyboardMode } from '../features/contestMode'
+import { contestLogMode, contestSection, stationMode, useKeyboardMode } from '../features/contestMode'
 import { closedText } from '../features/contestEdit'
 import { ContestContactEdit, focusOpenContestEdit, type EditNote } from './ContestContactEdit'
 import { annotate, ContestLogHead, ContestLogRow, ContestView, logIsNumbered, OperatorBox } from './ContestView'
@@ -359,7 +359,7 @@ export function ContestLargeEntry({
   /** The entry alone: no last contacts under it (the logger window's `entry` layout). */
   entryOnly?: boolean
 }) {
-  const section = snap.radio.operatingMode
+  const section = contestSection(snap.radio)
   // PSK and JTTY are one section: the mode on the air is the snapshot's `keyboardMode`.
   const keyboardMode = useKeyboardMode(section, snap.radio.keyboardMode)
   const m = contestLogMode(section, keyboardMode, snap.link.tier)
@@ -581,7 +581,7 @@ export function ContestLogger({
           fdActive={fdActive}
           fdRuleset={fdRuleset}
           tier={snap.link.tier}
-          section={snap.radio.operatingMode}
+          section={contestSection(snap.radio)}
           keyboardMode={snap.radio.keyboardMode}
           logger
           contestSwitch={contestSwitch}

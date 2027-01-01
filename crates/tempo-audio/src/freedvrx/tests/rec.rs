@@ -1,4 +1,4 @@
-//! What REC writes while RADEV2 is on: the voice that the operator hears, in time.
+//! What the recordings have while RADEV2 is on: the voice that the operator hears, in time.
 
 use super::*;
 
@@ -7,7 +7,7 @@ const TURN: usize = 240;
 /// 40 ms of a voice at half of full scale, as the program gives it.
 const VOICE: [i16; 1_920] = [16_384; 1_920];
 
-/// The two ends of it, without a thread: RADEV2 picked, its program ready, REC on.
+/// The two ends of it, without a thread: RADEV2 picked, its program ready.
 fn recording() -> (tempo_app::engine::Engine, FreedvRx, Receiver) {
     let mut e = engine();
     let ends = FreedvRx::with(
@@ -24,7 +24,7 @@ fn recording() -> (tempo_app::engine::Engine, FreedvRx, Receiver) {
 }
 
 fn turn(ends: &FreedvRx) -> Option<Vec<f32>> {
-    ends.for_rec(true, TURN)
+    ends.for_rec(TURN)
 }
 
 fn turns(ends: &FreedvRx, n: usize) -> Vec<f32> {
@@ -76,7 +76,7 @@ fn a_voice_that_comes_in_pieces_is_written_whole() {
 fn a_radio_loop_that_stood_still_writes_the_voice_in_its_place() {
     let (_e, ends, mut rx) = recording();
     (0..25).for_each(|_| rx.keep(&VOICE));
-    let mut written = ends.for_rec(true, 24_000).unwrap();
+    let mut written = ends.for_rec(24_000).unwrap();
     written.extend(turns(&ends, 10));
     assert_eq!(written.len(), 24_000 + 10 * TURN);
     let (from, to) = voiced(&written);
@@ -158,15 +158,16 @@ fn the_radios_own_audio_is_written_when_the_voice_is_not_what_is_heard() {
     }
 }
 
-/// Without REC nothing is kept, and what was kept goes with it. Nor is more kept than the radio loop
+/// Without RADEV2 nothing is kept, and what was kept goes with it. Nor is more kept than the radio loop
 /// could ever ask for.
 #[test]
 fn nothing_piles_up() {
-    let (_e, ends, mut rx) = recording();
+    let (mut e, ends, mut rx) = recording();
     let kept = || ends.rec.lock().unwrap().voice.len();
     (0..2_000).for_each(|_| rx.keep(&VOICE));
     assert_eq!(kept(), REC_MOST);
-    assert_eq!(ends.for_rec(false, TURN), None);
+    e.select_freedv(false);
+    assert_eq!(turn(&ends), None);
     (0..5).for_each(|_| rx.keep(&VOICE));
     assert_eq!(kept(), 0);
 }

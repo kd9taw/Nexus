@@ -9,16 +9,21 @@
 //
 // ⚠️ ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts): the words come from features/bestTimes.
 import { useState } from 'react'
-import type { BestMode, BestTimesView, SpotRow } from '../../types'
+import type { BestChoice, BestTimesView, SpotRow } from '../../types'
 import { t } from '../../i18n'
 import type { Units } from '../../units'
 import { ModelBasis } from './ModelBasis'
+import { radioBandNow } from '../../features/bestTimesAsk'
 import {
   BEST_MODES,
+  METEOR_BANDS,
   basisLine,
   invitesGrid,
   invitesLookup,
+  isMeteors,
   lastSpottedLine,
+  meteorLines,
+  meteorsOn,
   modelLine,
   noWindowLine,
   nowLines,
@@ -32,12 +37,12 @@ export interface BestTimesAnswerProps {
   view: BestTimesView
   nowUnix: number
   units: Units
-  /** Windows to list (the card's three); all of them when absent. */
+  /** Windows to list (the card's three, and its shorter meteor answer); all of them when absent. */
   cap?: number
   /** The Spots board's rows, for the one "last spotted" line. */
   spots?: readonly SpotRow[]
-  mode: BestMode
-  onMode: (m: BestMode) => void
+  mode: BestChoice
+  onMode: (m: BestChoice) => void
   /** Ask the callbook once (absent where it cannot be asked). */
   onLookup?: () => void
   lookingUp?: boolean
@@ -50,7 +55,7 @@ export interface BestTimesAnswerProps {
 
 export function BestTimesAnswer(p: BestTimesAnswerProps) {
   const v = p.view
-  const none = stateLine(v)
+  const none = stateLine(v, p.units)
   const now = nowLines(v)
   const where = whereLine(v, p.units)
   const basis = basisLine(v)
@@ -68,7 +73,22 @@ export function BestTimesAnswer(p: BestTimesAnswerProps) {
               {m}
             </button>
           ))}
+          <button type="button" className={`pd-mode${isMeteors(p.mode) ? ' on' : ''}`} aria-pressed={isMeteors(p.mode)} onClick={() => p.onMode(meteorsOn(radioBandNow()))}>
+            {t('connect.ladder.way.meteors')}
+          </button>
         </span>
+        {isMeteors(p.mode) && (
+          <span className="bt-modes" role="group" aria-label={t('bestTimes.meteor.bands.aria')}>
+            {METEOR_BANDS.map((b) => {
+              const on = p.mode === `Meteors ${b}`
+              return (
+                <button key={b} type="button" className={`pd-mode${on ? ' on' : ''}`} aria-pressed={on} onClick={() => p.onMode(`Meteors ${b}`)}>
+                  {b}
+                </button>
+              )
+            })}
+          </span>
+        )}
       </div>
       {where && <div className="bt-where">{where}</div>}
       {none && <p className="bt-state">{none}</p>}
@@ -99,7 +119,16 @@ export function BestTimesAnswer(p: BestTimesAnswerProps) {
           ))}
         </div>
       )}
-      {v.state === 'answer' && (
+      {v.meteor && (
+        <div className="bt-meteor">
+          {meteorLines(v, p.cap != null).map((l) => (
+            <div key={l.key} className={l.key === 'now' ? 'bt-now-head' : undefined}>
+              {l.text}
+            </div>
+          ))}
+        </div>
+      )}
+      {v.answer && (
         <div className="bt-next">
           <div className="bt-sub">{t('bestTimes.next.title')}</div>
           {rows.map((r) => (
@@ -113,7 +142,7 @@ export function BestTimesAnswer(p: BestTimesAnswerProps) {
           {noWindow && <div className="bt-dim">{noWindow}</div>}
         </div>
       )}
-      {v.state === 'answer' && (
+      {v.answer && (
         <div className="bt-week">
           {weekLines(v).map((l) => (
             <div key={l}>{l}</div>
@@ -125,9 +154,9 @@ export function BestTimesAnswer(p: BestTimesAnswerProps) {
         <div className="bt-foot">
           {v.engineFallback && <div>{t('prop.engine.fallback')}</div>}
           {model && <div>{model}</div>}
-          <ModelBasis engine={v.answer?.engine} power={v.power} storm={v.storm} className="bt-dim" />
+          {v.answer && <ModelBasis engine={v.answer.engine} power={v.power} storm={v.storm} className="bt-dim" />}
           {v.answer?.longUsed && <div className="route-lp-badge">{t('pathRoute.lpBadge')}</div>}
-          <div className="bt-dim">{t('bestTimes.vhf')}</div>
+          <div className="bt-dim">{v.meteor ? t('bestTimes.meteor.basis') : t('bestTimes.vhf')}</div>
           <div className="bt-promise">
             <span>{t('bestTimes.promise')}</span>
             {p.onFullDay && (

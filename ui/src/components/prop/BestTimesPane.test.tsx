@@ -24,7 +24,8 @@ vi.mock('../../api', async (importOriginal) => {
 })
 
 import { BestTimesPane } from './BestTimesPane'
-import { askBestTimes, resetBestTimesAsk } from '../../features/bestTimesAsk'
+import { askBestTimes, noteRadioMode, resetBestTimesAsk } from '../../features/bestTimesAsk'
+import { getBestTimes } from '../../api'
 import { relLuminance } from '../../colormaps'
 import { heatColor, heatInk } from '../../propViz'
 
@@ -96,7 +97,7 @@ describe('the Best times box', () => {
     ask(c, 'EA8ABC')
     await waitFor(() => expect(c.container.textContent).toMatch(/Now: try/))
     const words = [...c.container.querySelectorAll('button')].map((b) => (b.textContent ?? '').trim())
-    for (const w of words) expect(w).toMatch(/^(Best times|FT8|FT4|CW|SSB|Look up|See full day|Use|Best|Short path|Long path)$/)
+    for (const w of words) expect(w).toMatch(/^(Best times|FT8|FT4|CW|SSB|Meteors|Look up|See full day|Use|Best|Short path|Long path)$/)
     expect(c.container.querySelector('[data-tx], .tx-dock, .stop-tx')).toBeNull()
   })
 
@@ -156,6 +157,86 @@ describe('the Best times box', () => {
     act(() => fire())
     expect(root.classList.contains('wide')).toBe(true)
     spy.mockRestore()
+  })
+})
+
+// Meteor scatter: the fifth chip and its two bands, the answer's lines, and the strip where the chart is.
+describe('the Meteors chip', () => {
+  const START = Math.floor(NOW / 86_400) * 86_400 + 14 * 3600
+  /** A meteor answer asked at 14 UTC: the north side by day, the south from 23 to 04 UTC. */
+  const meteorView = (): BestTimesView =>
+    answerView({
+      answer: undefined,
+      km: 1107,
+      bearing: 110,
+      meteor: {
+        band: '6m',
+        lift: 8,
+        hours: Array.from({ length: 24 }, (_, i) => {
+          const h = (14 + i) % 24
+          return { unix: START + i * 3600, score: 4 * h, word: h < 4 ? 'poor' : h < 12 ? 'good' : 'best', side: h === 23 || h < 4 ? 'S' : 'N' } as const
+        }),
+      },
+    })
+  const chip = (c: ReturnType<typeof render>, name: string) => c.getByRole('button', { name })
+  const modeAsked = () => vi.mocked(getBestTimes).mock.lastCall?.[2]
+
+  it('asks for the band of the radio, then for the band picked, and keeps the choice for this window', async () => {
+    noteRadioMode('FT8', '2m')
+    const c = render(<BestTimesPane units="metric" radioMode="FT8" />)
+    ask(c, 'K1ABC')
+    await waitFor(() => expect(modeAsked()).toBe('FT8'))
+    await waitFor(() => chip(c, 'Meteors'))
+    expect(c.queryByRole('button', { name: '6m' })).toBeNull()
+    fx.view = meteorView()
+    fireEvent.click(chip(c, 'Meteors'))
+    await waitFor(() => expect(modeAsked()).toBe('Meteors 2m'))
+    await waitFor(() => expect(chip(c, '2m').getAttribute('aria-pressed')).toBe('true'))
+    fireEvent.click(chip(c, '6m'))
+    await waitFor(() => expect(modeAsked()).toBe('Meteors 6m'))
+    c.unmount()
+    const d = render(<BestTimesPane units="metric" radioMode="FT8" />)
+    await waitFor(() => expect(chip(d, '6m').getAttribute('aria-pressed')).toBe('true'))
+    expect(chip(d, 'FT8').getAttribute('aria-pressed')).toBe('false')
+    noteRadioMode(null)
+  })
+
+  it('draws the lines and the strip, nothing of the HF answer, and no button that turns or works anything', async () => {
+    fx.view = meteorView()
+    const c = render(<BestTimesPane units="metric" radioMode="Meteors 6m" />)
+    ask(c, 'K1ABC')
+    await waitFor(() => expect(c.container.textContent).toMatch(/Best hours: 12:00–00:00 UTC/))
+    expect(c.container.textContent).toMatch(/Nothing here was heard on the air\./)
+    expect(c.container.textContent).toMatch(/not a promise they are on the air/)
+    expect(c.container.textContent).not.toMatch(/Next best|This week|VHF and up|P\.533|%/)
+    const buttons = [...c.container.querySelectorAll('button')].map((b) => b.textContent)
+    expect(buttons).toEqual(['Best times', 'FT8', 'FT4', 'CW', 'SSB', 'Meteors', '6m', '2m'])
+  })
+
+  it('the strip runs from 00 to 23 UTC, marks this hour, and its hovers say words', async () => {
+    fx.view = meteorView()
+    const c = render(<BestTimesPane units="metric" radioMode="Meteors 6m" />)
+    ask(c, 'K1ABC')
+    await waitFor(() => expect(c.getByRole('group', { name: 'Meteor scatter by UTC hour' })).toBeTruthy())
+    const bars = [...c.container.querySelectorAll<HTMLElement>('.bt-bar')]
+    expect(bars.map((b) => (b.firstElementChild as HTMLElement).style.height)).toEqual(Array.from({ length: 24 }, (_, h) => `${4 * h}%`))
+    expect(bars.flatMap((b, h) => (b.classList.contains('now') ? [h] : []))).toEqual([14])
+    expect(bars[2].title).toMatch(/^02:00 UTC · .* local.*: a poor hour, more trails to the S$/)
+    const sides = [...c.container.querySelectorAll<HTMLElement>('.bt-side')]
+    expect(sides.map((s) => [s.style.gridColumn, s.textContent])).toEqual([
+      ['span 4', 'S'],
+      ['span 19', 'N'],
+      ['span 1', ''],
+    ])
+  })
+
+  it('looks the call up once when only its country is known, and offers a grid', async () => {
+    fx.view = answerView({ state: 'meteorCentre', answer: undefined, basis: undefined })
+    const c = render(<BestTimesPane units="metric" radioMode="Meteors 6m" />)
+    ask(c, 'EA8ABC')
+    await waitFor(() => expect(fx.lookups).toBe(1))
+    expect(c.container.textContent).toMatch(/too rough to point by/)
+    expect(c.getByRole('textbox', { name: 'Their grid' })).toBeTruthy()
   })
 })
 

@@ -40,6 +40,10 @@ mod clock_repair_hold_tests;
 /// A message of several overs part-way through, which a clock repair must not pause.
 #[cfg(test)]
 mod clock_repair_message_tests;
+/// A Field Day laptop on another class or section than its club's host: what it is told and
+/// offered, and what RTTY Auto sends after the press.
+#[cfg(test)]
+mod club_exchange_tests;
 /// The club journal on a disk that does not answer or takes nothing: no Stop waits for it, no
 /// contact is lost, and no laptop is told one is in that is not.
 #[cfg(test)]
@@ -197,6 +201,10 @@ mod kept_files_tests;
 /// The cockpit's drive and RX gain survive a later Settings save, and a save of another radio.
 #[cfg(test)]
 mod live_level_tests;
+/// Why the license locks transmit: the mode, the band or the class. Words only, no gate.
+mod lock_reason;
+#[cfg(test)]
+mod lock_reason_tests;
 /// A contact another program logged: its stamps and its uploads, never the log funnel.
 mod log_intake;
 #[cfg(test)]
@@ -1861,7 +1869,7 @@ impl MeterFeed {
 
 use crate::dto::{
     AppSnapshot, DecodeRow, OpMode, QsoStatus, QsyStatus, RadioSummary, SourceKind, Spectrum,
-    SpectrumFrame, SpectrumScale, Tier,
+    SpectrumFrame, SpectrumScale, Tier, WorkedLast,
 };
 use crate::settings::Settings;
 use crate::station::StationCore;
@@ -4188,6 +4196,23 @@ impl SessionB4 {
     fn worked_this_session(&self, call_upper: &str) -> bool {
         self.calls.contains(call_upper)
     }
+}
+
+/// The contact behind a lifetime B4 mark of `call_upper` (#753): on the band keyed `band_key` for
+/// a mark that says this band, on any for one that does not.
+fn worked_last(
+    hot: &tempo_core::logbook::hot::HotIndex,
+    call_upper: &str,
+    band_key: Option<&str>,
+    fold_mode: bool,
+    since: u64,
+) -> Option<WorkedLast> {
+    let (when_unix, band, mode) = hot.b4_contact(call_upper, band_key, fold_mode, since)?;
+    Some(WorkedLast {
+        when_unix,
+        band: band.to_ascii_lowercase(),
+        mode: mode.to_string(),
+    })
 }
 
 /// Where a queued upload CAME FROM — the fact the transport could not previously
@@ -7122,8 +7147,9 @@ pub struct Engine {
     /// accumulates a PERSISTENT transcript (the batch decoder re-read the ring each poll,
     /// so its text churned and the last characters vanished within seconds).
     cw_stream: tempo_core::cw_decode::CwStreamDecoder,
-    /// The per-QSO WAV ring — the last ~60 s of RX audio, written to a file on log when
-    /// `settings.save_qso_wav` is on (an automatic archive of each contact).
+    /// The per-QSO WAV ring — the last ~60 s of RX audio, in RADEV2 of the decoded voice
+    /// ([`Self::keep_qso_audio`]), written to a file on log when `settings.save_qso_wav` is on (an
+    /// automatic archive of each contact).
     qso_audio: Vec<f32>,
     /// Rig/CAT connection status surfaced to the UI: `(ok, detail)`. `ok` is
     /// `None` for VOX (no CAT), `Some(true/false)` for a CAT/serial rig. Written
@@ -16912,11 +16938,15 @@ impl Engine {
     /// the defect `contest::render` exists to make unrepresentable. This reads forward in
     /// time, exactly as `ContestSession::field` does.
     pub fn contest_sent_exchange(&self) -> Option<String> {
-        use tempo_core::contest::FieldKind;
         let Mode::FieldDay { station, .. } = &self.mode else {
             return None;
         };
-        let session = &station.log.session;
+        Some(Self::sent_exchange_of(&station.log.session))
+    }
+
+    /// [`contest_sent_exchange`](Self::contest_sent_exchange) of one session.
+    fn sent_exchange_of(session: &ContestSession) -> String {
+        use tempo_core::contest::FieldKind;
         let serial = session.serial_now();
         let words: Vec<String> = session
             .role()
@@ -16929,7 +16959,31 @@ impl Engine {
             })
             .filter(|v| !v.is_empty())
             .collect();
-        Some(words.join(" "))
+        words.join(" ")
+    }
+
+    /// ⭐ **Your exchange, to put in a text you type** (JS8, Tempo, SSTV): what RTTY's F2 sends for
+    /// it, `{RST} {EXCH}`, the report only where the contest sends one. Reading it changes nothing.
+    ///
+    /// Tempo runs outside the contest, so this reads the log the contest left when it opened
+    /// ([`Self::fd_sync_log`], the running contest's or the one just left) and enters no mode.
+    ///
+    /// `None` with Contest mode off, with no exchange, and where the exchange has a SERIAL NUMBER:
+    /// the log gives one number to one contact, and a text waiting in a box or on a picture would
+    /// go out with it after the log had given it to somebody else.
+    pub fn contest_exchange_to_fill(&self) -> Option<String> {
+        if !self.settings.fd_active {
+            return None;
+        }
+        let session = &self.fd_sync_log()?.session;
+        let field = Self::sent_exchange_of(session);
+        if field.is_empty() || session.serial_now().is_some() {
+            return None;
+        }
+        Some(match session.sent_rst_constant() {
+            Some(rst) => format!("{rst} {field}"),
+            None => field,
+        })
     }
 
     /// ⭐ **The WHOLE composing exchange as the operator reads it aloud** — every sent
@@ -21748,14 +21802,25 @@ impl Engine {
     /// built from. Any other slot, and any contest whose exchange carries no county, state
     /// or province of the operator's, is refused with a sentence saying why
     /// ([`ContestSession::check_move`](tempo_core::contest::ContestSession::check_move)).
+    ///
+    /// With Contest mode off there is no session to move, and it is refused, but for the one place
+    /// that asks it then: a laptop in a Field Day club set to another class or section than the
+    /// club's ([`Self::fd_other_exchange`]), whose button writes the setting alone.
     pub fn contest_i_moved(&mut self, values: Vec<(String, String)>) -> Result<Settings, String> {
-        let Mode::FieldDay { station, .. } = &mut self.mode else {
-            return Err("Contest mode is not active".into());
-        };
         let pairs: Vec<(&str, &str)> = values
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
+        if !matches!(self.mode, Mode::FieldDay { .. }) && self.fd_other_exchange().is_some() {
+            let mut next = self.fd_settings_session();
+            next.move_to(&pairs)?;
+            self.settings.fd_class = next.field("CLASS").to_string();
+            self.settings.fd_section = next.field("SECTION").to_string();
+            return Ok(self.settings.clone());
+        }
+        let Mode::FieldDay { station, .. } = &mut self.mode else {
+            return Err("Contest mode is not active".into());
+        };
         if station.log.session.exchange.name != "fieldday" {
             // Only where I am moves, and only where the sponsor's mobile rule — the dupe
             // key's sent slots — makes a station that moves a new station.
@@ -22008,7 +22073,11 @@ impl Engine {
         })?;
         let name = if self.settings.fd_event_name.trim().is_empty() {
             // An unnamed event still needs an on-air label for the beacon.
-            if crate::fdevent::is_field_day_id(rs.event) {
+            // Shown, never matched: a position finds its host by address, and the journal's
+            // file is named by the setting, blank here.
+            if rs.event == "wfd" {
+                format!("{} Winter Field Day", self.settings.mycall)
+            } else if crate::fdevent::is_field_day_id(rs.event) {
                 format!("{} Field Day", self.settings.mycall)
             } else {
                 format!("{} {}", self.settings.mycall, rs.contest_id)
@@ -22175,6 +22244,7 @@ impl Engine {
             heard_secs: status.and(m.heard_secs(now)),
             hosting,
             other_call: Some(self.fd_on_another_call_count()).filter(|n| *n > 0),
+            other_exchange: self.fd_other_exchange(),
         })
     }
 
@@ -22655,12 +22725,19 @@ impl Engine {
                 .total
             })
             .unwrap_or(0);
+        // …and its class and section, which a laptop set to others says on its own screen.
+        let exchange = if club.is_field_day() {
+            self.fd_settings_exchange()
+        } else {
+            String::new()
+        };
         let club = self
             .fd_club
             .as_mut()
             .expect("checked above, under the same lock");
         club.mark_seen(mark_seen, now);
-        let st = club.club_state(dupes_from, sections_from, total, now);
+        let mut st = club.club_state(dupes_from, sections_from, total, now);
+        st.ex = exchange;
         club.note_board_sent(&st.board);
         st
     }
@@ -23316,7 +23393,78 @@ impl Engine {
             // What the host's board shows for this position: the measurement the club
             // line shows, in ms.
             clock_ms: self.fd_mirror.clock.skew_ms(),
+            // The host's own laptop is told on its own screen.
+            ex: if self.settings.fd_host_enable {
+                String::new()
+            } else {
+                self.fd_exchange_here()
+            },
         }
+    }
+
+    /// The class and section a Field Day session sends ("1H WI"), as club sync compares them.
+    fn fd_session_exchange(s: &ContestSession) -> String {
+        crate::fdevent::club_exchange(&format!("{} {}", s.field("CLASS"), s.field("SECTION")))
+    }
+
+    /// [`Self::fd_session_exchange`] of the session Settings would start.
+    fn fd_settings_exchange(&self) -> String {
+        Self::fd_session_exchange(&self.fd_settings_session())
+    }
+
+    fn fd_settings_session(&self) -> ContestSession {
+        let s = &self.settings;
+        let event = tempo_core::fieldday::FdEvent::from_code(&s.fd_event);
+        ContestSession::field_day(event, &s.fd_class, &s.fd_section)
+    }
+
+    /// The class and section this laptop sends in a Field Day club, `""` in any other contest: the
+    /// live log's while the contest runs, unless only Settings differs from the club's. Settings'
+    /// is what the CW and RTTY messages send, and a change there does not reach a live log.
+    fn fd_exchange_here(&self) -> String {
+        if !crate::fdevent::is_field_day_id(&self.fd_position_contest()) {
+            return String::new();
+        }
+        if let Mode::FieldDay { station, .. } = &self.mode {
+            let live = Self::fd_session_exchange(&station.log.session);
+            if live != self.fd_mirror.exchange {
+                return live;
+            }
+        }
+        self.fd_settings_exchange()
+    }
+
+    /// ⭐ **This laptop is set to another class or section than its Field Day club**
+    /// ([`crate::dto::ClubOtherExchangeDto`]): what its own club line says, until they agree.
+    /// `None` too while the host turns it away, with a host that does not say its own, and with one
+    /// on a class this event does not have, which no laptop should take.
+    fn fd_other_exchange(&self) -> Option<crate::dto::ClubOtherExchangeDto> {
+        // The host's own: its last club line can still say the class it just left.
+        let club = if self.settings.fd_host_enable {
+            self.fd_settings_exchange()
+        } else {
+            self.fd_mirror.exchange.clone()
+        };
+        let mine = self.fd_exchange_here();
+        let away = self.fd_mirror.link_state() == crate::fdevent::LinkState::TurnedAway;
+        if club.is_empty() || mine.is_empty() || mine == club || away {
+            return None;
+        }
+        let event = tempo_core::fieldday::FdEvent::from_code(&self.fd_position_contest());
+        if !crate::fdevent::has_class_of(event, &club) {
+            return None;
+        }
+        let other_call = self.fd_on_another_call();
+        let logged = self.fd_sync_log().map_or(0, |log| {
+            let spec = log.session.exchange;
+            log.qsos()
+                .iter()
+                .filter(|q| {
+                    tempo_core::contest::sent_exchange_string(q, spec) != club && !other_call(q)
+                })
+                .count() as u64
+        });
+        Some(crate::dto::ClubOtherExchangeDto { club, mine, logged })
     }
 
     /// The sync chip — DERIVED from (enabled, link, queued = own max seq −
@@ -23535,7 +23683,7 @@ impl Engine {
                         .fd_club_session(c)
                         .map(|s| crate::fdevent::to_wire_fields(&s.my_exchange))
                         .unwrap_or_default();
-                    c.other_location(&sent)
+                    c.other_location(&sent, now_unix_secs())
                         .into_iter()
                         .map(|o| crate::dto::FdClubOtherLocationDto {
                             pos_name: o.name,
@@ -27931,14 +28079,15 @@ Pick the one you operate from on the Contests page in Settings.",
             .is_some_and(|o| o.text.split_whitespace().any(|w| w == "73" || w == "RR73"))
     }
 
+    /// An ACK owed more than this many slots ago is stale — the sender has long since
+    /// moved on or purged the message (resend caps at ~8 attempts). Skipped, so ACKs
+    /// banked while TX was off don't all flush as a rude burst when TX comes on.
+    const ACK_TTL_SLOTS: u64 = 30;
+
     /// Send the delivery ACKs we owe: a 1-frame RR73 to each sender whose directed
     /// message we just fully received. Queued onto the chat broadcast path; the receiver
     /// (the original sender) sees it and marks the message delivered, ending the resend.
     fn send_pending_acks(&mut self, slot: u64) {
-        // An ACK owed more than this many slots ago is stale — the sender has long since
-        // moved on or purged the message (resend caps at ~8 attempts). Skip it so ACKs
-        // banked while TX was off don't all flush as a rude burst when TX comes on.
-        const ACK_TTL_SLOTS: u64 = 30;
         let mycall = self.settings.mycall.trim().to_uppercase();
         let owed = self.app.take_pending_acks();
         if mycall.is_empty() {
@@ -27951,7 +28100,7 @@ Pick the one you operate from on the Contests page in Settings.",
         // completion), so a lost RR73 is re-sent on the sender's next resend.
         let mut seen = std::collections::HashSet::new();
         for (peer, _id, incurred) in owed {
-            if slot.saturating_sub(incurred) > ACK_TTL_SLOTS {
+            if slot.saturating_sub(incurred) > Self::ACK_TTL_SLOTS {
                 continue; // stale — don't ack a conversation that's long over
             }
             if !seen.insert(peer.clone()) {
@@ -29917,6 +30066,21 @@ Pick the one you operate from on the Contests page in Settings.",
         } else {
             "calling"
         }
+    }
+
+    /// Tempo still has something to send, which leaving its mode would cut ([`Self::set_mode`] drops
+    /// both queues, and nothing but [`Mode::Chat`] sends the rest): frames queued, a directed message
+    /// not yet delivered (one held for a station not heard included), a confirmation owed, or the
+    /// presence beacon while TX is on. The CQ run has its own word ([`Self::chat_cq_state`]). JS8 on
+    /// this mode is not Tempo and keeps its own queue, which the switch would drop too: always true.
+    fn chat_busy(&self) -> bool {
+        matches!(self.mode, Mode::Chat)
+            && (self.app.tier() == Tier::Js8
+                || !self.tx_queue.is_empty()
+                || !self.broadcast_queue.is_empty()
+                || self.app.has_unsent()
+                || self.app.owes_ack(Self::ACK_TTL_SLOTS)
+                || (self.settings.beacon && self.tx_enabled))
     }
 
     #[track_caller]
@@ -33127,7 +33291,12 @@ Pick the one you operate from on the Contests page in Settings.",
             self.cw_stream.retune(self.settings.cw_pitch_hz);
             self.cw_stream.push(samples);
         }
-        // And the per-QSO WAV ring — the last ~60 s of RX, captured on log when enabled.
+    }
+
+    /// The per-QSO WAV ring: the last ~60 s of RX, captured on log when enabled. Beside
+    /// [`Self::feed_rx_audio`] and not in it, because in RADEV2 it is given the decoded voice, as REC
+    /// is, while the decoders go on hearing the radio.
+    pub fn keep_qso_audio(&mut self, samples: &[f32]) {
         self.qso_audio.extend_from_slice(samples);
         if self.qso_audio.len() > QSO_WAV_WINDOW {
             let drop = self.qso_audio.len() - QSO_WAV_WINDOW;
@@ -36483,6 +36652,14 @@ contact yourself."
                 None => return,
             };
             let before = seq.state();
+            // A contact sends the class and section set when it BEGINS, to its end: read where
+            // one is started and while a CQ waits (it names neither), never during a contact.
+            if matches!(op, RttyOp::StartCq | RttyOp::Answer(_))
+                || before == tempo_core::rtty::SeqState::CallingCq
+            {
+                seq.set_my_field("CLASS", &self.settings.fd_class);
+                seq.set_my_field("SECTION", &self.settings.fd_section);
+            }
             match op {
                 RttyOp::StartCq => seq.start_cq(now),
                 RttyOp::Answer(call) => seq.answer(&call, now),
@@ -36543,7 +36720,27 @@ contact yourself."
                     // A repeat of a station already worked on this band+class is
                     // logged too, marked a dupe and worth nothing: the contact was
                     // made (`DupeRule::log_dupes`). Err is unreachable: FD is the mode.
+                    //
+                    // The row says what was SENT: Auto's copy, bound to this station for the
+                    // log, because the session's moves when a class or section is taken
+                    // during the contact.
+                    if let (Mode::FieldDay { station, .. }, Some(seq)) =
+                        (&mut self.mode, &self.rtty_seq)
+                    {
+                        let session = &mut station.log.session;
+                        let mine = seq.my_exchange().iter();
+                        session.in_flight = Some(tempo_core::contest::InFlightQso {
+                            peer: call.clone(),
+                            tx: mine
+                                .filter_map(|(k, v)| session.exchange.copied(k, v))
+                                .collect(),
+                            since_unix: now_unix_secs(),
+                        });
+                    }
                     let _ = self.fd_log_manual_submode(&call, &class, &section, "DIG", "RTTY");
+                    if let Mode::FieldDay { station, .. } = &mut self.mode {
+                        station.log.session.logged(&call);
+                    }
                     return;
                 }
                 // The popup opens by itself with Auto-log on OR off, as FT8/FT4's does;
@@ -40447,6 +40644,10 @@ contact yourself."
         let worked_band = key
             .as_deref()
             .is_some_and(|c| hot.worked_call_band_since(c, cur_band_key, fold_mode, since));
+        let on = worked_band.then_some(cur_band_key);
+        let worked_last = key
+            .as_deref()
+            .and_then(|c| worked_last(hot, c, on, fold_mode, since));
         // New-grid (B3): the decode carries a Maidenhead grid we've never
         // worked ON THIS BAND. Grid is present on CQ/grid forms. Per band
         // because that is how grids are awarded (VUCC) — a grid worked on
@@ -40525,6 +40726,7 @@ contact yourself."
             signoff: parsed.is_signoff() || fox_mux.is_some(),
             worked,
             worked_band,
+            worked_last,
             country: entity,
             new_dxcc,
             new_band,
@@ -40642,6 +40844,8 @@ contact yourself."
                     st.worked = hot.worked_call_since(&key, since);
                     st.worked_band =
                         hot.worked_call_band_since(&key, &cur_band_key, fold_mode, since);
+                    let on = st.worked_band.then_some(cur_band_key.as_str());
+                    st.worked_last = worked_last(&hot, &key, on, fold_mode, since);
                     st.worked_band_earlier = !st.worked_band
                         && since > 0
                         && hot.worked_call_band(&key, &cur_band_key, fold_mode);
@@ -40671,6 +40875,7 @@ contact yourself."
         // Reflect transmit-enable / tuning / watchdog and the DT-derived
         // time-sync health into the radio status the UI renders.
         s.chat_cq = self.chat_cq_state().to_string();
+        s.chat_busy = self.chat_busy();
         s.radio.tx_enabled = self.tx_enabled;
         s.radio.qso_recording = self.qso_recording;
         s.radio.tx_allowed = self.tx_allowed_but_for_freedv();
@@ -40711,6 +40916,7 @@ contact yourself."
         s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
         s.radio.tx_xit_remembered = !s.radio.tx_allowed && self.remembered_xit_refused();
         s.radio.data_mode_refusal = self.data_mode_refusal();
+        s.radio.tx_lock_reason = self.licence_lock_reason();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says
         // what is commanded on a kept FM channel.
         s.radio.fm_channel = self.fm_channel && self.settings.dial_mhz >= 29.0;
@@ -40835,6 +41041,8 @@ contact yourself."
         s.radio.phone_mode = self.phone_log_mode();
         s.radio.held_log_mode = self.held_log_mode().to_string();
         s.radio.sat_section_mode = self.sat_section_mode();
+        s.radio.sstv = self.settings.operating_mode == crate::settings::OperatingMode::Phone
+            && self.section_mode_name() == Some("SSTV");
         s.radio.cw_wpm = self.settings.cw_wpm;
         s.radio.split_tx_mhz = self.split_tx_mhz;
         s.radio.split_waiting = self
@@ -41164,6 +41372,7 @@ contact yourself."
         }
         // Outside the Field Day block, which exists only while the mode is on.
         s.club_link = self.fd_club_link();
+        s.contest_exchange = self.contest_exchange_to_fill();
         // ⭐ Beside the host's board, its hosting line counts that board's Connected rows: one
         // reading in one snapshot, so the line and the board agree even when the clock's second
         // turns between the two reads.
@@ -41273,6 +41482,7 @@ contact yourself."
                 signoff: false,
                 worked: false,
                 worked_band: false,
+                worked_last: None,
                 country: None,
                 new_dxcc: false,
                 new_band: false,
@@ -51794,6 +52004,25 @@ mod tests {
         );
     }
 
+    /// The recording of a logged contact is the last minute of it, however long it was, and what the
+    /// decoders are fed is no part of it.
+    #[test]
+    fn a_logged_contact_keeps_its_last_minute_and_no_more() {
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        // 30 minutes, a second at a time: each second has its own level.
+        let level = |second: usize| second as f32 / 2_000.0;
+        for second in 0..1_800 {
+            e.feed_rx_audio(&[-0.5; 12_000]);
+            e.keep_qso_audio(&vec![level(second); 12_000]);
+        }
+        let kept = e.recent_rx_pcm();
+        assert_eq!(kept.len(), 60 * 12_000);
+        for (i, second) in kept.chunks_exact(12_000).enumerate() {
+            let want = (level(1_740 + i) * 32_767.0) as i16;
+            assert!(second.iter().all(|s| *s == want), "second {i}");
+        }
+    }
+
     #[test]
     fn qso_recording_signals_path_and_persists_in_snapshot() {
         let mut e = Engine::new("W9XYZ", "EN61", 0);
@@ -57548,9 +57777,11 @@ mod tests {
             s.b4_since = 0;
             for r in &mut s.recent_decodes {
                 (r.worked, r.worked_band) = NEW;
+                r.worked_last = None;
             }
             for st in &mut s.stations {
                 (st.worked, st.worked_band) = NEW;
+                st.worked_last = None;
                 st.worked_band_earlier = false;
                 st.worked_ago_secs = None;
                 st.worked_today_utc = false;
@@ -57582,6 +57813,68 @@ mod tests {
         assert_eq!(new_year_marks(&e), [NEW, HERE, ELSEWHERE, NEW]);
         e.app.set_tier(Tier::Ft4);
         assert_eq!(new_year_marks(&e), [NEW, ELSEWHERE, ELSEWHERE, NEW]);
+    }
+
+    /// #753: the chip's hover names the contact behind the mark: the last on this band where the
+    /// mark says this band, the last anywhere where it does not, and never one the cutoff leaves out.
+    #[test]
+    fn a_b4_mark_names_the_contact_behind_it() {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        e.set_tier(Tier::Ft8);
+        assert_eq!(e.settings.band, "20m", "fixture: the band scope is 20m");
+        for (call, band, mode, when_unix) in [
+            ("W1TWO", "20m", "FT8", 1_700_000_000),
+            ("W1TWO", "20m", "CW", 1_710_000_000),
+            ("W1TWO", "40m", "SSB", 1_720_000_000),
+            // Logged later, worked earlier: an import lands at the end of the log.
+            ("W1TWO", "20m", "FT8", 1_600_000_000),
+            ("W2FAR", "40M", "CW", 1_650_000_000),
+        ] {
+            e.log_qso(QsoRecord {
+                when_unix,
+                mode: mode.into(),
+                ..qrec(call, band)
+            });
+        }
+        e.ingest_decodes_for_test(
+            &["W1TWO", "W2FAR", "W4NIL"].map(|c| dec_snr(&format!("CQ {c} FN31"), -8)),
+            2,
+        );
+        let last = |e: &Engine, call: &str| {
+            let snap = e.snapshot();
+            let row = snap
+                .recent_decodes
+                .iter()
+                .find(|d| d.from.as_deref() == Some(call))
+                .expect("a decode row");
+            let st = snap.stations.iter().find(|s| s.call == call).unwrap();
+            assert_eq!(st.worked_last, row.worked_last, "{call}: roster and feed");
+            row.worked_last
+                .as_ref()
+                .map(|l| (l.when_unix, l.band.clone(), l.mode.clone()))
+        };
+        let on = |when: u64, band: &str, mode: &str| Some((when, band.into(), mode.into()));
+        assert_eq!(last(&e, "W1TWO"), on(1_710_000_000, "20m", "CW"));
+        assert_eq!(last(&e, "W2FAR"), on(1_650_000_000, "40m", "CW"));
+        assert_eq!(last(&e, "W4NIL"), None);
+
+        // Mode matching: this band means this band and mode.
+        e.settings.b4_match_mode = true;
+        assert_eq!(last(&e, "W1TWO"), on(1_700_000_000, "20m", "FT8"));
+        e.settings.b4_match_mode = false;
+
+        // From a date: 20 m was before it, so the mark says another band, and so does the date.
+        e.settings.b4_since = "2024-04-01".into();
+        assert_eq!(last(&e, "W1TWO"), on(1_720_000_000, "40m", "SSB"));
+        assert_eq!(last(&e, "W2FAR"), None, "worked before the date");
+
+        // In a contest the roster's marks are the contest's own dupes: no lifetime date on them.
+        let mut fd = fd_session("W9XYZ");
+        fd.ingest_decodes_for_test(&[dec_snr("CQ FD K1ABC FN42", -8)], 2);
+        let snap = fd.snapshot();
+        let st = snap.stations.iter().find(|s| s.call == "K1ABC").unwrap();
+        assert!(st.worked, "fixture: worked in this contest");
+        assert_eq!(st.worked_last, None, "contest");
     }
 
     /// The year turns by itself, and costs no pass over the log and no index built again.
@@ -71856,6 +72149,7 @@ mod tests {
                 freq: 7_200_000,
                 name: "SSB tent".into(),
                 clock_ms: Some(-3_000),
+                ex: String::new(),
             },
         );
         e.fd_mirror.board = ["bbbb0002", "cccc0003"]
@@ -71935,6 +72229,7 @@ mod tests {
                     freq: 1_840_000,
                     name: format!("Position {n:02} tent"),
                     clock_ms: None,
+                    ex: String::new(),
                 },
             );
             // What every connection's heartbeat asks for, and what the positions are sent.
@@ -72013,6 +72308,7 @@ mod tests {
                 freq: 14_050_000,
                 name: "CW tent".into(),
                 clock_ms: None,
+                ex: String::new(),
             },
         );
         let board = e.fd_board_snapshot().expect("hosting");
@@ -72112,6 +72408,7 @@ mod tests {
                     age: 3,
                     removed: false,
                 }],
+                ex: String::new(),
             });
         }
         let club = e.snapshot().field_day.unwrap().club.unwrap();
@@ -76026,6 +76323,110 @@ mod tests {
             "(the position's file, the club's file)\n{own}\n{club_file}"
         );
         e.fd_host_stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⭐ **The club's Winter Field Day file names the club's class at its top**, whichever laptop
+    /// logged first: the host's own, as Settings have it at the export, with Contest mode on or
+    /// off, and with a laptop's contacts synced or imported. Every contact line stays as sent. A
+    /// class no contact was sent with (next year's, ARRL Field Day's, none) is not this contest's,
+    /// and the first contact's heads the file. ARRL Field Day's file names no class.
+    #[test]
+    fn the_club_file_names_the_clubs_class_whoever_logged_first() {
+        let dir = import_dir("club-class");
+        let station = |event: &str, class: &str, posid: &str| {
+            let mut e = Engine::new("W9XYZ", "EN52", 0);
+            e.set_fd_log_path(dir.join(format!("fieldday_backup_{event}_{posid}.adi")));
+            let mut s = e.settings().clone();
+            s.fd_active = true;
+            s.fd_event = event.into();
+            s.fd_class = class.into();
+            s.fd_section = "WI".into();
+            s.fd_position_id = posid.into();
+            e.apply_settings(s);
+            e.set_mode("fieldday-run").unwrap();
+            e
+        };
+        let head = |cab: &str| {
+            cab.lines()
+                .find_map(|l| l.strip_prefix("X-EXCHANGE: "))
+                .map(str::to_string)
+        };
+        let sent = |cab: &str| -> Vec<String> {
+            cab.lines()
+                .filter(|l| l.starts_with("QSO:"))
+                .map(|l| l.split_whitespace().skip(5).take(3).collect::<Vec<_>>())
+                .map(|w| w.join(" "))
+                .collect()
+        };
+        for (event, wrong, right) in [("wfd", "2O", "3O"), ("arrlfd", "2A", "3A")] {
+            // The laptop logs first under the wrong class, is put right, and logs again.
+            let mut laptop = station(event, wrong, "bbbb0002");
+            assert!(laptop.fd_log_manual("K1ABC", "1D", "CT", "CW").unwrap());
+            laptop
+                .contest_i_moved(vec![("CLASS".into(), right.into())])
+                .unwrap();
+            assert!(laptop.fd_log_manual("N0XYZ", "1D", "MN", "CW").unwrap());
+            let file = laptop.field_day_log_adif().expect("the laptop logged");
+            {
+                let m = laptop.fd_mirror_mut();
+                m.on_link(true, now_unix_secs());
+                m.on_welcome(0, "FD", "W9XYZ", 0);
+                m.link_call = "W9XYZ".into();
+            }
+            let rows = laptop.fd_sync_outbox(0);
+            assert_eq!(rows.len(), 2, "CONTROL: the laptop sends both");
+
+            for imported in [false, true] {
+                let case = format!("{event}, imported {imported}");
+                let mut host = station(event, right, "aaaa0001");
+                host.fd_host_start(dir.join(format!("fd_event_{event}_{imported}.jsonl")))
+                    .unwrap();
+                if imported {
+                    let got = host.fd_club_import(&file, "bbbb0002").unwrap();
+                    assert_eq!(got.added, 2, "{case}: {got:?}");
+                } else {
+                    let role = host.fd_position_role();
+                    let hold = host
+                        .fd_club_join(
+                            tempo_net::fdsync::PROTO_VERSION,
+                            "bbbb0002",
+                            "CW tent",
+                            "W9XYZ",
+                            event,
+                            &role,
+                            &club_key_hash("bbbb0002"),
+                        )
+                        .expect("the laptop joins")
+                        .hold;
+                    for row in &rows {
+                        host.fd_club_merge(hold, row).unwrap();
+                    }
+                }
+                let want = |class: &str| (event == "wfd").then(|| class.to_string());
+                let lines = [format!("W9XYZ {wrong} WI"), format!("W9XYZ {right} WI")];
+                let mut check = |class: &str, active: bool, head_is: &str, why: &str| {
+                    let mut s = host.settings().clone();
+                    s.fd_class = class.into();
+                    s.fd_active = active;
+                    host.apply_settings(s);
+                    let cab = host.fd_club_export(true).expect("the club file");
+                    assert_eq!(head(&cab), want(head_is), "{case}, {why}:\n{cab}");
+                    assert_eq!(sent(&cab), lines, "{case}, {why}: lines as sent");
+                };
+                check(right, true, right, "the club's own class");
+                check(right, false, right, "Contest mode off since");
+                check("4O", false, wrong, "next year's class");
+                check("4A", false, wrong, "another contest's class");
+                check("", false, wrong, "no class set");
+                check(
+                    wrong,
+                    false,
+                    wrong,
+                    "the club's class is the first one after all",
+                );
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

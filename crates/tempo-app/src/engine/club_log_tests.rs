@@ -108,6 +108,29 @@ fn call(i: u64) -> String {
     format!("W{}A{}{}", i % 10, letter(i / 26), letter(i))
 }
 
+/// A club event its operator did not name is called by the event it is: the winter one said
+/// "W9ABC Field Day". A name the operator gave stays as given.
+#[test]
+fn a_club_event_without_a_name_is_named_for_its_field_day() {
+    let name = |event: &str, given: &str| {
+        let mut e = Engine::new("W9ABC", "EN61", 0);
+        let mut s = e.settings().clone();
+        s.fd_active = true;
+        s.fd_event = event.into();
+        s.fd_class = if event == "wfd" { "2O" } else { "3A" }.into();
+        s.fd_section = "WI".into();
+        s.fd_host_enable = true;
+        s.fd_event_name = given.into();
+        e.apply_settings(s);
+        e.fd_host_open().expect("the club opens").1.event_name
+    };
+    assert_eq!(name("wfd", ""), "W9ABC Winter Field Day");
+    assert_eq!(name("wfd", "  "), "W9ABC Winter Field Day");
+    assert_eq!(name("arrlfd", ""), "W9ABC Field Day", "June as it was");
+    assert_eq!(name("", ""), "W9ABC Field Day", "the blank default is June");
+    assert_eq!(name("wfd", "Lake Club FD"), "Lake Club FD");
+}
+
 /// ⭐ **The club log is the host's alone.** A laptop that joined a club holds its counts and
 /// keys, never its rows ([`crate::fdevent::ClubMirror`]), so it lists nothing; the host lists
 /// what its club merged. CONTROL: once it stops hosting, the host lists nothing either.

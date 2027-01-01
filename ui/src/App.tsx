@@ -3,6 +3,7 @@ import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import type { AppSnapshot, ArrivalOutlook, BandChannel, ExperienceLevel, KpForecast, LoggedQso, ModeRequest, Settings, SourceKind, Tier } from './types'
 import { useRadioArmed, useRadioOnAir } from './features/widgets/boardLocks'
+import { txOtherDialWords } from './features/txOtherDial'
 import { useShownReceiver } from './shownReceiver'
 import { isOnAir } from './types'
 import { rigModeTransition, RIG_MODE_BY_VIEW, type RigMode } from './rigModeForView'
@@ -182,6 +183,7 @@ import { SatellitesView } from './components/SatellitesView'
 import { ENTRY_SETTLE_MS } from './components/LogEntry'
 import { RadioProgView } from './components/RadioProgView'
 import { ReportCardView } from './components/osn/ReportCardView'
+import { CalendarView, type CalendarPick } from './components/CalendarView'
 import { MemoriesView } from './components/MemoriesView'
 import { ConditionsScreen } from './components/ConditionsScreen'
 import {
@@ -303,6 +305,7 @@ import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
 import { reloadCustomContests } from './features/customContests'
 import { ContestLargeEntry } from './components/ContestLogger'
 import { openContestLogger } from './features/contestLoggerLayout'
+import { contestSection } from './features/contestMode'
 import { ContestScreenAway, useContestScreenWindow } from './components/ContestScreenWindow'
 import { useWorkInRequests } from './features/contestWorkIn'
 import { useContestSwitch } from './contestSwitch'
@@ -590,7 +593,8 @@ function App() {
   // The card a call menu opens starts on the mode the radio is in (features/bestTimesAsk). Here, with
   // the snapshot and ahead of every early return, so the hook order never changes.
   const radioModeForBestTimes = radioModeOf(snap)
-  useEffect(() => noteRadioMode(radioModeForBestTimes), [radioModeForBestTimes])
+  const radioBandForBestTimes = snap?.radio.band ?? null
+  useEffect(() => noteRadioMode(radioModeForBestTimes, radioBandForBestTimes), [radioModeForBestTimes, radioBandForBestTimes])
   // Night (Settings ▸ Appearance ▸ Theme): App is its one writer. Auto goes by the sun at the
   // station's grid square, which arrives with the snapshot — until then Auto has no grid and stays off.
   const { night, setNight, gridKnown: nightGridKnown } = useNight(snap?.mygrid ?? '')
@@ -3170,6 +3174,20 @@ function App() {
   // JS8 screen opens on, a new `seq` for each ask.
   const [js8InboxAsk, setJs8InboxAsk] = useState<{ call: string; seq: number } | null>(null)
 
+  // Back into the contest's S&P on an opened screen whose log line is the contest's, where the session
+  // dropped (Tempo is a mode of its own): only with Contest mode on, and never over a role the station
+  // already has in it. Nothing keys by it, and no over is cut.
+  const reenterContest = useCallback(() => {
+    if (settings?.fdActive !== true || snap?.mode === 'fieldDay') return
+    setContestReentering(true)
+    void handleSetMode('fieldday-sp').finally(() => setContestReentering(false))
+  }, [handleSetMode, settings?.fdActive, snap?.mode])
+  // …and for SSTV and Satellites, which claim no section: what was sending goes on behind them, and
+  // `set_mode` would end it. So only from Tempo, with its CQ stopped and nothing of it left to send.
+  const reenterContestBehind = useCallback(() => {
+    if (snap?.mode === 'chat' && (snap.chatCq ?? 'off') === 'off' && !snap.chatBusy) reenterContest()
+  }, [reenterContest, snap?.mode, snap?.chatCq, snap?.chatBusy])
+
   const handleView = useCallback(
     (next: View) => {
       setView(next)
@@ -3188,16 +3206,10 @@ function App() {
       // The CW and Phone screens too: their log line IS the contest's while the session runs, and
       // with the mode on and the session dropped (a trip to Chat, a tier switch) it fell back to the
       // everyday form, with no exchange boxes and no dupe check.
-      else if (
-        (next === 'fieldDay' || next === 'cw' || next === 'phone') &&
-        settings?.fdActive === true &&
-        snap?.mode !== 'fieldDay'
-      ) {
-        setContestReentering(true)
-        void handleSetMode('fieldday-sp').finally(() => setContestReentering(false))
-      }
+      else if (next === 'fieldDay' || next === 'cw' || next === 'phone') reenterContest()
+      else if (next === 'sats') reenterContestBehind()
     },
-    [handleSetMode, settings?.fdActive, snap?.mode],
+    [handleSetMode, reenterContest, reenterContestBehind],
   )
 
   // The one-time notice after the move to P.533 (Settings::move_prop_engine_once): a sticky notice
@@ -3239,6 +3251,8 @@ function App() {
   // operator box answers by taking the caret. Only the view changes. A key in a log line leaves the
   // station's mode as it is, so the FT8/FT4 role `handleView` enters on the way in is not touched.
   const [operatorAsk, setOperatorAsk] = useState(0)
+  // The contest a reminder's press opens the Calendar screen on.
+  const [calendarAt, setCalendarAt] = useState<CalendarPick | null>(null)
   useOperatorBoxAsk(() => {
     setView('fieldDay')
     setOperatorAsk((n) => n + 1)
@@ -3317,6 +3331,7 @@ function App() {
       if (m === 'sstv') {
         // SSTV is RX-first — entry asserts nothing on the rig; just navigate.
         setView(m)
+        reenterContestBehind()
         return
       }
       if (m === 'aprs') {
@@ -3329,6 +3344,7 @@ function App() {
         // backend → rig RTTY mode, AFSK → LSB) and re-homes to the band's RTTY
         // watering hole on a genuine mode change — the same path as CW/Phone.
         setView(m)
+        reenterContest()
         return
       }
       if (m === 'psk') {
@@ -3337,6 +3353,7 @@ function App() {
         // a genuine mode change — the same path as CW/Phone/RTTY. The cockpit
         // still auto-arms its RX decoder on entry.
         setView(m)
+        reenterContest()
         return
       }
       if (m === 'jtty') {
@@ -3344,6 +3361,7 @@ function App() {
         // ('jtty', rigModeForView) and re-homes to the band's JTTY frequency on a genuine change —
         // PSK ⇄ JTTY included. The cockpit auto-arms its RX decoder on entry. Nothing keys.
         setView(m)
+        reenterContest()
         return
       }
       if (m === 'js8') {
@@ -3351,6 +3369,7 @@ function App() {
         // the cockpit's rising `active` edge calls `js8_enter` — set_tier(JS8) + the JS8
         // watering hole for the band. RX only: nothing here can key.
         setView(m)
+        reenterContest()
         return
       }
       // PRESERVE the operator's tier if it is already one this screen owns.
@@ -3390,7 +3409,7 @@ function App() {
           if (s) setSnap(s)
         })
     },
-    [handleWorkspace],
+    [handleWorkspace, reenterContest, reenterContestBehind],
   )
 
   const handleSourceChange = useCallback((k: SourceKind) => {
@@ -4003,6 +4022,9 @@ function App() {
     needAlerts: boardAlerts,
     // The Spot me in the board's head (SpotsSpotMe): the station's mode, which its comment names.
     spotMe: { section: snap.radio.operatingMode, keyboardMode: snap.radio.keyboardMode, sideband: snap.radio.sideband, tier, radev2: snap.freedvNative?.selected },
+    // Whose spots stay although their country is hidden ("Spots too"): mine, and the station being worked.
+    myCall: snap.mycall,
+    workingCall: snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null,
   }
   const neededBoard = {
     // Un-gated by MODE FEATURE — the board's own per-mode toggles decide what shows,
@@ -4364,7 +4386,7 @@ function App() {
                 fdActive={settings?.fdActive ?? false}
                 fdRuleset={fdRuleset}
                 tier={tier}
-                section={snap.radio.operatingMode}
+                section={contestSection(snap.radio)}
                 keyboardMode={snap.radio.keyboardMode}
                 onOpenSettings={openSettingsAt}
                 onSettingsSaved={handleSettingsSaved}
@@ -4735,6 +4757,13 @@ function App() {
         </main>
       )
       break
+    case 'calendar':
+      workspace = (
+        <main className="layout single">
+          <CalendarView at={calendarAt} onPopOut={() => void openPanelWindow('calendar')} />
+        </main>
+      )
+      break
     case 'card':
       workspace = (
         <main className="layout single">
@@ -4790,7 +4819,7 @@ function App() {
               <Waterfall
                 stripRef={tempoWfRef}
                 zoomKey="nexus.waterfall.tempo.zoom"
-                transmitting={snap.radio.transmitting}
+                transmitting={snap.radio.transmitting || snap.radio.tuning}
                 passbandHz={snap.radio.filterWidthHz ?? null}
                 passbandMode={snap.radio.rigMode || snap.radio.sideband}
                 rxOffsetHz={snap.radio.rxOffsetHz}
@@ -4799,7 +4828,7 @@ function App() {
                 onTune={handleTune}
                 paletteScope={FT_PALETTE_SCOPE}
                 markerWidthHz={ftMarkerWidthHz}
-                txBlanks // FT surface — a 13 s over may go dark; see the prop's doc.
+                txHolds // a timed over, as FT's: the picture stands still through it; see the prop's doc.
               />
             }
             stations={stationsPanel}
@@ -4892,6 +4921,12 @@ function App() {
     onOpenGuide: () => setShowGuide(true),
     onOpenWalk: () => setShowWalk(true),
     onOpenReport: () => setReportAsk({}),
+    onOpenCalendar: features.isOn('calendar')
+      ? (at) => {
+          setCalendarAt(at)
+          handleView('calendar')
+        }
+      : undefined,
     onOpenSettings: openSettingsAt,
     pluggedIn: pluggedIn ?? undefined,
     now: {
@@ -5358,6 +5393,7 @@ function App() {
               active={effectiveView === 'aprs'}
               onTune={handleAprsTune}
               radio={snap.radio}
+              lockWords={txOtherDialWords(snap.radio)}
               // FT's TX cluster (2026-10-01): APRS's TX On/Off moved into it, and it gained
               // Stop TX (halt_tx, the stop its Esc sends). Tune and ATU only when the rig reports a
               // tuner — there is nothing to tune a 2 m FM antenna against otherwise.

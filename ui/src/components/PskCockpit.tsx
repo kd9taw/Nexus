@@ -86,7 +86,7 @@ import {
   type PskSetId,
 } from '../features/pskMacros'
 import { upperTyped } from '../typedInput'
-import { txOtherDialWords } from '../features/txOtherDial'
+import { pushLockToast, txOtherDialWords } from '../features/txOtherDial'
 
 interface Props {
   /** Open the Logbook filtered to a callsign (#192) — handed to the log strip's recall card,
@@ -360,7 +360,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
     }
     if (snapRef.current && !snapRef.current.radio.txAllowed) {
       const radio = snapRef.current.radio
-      pushToast(radio.txRefusal ?? txOtherDialWords(radio) ?? t('psk.send.txLocked'), 'info', 3500)
+      pushLockToast(radio.txRefusal ?? txOtherDialWords(radio) ?? t('psk.send.txLocked'))
       return false
     }
     const expanded = line
@@ -847,6 +847,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
             }
             // …and the strip's call back into the dock: one field (`setCallNow`).
             onCallChange={setCallNow}
+            callIsSent
             onSnap={onSnap}
             // FIELD DAY IS ALL-MODE, AND PSK IS ITS DIGITAL CLASS. Non-null `snap.fieldDay`
             // (the master switch, gated engine-side on `fd_active`) flips this strip to the
@@ -1021,8 +1022,8 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           theme={theme}
           active={active}
           rowMs={50} // live band instrument — rig-scope cadence (the RTTY value)
-          // NO `txBlanks` — RTTY's ruling: a latched over runs to the 10-minute
-          // ceiling and the dark band would read as a dead waterfall.
+          // NO `txHolds` — RTTY's ruling: a latched over runs to the 10-minute
+          // ceiling and a picture that stops would read as a dead waterfall.
           transmitting={snap?.radio.transmitting ?? false}
           passbandHz={snap?.radio.filterWidthHz ?? null}
           passbandMode={snap?.radio.rigMode || snap?.radio.sideband}

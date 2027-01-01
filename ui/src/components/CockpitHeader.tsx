@@ -368,8 +368,8 @@ export function CockpitDial({
       className={well ? 'ch-readout well' : 'ch-readout'}
       ref={readoutRef}
       title={
-        // The red readout's reason when another dial than this one, or the data MODE, is the whole
-        // licence lock; every other lock keeps the red readout alone, as before.
+        // The red readout's reason where the lock has one to name; a lock without one keeps the
+        // red readout alone.
         txOtherDialWords(radio) ??
         (radio.dataModeRefusal
           ? dataModeLockTitle(radio.dataModeRefusal)

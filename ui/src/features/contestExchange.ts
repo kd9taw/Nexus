@@ -30,3 +30,23 @@ export function composingText(composing: ContestFieldValue[] | undefined): strin
     .filter((r) => r !== '')
     .join(' ')
 }
+
+/** `exchange` put in `text` at `caret`, a space on each side where it would touch a word, and where
+ *  the caret goes (behind it). Nothing of `text` is replaced. */
+export function insertExchange(text: string, caret: number, exchange: string): { text: string; caret: number } {
+  const before = text.slice(0, caret)
+  const after = text.slice(caret)
+  const head = before === '' || /\s$/.test(before) ? before : `${before} `
+  return { text: head + exchange + (after === '' || /^\s/.test(after) ? '' : ' ') + after, caret: head.length + exchange.length }
+}
+
+/** The caret of `input`, behind words that are marked; the end of `text` with no input. */
+export const caretOf = (input: HTMLInputElement | null, text: string): number => input?.selectionEnd ?? text.length
+
+/** Back to `input` with the caret at `caret`, once React has drawn the new text. */
+export function typeOnAt(input: HTMLInputElement | null, caret: number): void {
+  requestAnimationFrame(() => {
+    input?.focus({ preventScroll: true })
+    input?.setSelectionRange(caret, caret)
+  })
+}

@@ -49,7 +49,7 @@ import {
 import type {
   AlertView,
   ArrivalOutlook,
-  BestMode,
+  BestChoice,
   BestTimesView,
   DailySolarIndices,
   DxpedWindow,
@@ -142,7 +142,7 @@ export const PATH_REGIONS: Feed<PathRegions> = { name: 'pathRegions', load: () =
 export const PATH_OUTLOOK: KeyedFeed<PathPrediction> = { name: 'pathOutlook', load: (grid) => getPathOutlook(grid), everyMs: 60_000 }
 
 /** A Best times ask as a feed key: the call, a grid typed for it ('' for none) and the mode. */
-export function bestTimesKey(call: string, grid: string | null, mode: BestMode): string {
+export function bestTimesKey(call: string, grid: string | null, mode: BestChoice): string {
   return JSON.stringify([call, grid ?? '', mode])
 }
 /** Best times for one call, asked again every minute while shown, as the path outlook is: the shack
@@ -150,7 +150,7 @@ export function bestTimesKey(call: string, grid: string | null, mode: BestMode):
 export const BEST_TIMES: KeyedFeed<BestTimesView> = {
   name: 'bestTimes',
   load: (key) => {
-    const [call, grid, mode] = JSON.parse(key) as [string, string, BestMode]
+    const [call, grid, mode] = JSON.parse(key) as [string, string, BestChoice]
     return getBestTimes(call, grid || null, mode)
   },
   everyMs: 60_000,

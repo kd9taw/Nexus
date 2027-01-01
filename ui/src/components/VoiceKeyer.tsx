@@ -26,6 +26,7 @@ import {
   supersedeVoiceDelete,
 } from '../features/voiceDelete'
 import { dismissFlexDaxNote, flexDaxNoteDismissed } from '../features/flexDaxNote'
+import { refusalWords, toastRefusal } from '../features/txOtherDial'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { interpolate, parseRich, rawMessage, t, type RichNode } from '../i18n'
 import { T } from '../i18n/T'
@@ -40,6 +41,8 @@ const REC_PLATE = '● REC'
 interface Props {
   /** Whether TX is enabled (Monitor). Playback/record are no-ops when off — we surface why. */
   txEnabled: boolean
+  /** Why transmit is locked, where there is a reason to name (`txOtherDialWords`). */
+  lockWords?: string
   /** Whether the operator is holding live PTT — playing a canned message then would fight
    * the live over, so we block it and say so. */
   keyed: boolean
@@ -123,7 +126,7 @@ function endedOnAir(p: { fellAt: number | null }): boolean {
  * button (two do), not that its unmount cleanup is itself a stop. The cleanup below is not
  * what buys the entry — it is what the entry's note has to WARN ABOUT.
  */
-export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, flexDaxNote }: Props) {
+export function VoiceKeyer({ txEnabled, lockWords, keyed, voicePlaying, fdExchange, esm, flexDaxNote }: Props) {
   const [stored, setMsgs] = useState<VoiceMessage[]>([])
   // A deleted slot inside its Undo window still has its recording in the backend; everything
   // here (the slot, its F-key, Enter Sends Message) treats it as empty until Undo or the clear.
@@ -337,12 +340,10 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
     const gen = send(slot)
     // The toast carries the engine's reason: a message refused outside the privileges (or with
     // TX off after all) used to be ignored without a word, and now says why.
-    void withErrorToast(() => playVoiceMessage(slot), t('phone.keyer.playFailed', { slot })).then(
-      (snap) => {
-        if (snap === null) refused(gen)
-        else tookMessage()
-      },
-    )
+    void playVoiceMessage(slot).then(tookMessage, (e) => {
+      toastRefusal(e, lockWords, { what: t('phone.keyer.playFailed', { slot }) })
+      refused(gen)
+    })
   }
 
   const stop = () => {
@@ -363,7 +364,7 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
       return null
     } catch (e) {
       refused(gen)
-      return e instanceof Error ? e.message : String(e)
+      return refusalWords(e, lockWords)
     }
   }
   const esmRef = useRef(esm)

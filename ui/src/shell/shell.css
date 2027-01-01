@@ -157,6 +157,9 @@
   white-space: nowrap;
   cursor: pointer;
   transition: var(--transition);
+  /* Colors only: a size that took its time was measured halfway by the bar's fit (useBarFit), which then took its
+     level again and again with no end while something in the bar grows into the free room (a contest reminder). */
+  transition-property: color, background-color, box-shadow, opacity;
 }
 .shell-area {
   min-height: 30px;

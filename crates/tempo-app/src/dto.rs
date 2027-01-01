@@ -44,6 +44,16 @@ impl GridRarity {
     }
 }
 
+/// When, and on which band and mode, a B4 station was last worked (#753): on this band where the
+/// mark says this band, on any where it says another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkedLast {
+    pub when_unix: u64,
+    pub band: String,
+    pub mode: String,
+}
+
 /// A station in the roster / presence list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +70,10 @@ pub struct Station {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// The contact behind that mark, for the chip's hover. Off the wire while not worked, and
+    /// while a contest is open: the roster's marks are then the contest's own dupes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_last: Option<WorkedLast>,
     /// Worked on the current band, but only before the B4 cutoff (`Settings::b4_since`), so
     /// `worked_band` is false. What a needed confirmation asks beside it (#350): needs go by the
     /// whole log. Off the wire while false.
@@ -280,6 +294,9 @@ pub struct DecodeRow {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// The contact behind that mark, for the chip's hover. Off the wire while not worked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_last: Option<WorkedLast>,
     /// Sender's DXCC entity name (country), resolved from the callsign. `None`
     /// unless a DXCC resolver is wired (always None in headless tests). DX chasers
     /// scan by country, so this rides on every decode + roster row.
@@ -2092,6 +2109,13 @@ pub struct RadioStatus {
     /// station older than this field. Display only.
     #[serde(default)]
     pub sat_section_mode: bool,
+    /// The SSTV screen is the operating screen in use: it has the radio on Phone's section, which it
+    /// has none of its own to name, so `operating_mode` says "phone" there. Stays until the operator
+    /// opens another section, so a contact logged on the Contest screen meanwhile is an SSTV one.
+    /// False over the Digital section, where the FT screen's mode is still running, and from a
+    /// station older than this field. Display only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sstv: bool,
     /// The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
     /// over CAT (#57). Display-only — feeds the TX badge and the meter pane.
     #[serde(default)]
@@ -2477,6 +2501,11 @@ pub struct RadioStatus {
     /// outside your license privileges". Skipped when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_mode_refusal: Option<DataModeRefusal>,
+    /// The lock is the US license where this radio transmits, and no reason above: whether it is the
+    /// mode, the band or the class, and the way out (`Engine::licence_lock_reason`). `tx_allowed` is
+    /// false with it. Skipped when `None`, so every other snapshot is byte for byte what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_lock_reason: Option<TxLockReason>,
     /// The rig is held on an FM channel at or above 29 MHz (`Engine::fm_channel`), so FM is
     /// commanded whatever the section's own policy says: in Phone, the FM channel kept from the
     /// SSTV screen. The Phone cockpit's AUTO reads FM from it. Skipped when false.
@@ -3008,6 +3037,101 @@ pub enum DataModeRule {
     /// MSK144 keys at 1500 Hz above the dial whatever the TX marker says, and its signal there
     /// is outside the licence while the marker is not.
     FixedCentre,
+}
+
+/// Why the license locks transmit ([`RadioStatus::tx_lock_reason`]), for the one sentence every
+/// screen shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxLockReason {
+    pub why: TxLockWhy,
+    /// What the operator wants to send.
+    pub mode: TxLockMode,
+    /// What their class may send on this frequency instead.
+    #[serde(default)]
+    pub here: Vec<TxLockMode>,
+    /// A higher class may send more here than `here` names, so the sentence names the class.
+    #[serde(default)]
+    pub here_for_class: bool,
+    /// The class set in Settings.
+    pub class: crate::settings::LicenseClass,
+    /// The lowest class that may send this mode on this frequency. `None` = no class may.
+    #[serde(default)]
+    pub needs: Option<crate::settings::LicenseClass>,
+    pub way: TxLockWay,
+    /// The edge `way` names, MHz.
+    #[serde(default)]
+    pub way_mhz: Option<f64>,
+    /// That edge is the class's own: for an Extra the mode goes on past it.
+    #[serde(default)]
+    pub way_for_class: bool,
+    /// The signal that goes out is inside the class's segment, and the gate refuses it for this,
+    /// which it judges beside the signal. `None` = the signal itself is the reason.
+    #[serde(default)]
+    pub also: Option<TxLockAlso>,
+}
+
+/// What the gate judges beside the signal that goes out ([`TxLockReason::also`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockAlso {
+    /// The same signal on the upper side of the dial.
+    Usb,
+    /// …or on the lower one: RADEV2 is always USB, and below 10 MHz the gate checks LSB too.
+    Lsb,
+    /// The dial itself, where the soundcard keyer's tone stands beside it.
+    Dial,
+}
+
+/// What stands in the way ([`TxLockReason`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockWhy {
+    /// No class may send this mode here, an Extra included.
+    WrongMode,
+    /// No class may send anything here.
+    OutsideBands,
+    /// A higher class may send this mode here.
+    ClassTooLow,
+    /// The signal, or what the gate judges beside it, reaches past an edge of the class's own segment.
+    PastAnEdge,
+}
+
+/// The kinds of emission the US rules tell apart. RTTY, PSK and the FT modes are all `Digital`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockMode {
+    Cw,
+    Digital,
+    Phone,
+}
+
+/// The way out of the lock, by the class that is set ([`TxLockReason`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockWay {
+    /// The nearest segment for the mode on this band starts at `way_mhz`, above here.
+    StartsAt,
+    /// …or ends there, below here.
+    EndsAt,
+    /// Part of the signal is below `way_mhz`, where the segment starts.
+    TuneUp,
+    /// …or above it, where the segment ends.
+    TuneDown,
+    /// 60 m, digital: the whole signal on a channel or in the one segment.
+    SixtyMeters,
+    /// …phone: a channel's USB dial, or the segment.
+    SixtyPhone,
+    /// …CW: a channel's center, or the segment.
+    SixtyCw,
+    /// …CW by the soundcard keyer: the segment alone.
+    SixtySoundcardCw,
+    /// A Novice's or Technician's phone on 10 m: one sideband, 28.3 to 28.5 MHz.
+    TenMeterSsb,
+    /// The class has no segment for the mode on this band.
+    OtherBand,
+    /// This is no band.
+    PickABand,
 }
 
 /// serde default helper: TX drive defaults to 0.9.
@@ -4409,7 +4533,7 @@ pub struct FdClubDto {
     /// section than the club's own session sends (`fdevent::ClubLog::other_location`), named as
     /// its line on the board names it, with both values. A warning, never a refusal: its
     /// contacts are taken as sent. Read off the contacts, so a position is named once it has
-    /// logged one.
+    /// logged one; in a Field Day club off the class and section each position reports, so before.
     ///
     /// ⚠️ **Never sent to Remote**: the hosted page refuses a key it does not list, so
     /// `leave_out_the_hosts_own` empties it and an empty one is not serialised.
@@ -4476,6 +4600,22 @@ pub struct ClubLinkDto {
     /// `None` when there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other_call: Option<u64>,
+    /// ⭐ This laptop is set to another class or section than its Field Day club
+    /// (`Engine::fd_other_exchange`). `None` while they agree, and with an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_exchange: Option<ClubOtherExchangeDto>,
+}
+
+/// [`ClubLinkDto::other_exchange`]: the class and section the club sends and this laptop's, as
+/// they go on the air ("3O WI", "1H WI").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClubOtherExchangeDto {
+    pub club: String,
+    pub mine: String,
+    /// How many contacts in this laptop's log were sent with another than the club's. They stay as
+    /// they were sent.
+    pub logged: u64,
 }
 
 /// [`ClubLinkDto::hosting`]: whether the club is open, where a position joins it, and who is in.
@@ -4536,7 +4676,7 @@ pub struct FdClubOtherLocationDto {
     pub pos_name: String,
     /// Who is at it, as its line on the board says: what an unnamed position reads as.
     pub operator: String,
-    /// What its newest contact sent.
+    /// What its newest contact sent, or in a Field Day club the class and section it reports.
     pub sent: String,
     /// What the club sends there.
     pub club: String,
@@ -6101,6 +6241,9 @@ pub struct AppSnapshot {
     /// Chat CQ run state: "off" | "calling" | "paused" (the Tempo keep-calling loop).
     #[serde(default)]
     pub chat_cq: String,
+    /// Tempo still has something to send (`Engine::chat_busy`), its CQ run apart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_busy: bool,
     pub stations: Vec<Station>,
     pub conversations: Vec<Conversation>,
     pub active_peer: Option<String>,
@@ -6112,6 +6255,11 @@ pub struct AppSnapshot {
     /// Absent while club sync does not run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub club_link: Option<ClubLinkDto>,
+    /// ⭐ Your contest exchange, for a screen whose text is typed (JS8, Tempo, SSTV) to put in it
+    /// ([`crate::engine::Engine::contest_exchange_to_fill`]). Outside `field_day` because Tempo
+    /// runs outside the contest. Absent with no contest on, and where there is none to fill in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contest_exchange: Option<String>,
     /// Signals decoded in the most recent RX slot (live decode feed).
     pub recent_decodes: Vec<DecodeRow>,
     /// What the earlier passes over the period of `recent_decodes` found, which its latest pass
@@ -6619,6 +6767,7 @@ mod tests {
             presence: Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,

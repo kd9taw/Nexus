@@ -36,7 +36,7 @@ function txSpies() {
 const READ_ONLY = new Set(['get_meters'])
 const sent = () => (invoke.mock.calls as unknown[][]).map((c) => String(c[0])).filter((cmd) => !READ_ONLY.has(cmd))
 
-const VIEWS = ['operate', 'chat', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'js8', 'sstv', 'aprs', 'logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'card', 'sats'] as const
+const VIEWS = ['operate', 'chat', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'js8', 'sstv', 'aprs', 'logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'card', 'calendar', 'sats'] as const
 
 describe('the gear while transmitting', () => {
   it('opens Settings and sends nothing on every screen', () => {

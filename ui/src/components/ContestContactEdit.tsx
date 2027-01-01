@@ -133,7 +133,7 @@ export function ContestContactEdit({
       onDone({ text: t('contest.edit.remote'), alert: true })
       return
     }
-    const made = editOf(form, rows, receives, role, entity)
+    const made = editOf(form, rows, receives, role, entity, event)
     if ('why' in made) {
       setWhy(made.why)
       return

@@ -10,8 +10,6 @@
 use super::neterr;
 use std::time::Duration;
 
-const UA: &str = "nexus-propagation/0.1 (+ham radio propagation nowcast)";
-
 /// The most a WRL answer is read to: a small JSON object (a contact result, `/v1/me`, the list
 /// of the operator's logbooks).
 const WRL_REPLY_BYTES: u64 = 1024 * 1024;
@@ -19,7 +17,7 @@ const WRL_REPLY_BYTES: u64 = 1024 * 1024;
 fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(UA)
+        .user_agent(super::user_agent())
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .build()

@@ -229,8 +229,16 @@ describe('RttyCockpit TX wiring', () => {
     expect(pushToast).toHaveBeenCalledWith(
       'TX locked — this frequency is outside your license privileges',
       'info',
-      3500,
+      8000,
     )
+  })
+
+  it('a lock with a reason says the reason', () => {
+    const why = { why: 'wrongMode', mode: 'digital', here: ['cw', 'phone'], hereForClass: false, class: 'extra', needs: null, way: 'endsAt', wayMhz: 14.15, wayForClass: false, also: null }
+    render(<RttyCockpit snap={{ ...snap, radio: { ...snap.radio, txAllowed: false, txLockReason: why } } as unknown as AppSnapshot} />)
+    fireEvent.click(screen.getByText('CQ'))
+    expect(rttySend).not.toHaveBeenCalled()
+    expect(pushToast).toHaveBeenCalledWith(expect.stringContaining('CW and phone only on this frequency. Digital ends at 14.150.'), 'info', 8000)
   })
 
   it('shows the sending pill while an over is on the air and Stop aborts + halts', async () => {
