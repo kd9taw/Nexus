@@ -8741,6 +8741,7 @@ export const EN = {
   // The license lock, in whole sentences put one after another: 'TX locked.', what is wrong, the way out. `{{mode}}` is
   // one of the three txLock.mode words and stands as the subject (with its article where the language has one); the
   // first letter of a sentence is made a capital. `{{class}}` and `{{needs}}` are setup.finish.license.* names.
+  // `{{a}}` to `{{d}}` are the four 60 m channels, `{{low}}` and `{{high}}` the ends of a stretch, all in MHz.
   'txLock.locked': 'TX locked.',
   'txLock.transmitsOn': 'You transmit on {{mhz}} MHz.',
   'txLock.mode.cw': 'CW',
@@ -8763,11 +8764,11 @@ export const EN = {
   'txLock.way.endsAtFor': 'For {{class}}, {{mode}} ends at {{mhz}}.',
   'txLock.way.tuneUp': 'Tune up a little.',
   'txLock.way.tuneDown': 'Tune down a little.',
-  'txLock.way.sixtyMeters': 'On 60 m, keep your whole signal on a channel or between 5.3515 and 5.3665.',
-  'txLock.way.sixtyPhone': 'On 60 m, pick USB and set the dial to 5.3305, 5.3465, 5.3715 or 5.4035, or keep your whole signal between 5.3515 and 5.3665.',
-  'txLock.way.sixtyCw': 'On 60 m, send CW on the center of a channel (5.332, 5.348, 5.373 or 5.405) or between 5.3515 and 5.3665.',
-  'txLock.way.sixtySoundcardCw': 'On 60 m, the Soundcard keyer can send CW only between 5.3515 and 5.3665.',
-  'txLock.way.tenMeterSsb': 'For {{class}}, phone on 10 m is SSB only, from 28.300 to 28.500.',
+  'txLock.way.sixtyMeters': 'On 60 m, keep your whole signal on a channel or between {{low}} and {{high}}.',
+  'txLock.way.sixtyPhone': 'On 60 m, pick USB and set the dial to {{a}}, {{b}}, {{c}} or {{d}}, or keep your whole signal between {{low}} and {{high}}.',
+  'txLock.way.sixtyCw': 'On 60 m, send CW on the center of a channel ({{a}}, {{b}}, {{c}} or {{d}}) or between {{low}} and {{high}}.',
+  'txLock.way.sixtySoundcardCw': 'On 60 m, the Soundcard keyer can send CW only between {{low}} and {{high}}.',
+  'txLock.way.tenMeterSsb': 'For {{class}}, phone on 10 m is SSB only, from {{low}} to {{high}}.',
   'txLock.way.otherBand': 'You have no {{mode}} segment on this band. Pick another band.',
   'txLock.way.pickABand': 'Pick a band.',
   'bandPicker.txLock.splitTitle':

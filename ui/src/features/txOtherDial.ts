@@ -49,6 +49,10 @@ function whyWords(r: TxLockReason, mode: string): string {
   }
 }
 
+/** The stretch of 60 m between its channels (47 CFR 97.303), in MHz. */
+const LOW_60 = '5.3515'
+const HIGH_60 = '5.3665'
+
 /** The way out, and where an edge is only the class's own, that it is. */
 function wayWords(r: TxLockReason, mode: string): string[] {
   const mhz = mhzWords(r.wayMhz ?? 0)
@@ -60,11 +64,11 @@ function wayWords(r: TxLockReason, mode: string): string[] {
     case 'endsAt': return [ends()]
     case 'tuneUp': return [starts(), t('txLock.way.tuneUp')]
     case 'tuneDown': return [ends(), t('txLock.way.tuneDown')]
-    case 'sixtyMeters': return [t('txLock.way.sixtyMeters')]
-    case 'sixtyPhone': return [t('txLock.way.sixtyPhone')]
-    case 'sixtyCw': return [t('txLock.way.sixtyCw')]
-    case 'sixtySoundcardCw': return [t('txLock.way.sixtySoundcardCw')]
-    case 'tenMeterSsb': return [t('txLock.way.tenMeterSsb', { class: own })]
+    case 'sixtyMeters': return [t('txLock.way.sixtyMeters', { low: LOW_60, high: HIGH_60 })]
+    case 'sixtyPhone': return [t('txLock.way.sixtyPhone', { low: LOW_60, high: HIGH_60, a: '5.3305', b: '5.3465', c: '5.3715', d: '5.4035' })]
+    case 'sixtyCw': return [t('txLock.way.sixtyCw', { low: LOW_60, high: HIGH_60, a: '5.332', b: '5.348', c: '5.373', d: '5.405' })]
+    case 'sixtySoundcardCw': return [t('txLock.way.sixtySoundcardCw', { low: LOW_60, high: HIGH_60 })]
+    case 'tenMeterSsb': return [t('txLock.way.tenMeterSsb', { class: own, low: '28.300', high: '28.500' })]
     case 'otherBand': return [t('txLock.way.otherBand', { mode })]
     case 'pickABand': return [t('txLock.way.pickABand')]
   }
