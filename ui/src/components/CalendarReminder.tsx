@@ -4,9 +4,11 @@
 //   · NO WINDOW, NO SOUND, AND NOTHING MOVES. It stands in the operator chip's reserved cell while that is free
 //     (ShellBars `OperatorChip`), which has room on every screen, else in the status lane. Both are the same width to
 //     the bar's line breaker with it and without, so no Stop TX moves when it comes or goes.
-//   · The time is whole wherever it is drawn; the name ends in an ellipsis. Its tooltip has all of it.
-//   · A press on it opens the calendar on that contest; × puts it away. Put away before the start, it comes
-//     once more at the start.
+//   · In the operator chip's cell the time is whole and the name ends in an ellipsis. The status lane can be too
+//     narrow for the time as well (an operator named, 1366 px wide). The tooltip and the press work all the same.
+//   · Starred contests that start together are one line with all their names, and are put away together.
+//   · A press on it opens the calendar on that contest, the first of several; × puts it away. Put away before the
+//     start, it comes once more at the start.
 //   · A screen reader hears each of the two once, with the start's time, not a countdown every minute.
 //   · With nothing starred it asks the station nothing.
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -50,12 +52,13 @@ export function CalendarReminder({ box, empty = null, onOpen }: { /** The class 
     }
   }, [starKey])
 
-  const due = answer && dueReminder(answer.contests, answer.runs, now, new Set(starKey.split(' ')), away)
-  if (!due) return <>{empty}</>
-  const { contest, run, on } = due
+  const due = answer ? dueReminder(answer.contests, answer.runs, now, new Set(starKey.split(' ')), away) : []
+  if (due.length === 0) return <>{empty}</>
+  const [{ contest, run, on }] = due
+  const names = due.map((r) => r.contest.name).join(' · ')
   const say = on
-    ? t('calendar.reminder.sayOn', { contest: contest.name })
-    : t('calendar.reminder.say', { contest: contest.name, time: zonePair(run.startUnix) })
+    ? t('calendar.reminder.sayOn', { contest: names })
+    : t('calendar.reminder.say', { contest: names, time: zonePair(run.startUnix) })
   return (
     <span className={`${box} evcal-chip`} data-fit-floor="">
       <button type="button" className="evcal-chip-open" title={`${say}\n${t('calendar.reminder.open')}`} onClick={() => onOpen({ contest, run })}>
@@ -65,7 +68,7 @@ export function CalendarReminder({ box, empty = null, onOpen }: { /** The class 
         </span>
         <b aria-hidden="true">{on ? t('calendar.reminder.on') : spanWords(run.startUnix - now)}</b>
         <span className="evcal-chip-name" aria-hidden="true">
-          {contest.name}
+          {names}
         </span>
       </button>
       <button
@@ -74,7 +77,7 @@ export function CalendarReminder({ box, empty = null, onOpen }: { /** The class 
         aria-label={t('calendar.reminder.away')}
         title={t('calendar.reminder.away')}
         onClick={() => {
-          away = new Set([...away, due.key])
+          away = new Set([...away, ...due.map((r) => r.key)])
           redraw(away)
         }}
       >

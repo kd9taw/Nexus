@@ -267,6 +267,24 @@ describe('the reminder', () => {
     expect(api.ask.length - before).toBe(2)
   })
 
+  it('two starred contests with one start: one line names both, and one × puts both away', async () => {
+    api.answer = { ...ANSWER, runs: [run('rtty', at('01-02', '18:00'), 30), run('vhf', at('01-02', '18:00'), 6), run('dx', at('01-02', '18:30'), 24)] }
+    for (const id of ['rtty', 'dx', 'vhf']) starContest(id, true)
+    clock('01-02', '17:10')
+    await show()
+    expect(document.querySelectorAll('.evcal-chip')).toHaveLength(1)
+    expect(chip()!.querySelector('.evcal-chip-name')!.textContent).toBe('RTTY Roundup · The VHF Contest')
+    expect(chip()!.querySelector('.sr-only')!.textContent).toMatch(/^RTTY Roundup · The VHF Contest starts at 18:00 UTC/)
+    press('Put this reminder away')
+    expect(chip()).toBeNull()
+    // The one of half an hour later has its own line, in its own hour.
+    await act(async () => vi.advanceTimersByTime(25 * 60_000))
+    expect(chip()!.querySelector('.evcal-chip-name')!.textContent).toBe('The DX Contest')
+    // And at their start both are told once more.
+    await act(async () => vi.advanceTimersByTime(25 * 60_000))
+    expect(chip()!.querySelector('.sr-only')!.textContent).toBe('RTTY Roundup · The VHF Contest is on now')
+  })
+
   it('un-starred, it goes', async () => {
     starContest('rtty', true)
     clock('01-02', '17:30')

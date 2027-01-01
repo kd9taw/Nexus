@@ -9,7 +9,7 @@
 //     that group is there to say why the bands are busy.
 //   · A DAY IS A UTC DAY, and a contest that runs more than once in one is one row.
 //   · A REMINDER IS FOR A STARRED CONTEST ONLY: in the hour before a run, and in its first 15 minutes.
-//     Each of the two is put away by itself.
+//     Each of the two is put away by itself. Starred contests that start together share it.
 //
 // Pure but for the stars, which are kept with the settings (durableStore): no React, and `now` is handed in.
 import type { CalendarContest, CalendarRun, CustomContestDef, CustomContestMode } from '../api'
@@ -239,21 +239,22 @@ export interface Reminder {
   run: CalendarRun
   on: boolean
 }
-/** The reminder due at `now`, the earliest start first, or null. */
+/** The reminders due at `now`: those of the earliest start, more than one where starred contests start together. */
 export function dueReminder(
   contests: readonly CalendarContest[],
   runs: readonly CalendarRun[],
   now: number,
   stars: ReadonlySet<string>,
   away: ReadonlySet<string>,
-): Reminder | null {
+): Reminder[] {
+  const due: Reminder[] = []
   for (const run of runs) {
     const ago = now - run.startUnix
     if (!stars.has(run.id) || ago < -HOUR || ago >= 15 * 60 || now >= run.endUnix) continue
     const on = ago >= 0
     const key = `${run.id}@${run.startUnix}${on ? ':on' : ''}`
     const contest = contests.find((c) => c.id === run.id)
-    if (contest && !away.has(key)) return { key, contest, run, on }
+    if (contest && !away.has(key)) due.push({ key, contest, run, on })
   }
-  return null
+  return due.filter((r) => r.run.startUnix === due[0].run.startUnix)
 }

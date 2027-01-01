@@ -83,18 +83,26 @@ describe('the reminder', () => {
   const start = at('2027-01-09T18:00')
   const due = (now: number, stars: string[], away: string[] = []) => dueReminder(CONTESTS, RUNS, now, new Set(stars), new Set(away))
   it('is for a starred contest alone, from an hour before its start to 15 minutes into it', () => {
-    expect(due(start - 60, [])).toBeNull()
-    expect(due(start - HOUR - 1, ['naqp'])).toBeNull()
-    expect(due(start - HOUR, ['naqp'])).toMatchObject({ on: false, contest: { id: 'naqp' } })
-    expect(due(start, ['naqp'])).toMatchObject({ on: true })
-    expect(due(start + 15 * 60, ['naqp'])).toBeNull()
+    expect(due(start - 60, [])).toEqual([])
+    expect(due(start - HOUR - 1, ['naqp'])).toEqual([])
+    expect(due(start - HOUR, ['naqp'])).toMatchObject([{ on: false, contest: { id: 'naqp' } }])
+    expect(due(start, ['naqp'])).toMatchObject([{ on: true }])
+    expect(due(start + 15 * 60, ['naqp'])).toEqual([])
   })
   it('put away before the start, comes once more at the start', () => {
-    const first = due(start - 600, ['naqp'])!
-    expect(due(start - 500, ['naqp'], [first.key])).toBeNull()
-    const second = due(start + 5, ['naqp'], [first.key])!
+    const [first] = due(start - 600, ['naqp'])
+    expect(due(start - 500, ['naqp'], [first.key])).toEqual([])
+    const [second] = due(start + 5, ['naqp'], [first.key])
     expect(second.on).toBe(true)
-    expect(due(start + 60, ['naqp'], [first.key, second.key])).toBeNull()
+    expect(due(start + 60, ['naqp'], [first.key, second.key])).toEqual([])
+  })
+  it('is for every starred contest of the same start, and for the earliest start alone', () => {
+    const ids = (now: number, stars: string[]) => due(now, stars).map((r) => r.contest.id)
+    expect(ids(at('2027-01-02T17:10'), ['roundup', 'kids'])).toEqual(['kids', 'roundup'])
+    expect(ids(at('2027-01-02T17:10'), ['roundup'])).toEqual(['roundup'])
+    // naqp starts at 18:00, unsaid at 20:00.
+    expect(ids(at('2027-01-09T17:30'), ['naqp', 'unsaid'])).toEqual(['naqp'])
+    expect(ids(at('2027-01-09T19:30'), ['naqp', 'unsaid'])).toEqual(['unsaid'])
   })
 })
 
