@@ -212,11 +212,13 @@ function inApp(): boolean {
   return typeof window !== 'undefined' && Boolean(window.__TAURI__ || window.__TAURI_INTERNALS__)
 }
 
+/** Whether the readers have something new to read. Heard while the file is still being read, it waits
+ *  for the load. */
 function takeOver(key: string, value: string | null): boolean {
-  if (!cache || !HEARD_KEYS.has(key) || elsewhere(key)) return false
+  if (!HEARD_KEYS.has(key) || elsewhere(key)) return false
   heard.set(key, { value, at: Date.now() })
-  putHeard(cache)
-  return true
+  if (cache) putHeard(cache)
+  return cache !== null
 }
 
 // Registered before any reader's own listener (they import this module), so a reader that reads
@@ -342,6 +344,7 @@ export async function loadDurable(): Promise<void> {
       migrated = true
     }
   }
+  putHeard(loaded)
   // This-session writes that arrived before the load beat the file copy (see `preLoad`) —
   // applied AFTER the migration walk, so a pre-load remove also wins over a localStorage
   // copy the migration would otherwise adopt.

@@ -96,21 +96,23 @@ const shellOf = (win: Win) => ({
   },
 })
 
-async function openWindow(program = disk, drivesAnother = false): Promise<Win> {
+async function openWindow(program = disk, { drivesAnother = false, whileOpening = () => {} } = {}): Promise<Win> {
   vi.resetModules()
   vi.doMock('../api', apiOf(program))
   const win = { program, hears: new Map<string, Set<Hear>>(), hearsShell: new Map<string, HearShell[]>() } as Win
   if (road === 'the app') win.shell = shellOf(win)
   acting = win
   const m = await modules()
-  m.store.setRemoteStation(drivesAnother)
-  await m.store.loadDurable()
-  acting = null
   win.do = (act) => within(win, () => act(m))
-  win.save = () => m.store.flushDurable()
   win.close = () => m.store.__resetDurableForTest()
   opened.push(win)
   windows.push(win)
+  m.store.setRemoteStation(drivesAnother)
+  const loading = m.store.loadDurable()
+  whileOpening()
+  await loading
+  acting = null
+  win.save = () => m.store.flushDurable()
   return win
 }
 
@@ -338,7 +340,7 @@ describe.each(ROADS)('what another window of %s writes', (where) => {
 
   it("is not taken for the station's on a computer that drives another station", async () => {
     disk.file = { [MEM]: JSON.stringify({ version: 2, memories: [], groups: [] }), 'nexus.boards.library': '{"v":2,"homes":{}}' }
-    const driving = await openWindow(disk, true)
+    const driving = await openWindow(disk, { drivesAnother: true })
     const here = await openWindow()
     add(here, 'Mine', 145.11)
     expect(names(driving)).toEqual([])
@@ -365,6 +367,37 @@ const MEMORIES: (typeof LISTS)[number] = [
   (m, x) => addMemory(m, x, 145 + x.charCodeAt(0) / 100),
   (m) => m.memories.memoriesStore.get().memories.map((x) => x.name),
 ]
+describe.each([MEMORIES, ...LISTS])('%s in two windows of the app', (_name, change, read) => {
+  it('is the same in both, whichever event comes first', async () => {
+    const [main, popped] = [await openWindow(), await openWindow()]
+    expect(main.do(read)).toEqual([]) // read before the change, so a copy kept by the screen would be old
+    held = []
+    popped.do((m) => change(m, 'A1A'))
+    for (const arrive of held.splice(0).reverse()) arrive()
+    expect(main.do(read)).toEqual(['A1A'])
+  })
+
+  it('a window is not set back by its own earlier change', async () => {
+    const [main, popped] = [await openWindow(), await openWindow()]
+    held = []
+    main.do((m) => change(m, 'A1A'))
+    main.do((m) => change(m, 'B2B'))
+    const [first, ...rest] = held.splice(0)
+    first()
+    expect(main.do(read)).toEqual(['A1A', 'B2B'])
+    for (const arrive of rest) arrive()
+    expect([main.do(read), popped.do(read)]).toEqual([['A1A', 'B2B'], ['A1A', 'B2B']])
+  })
+
+  it('a change made while another window opens is there', async () => {
+    const main = await openWindow()
+    main.do((m) => change(m, 'A1A'))
+    await main.save()
+    const popped = await openWindow(disk, { whileOpening: () => main.do((m) => change(m, 'B2B')) })
+    expect(popped.do(read)).toEqual(['A1A', 'B2B'])
+  })
+})
+
 describe.each([MEMORIES, ...LISTS])('%s of two programs, the station and a radio window', (_name, change, read) => {
   /** Each opened on a list of its own saved on an earlier day, in two windows each. */
   async function twoPrograms() {
@@ -415,6 +448,14 @@ describe.each([MEMORIES, ...LISTS])('%s of two programs, the station and a radio
     expect(lists()).toEqual([same(a), same(b)])
     await Promise.all([station[0].save(), radio[0].save()])
     expect(await files()).toEqual([a, b])
+  })
+
+  it('a change at the station while a radio window opens is not taken for its own', async () => {
+    const { station, radio } = await twoPrograms()
+    const late = await openWindow(radio[0].program, { whileOpening: () => station[0].do((m) => change(m, 'C3C')) })
+    expect(late.do(read)).toEqual(['X7X', 'Y8Y', 'Z9Z'])
+    late.do((m) => change(m, 'W6W'))
+    expect(late.do(read)).toEqual(['X7X', 'Y8Y', 'Z9Z', 'W6W'])
   })
 
   it('a radio window with none of its own yet does not get the other one', async () => {
