@@ -62,11 +62,13 @@ import {
   overlayRect,
   preset73,
   presetCq,
+  presetExchange,
   presetReply,
   type OverlayItem,
   type BannerMeasure,
 } from '../sstvOverlay'
 import { normalizeOverlayText } from '../sstvOverlayFont'
+import { ExchangeFill } from './ExchangeFill'
 import { SSTV_PANEL_IDS, SSTV_PANELS, type SstvPanelId, type PanelLayoutApi } from '../features/panelState'
 import { setViewerPicture, SSTV_VIEWER_PANEL } from './SstvViewer'
 import {
@@ -2468,6 +2470,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
                 >
                   {t('sstv.tx.overlay.add.label')}
                 </button>
+                <ExchangeFill exchange={snap?.contestExchange} into="picture" onFill={(x) => addOverlay(presetExchange(x))} />
               </div>
             )}
             {packed &&

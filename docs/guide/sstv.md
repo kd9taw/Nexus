@@ -137,7 +137,10 @@ mode it says so instead of offering a control that would do nothing.
 image. **CQ** and **73** drop in a line built from your own call
 (`CQ CQ DE <your call>`); **Reply** builds `<their call> DE <your call> 599` from
 the newest FSK ID in the gallery, and is disabled until a station with one has
-been received; **+ Text** adds a free line. Each line gets a row of controls —
+been received; **+ Text** adds a free line. With [Contest mode](contesting-pota.md) on,
+a button such as **+ 1H WI** puts your contest exchange on the picture as one more
+line; it sends nothing, and contests with serial numbers have
+[no button](chat.md#your-contest-exchange). Each line gets a row of controls —
 the text itself, **Crisp** (the ident's own pixel font, proven through the
 decoder) or **Banner** (big display type with an outline), a size, eight colors,
 and **Plate** or **Outline** for what keeps it readable at the far end. Drag a

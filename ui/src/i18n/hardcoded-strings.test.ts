@@ -56,6 +56,7 @@ import { PANEL_FILES } from '../settings/panelSource.testkit'
  * proven on a real shipped sentence rather than on a fixture.
  */
 const MIGRATED = [
+  'components/ExchangeFill.tsx',
   'components/HeardMeMark.tsx',
   'features/heardMe.ts',
   'components/OsnScoreChip.tsx',

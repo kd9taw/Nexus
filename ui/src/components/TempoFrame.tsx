@@ -16,7 +16,7 @@
 //   · A widget that may start a transmission stands in Tempo's frame only (registry `frames: ['tempo']`, `transmits:
 //     'starts'`): the stations and band activity (a double-click works a station, App's own lists handed in) and the
 //     conversation (a tap on an unacknowledged message of ours sends it again).
-import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { AppSnapshot, BandChannel, ChatMessage, Conversation as Conv, OpMode, Settings, Tier } from '../types'
 import { isOnAir } from '../types'
@@ -29,8 +29,9 @@ import { TxMeters } from './TxMeters'
 import { Conversation } from './Conversation'
 import { quickRepliesFor } from './Composer'
 import { FreetextMeter } from './FreetextMeter'
+import { ExchangeFill } from './ExchangeFill'
 import { clampToFrames } from '../freetext'
-import { composingText } from '../features/contestExchange'
+import { caretOf, composingText, insertExchange, typeOnAt } from '../features/contestExchange'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { headFillCap } from '../features/boards/BoardCanvas'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
@@ -176,6 +177,20 @@ export function TempoFrame(p: TempoFrameProps) {
     send(v)
     setText('')
   }
+  // Your contest exchange into the box at the caret, for Send to send. The engine still knows it although Tempo runs
+  // outside the contest. Where the message has no room left for it, nothing goes in: the box's limit would cut words
+  // already typed.
+  const boxRef = useRef<HTMLInputElement>(null)
+  const withExchange = (exchange: string, caret: number) => {
+    const at = insertExchange(text, caret, exchange)
+    return clampToFrames(at.text, prefix) === at.text ? at : null
+  }
+  const fillExchange = (exchange: string) => {
+    const at = withExchange(exchange, caretOf(boxRef.current, text))
+    if (!at) return
+    setText(at.text)
+    typeOnAt(boxRef.current, at.caret)
+  }
   const commitDial = (mhz: number) => p.onSetFrequency(mhz, bandLabelForMhz(mhz), snap.radio.sideband || 'USB')
 
   const panes: DigitalFramePanes = {
@@ -310,6 +325,7 @@ export function TempoFrame(p: TempoFrameProps) {
     >
       <span className="tempo-send-to mono">{p.peer == null ? '—' : isBand ? t('tempo.header.band') : p.peer}</span>
       <input
+        ref={boxRef}
         className="composer-input"
         type="text"
         value={text}
@@ -324,6 +340,12 @@ export function TempoFrame(p: TempoFrameProps) {
         }
         aria-label={isBand ? t('tempo.composer.aria.broadcast') : t('tempo.composer.aria.direct', { peer: p.peer ?? '' })}
         autoComplete="off"
+      />
+      <ExchangeFill
+        exchange={snap.contestExchange}
+        into="message"
+        disabled={p.peer == null || !withExchange(snap.contestExchange ?? '', text.length)}
+        onFill={fillExchange}
       />
       <FreetextMeter text={text} prefix={prefix} />
       <button type="submit" className="send-btn" disabled={p.peer == null || !text.trim()}>

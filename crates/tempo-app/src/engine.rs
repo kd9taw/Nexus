@@ -16912,11 +16912,15 @@ impl Engine {
     /// the defect `contest::render` exists to make unrepresentable. This reads forward in
     /// time, exactly as `ContestSession::field` does.
     pub fn contest_sent_exchange(&self) -> Option<String> {
-        use tempo_core::contest::FieldKind;
         let Mode::FieldDay { station, .. } = &self.mode else {
             return None;
         };
-        let session = &station.log.session;
+        Some(Self::sent_exchange_of(&station.log.session))
+    }
+
+    /// [`contest_sent_exchange`](Self::contest_sent_exchange) of one session.
+    fn sent_exchange_of(session: &ContestSession) -> String {
+        use tempo_core::contest::FieldKind;
         let serial = session.serial_now();
         let words: Vec<String> = session
             .role()
@@ -16929,7 +16933,31 @@ impl Engine {
             })
             .filter(|v| !v.is_empty())
             .collect();
-        Some(words.join(" "))
+        words.join(" ")
+    }
+
+    /// ⭐ **Your exchange, to put in a text you type** (JS8, Tempo, SSTV): what RTTY's F2 sends for
+    /// it, `{RST} {EXCH}`, the report only where the contest sends one. Reading it changes nothing.
+    ///
+    /// Tempo runs outside the contest, so this reads the log the contest left when it opened
+    /// ([`Self::fd_sync_log`], the running contest's or the one just left) and enters no mode.
+    ///
+    /// `None` with Contest mode off, with no exchange, and where the exchange has a SERIAL NUMBER:
+    /// the log gives one number to one contact, and a text waiting in a box or on a picture would
+    /// go out with it after the log had given it to somebody else.
+    pub fn contest_exchange_to_fill(&self) -> Option<String> {
+        if !self.settings.fd_active {
+            return None;
+        }
+        let session = &self.fd_sync_log()?.session;
+        let field = Self::sent_exchange_of(session);
+        if field.is_empty() || session.serial_now().is_some() {
+            return None;
+        }
+        Some(match session.sent_rst_constant() {
+            Some(rst) => format!("{rst} {field}"),
+            None => field,
+        })
     }
 
     /// ⭐ **The WHOLE composing exchange as the operator reads it aloud** — every sent
@@ -41164,6 +41192,7 @@ contact yourself."
         }
         // Outside the Field Day block, which exists only while the mode is on.
         s.club_link = self.fd_club_link();
+        s.contest_exchange = self.contest_exchange_to_fill();
         // ⭐ Beside the host's board, its hosting line counts that board's Connected rows: one
         // reading in one snapshot, so the line and the board agree even when the clock's second
         // turns between the two reads.

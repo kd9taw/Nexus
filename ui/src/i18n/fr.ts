@@ -11451,6 +11451,8 @@ export const FR: PartialCatalog = {
   "tempo.composer.aria.broadcast": "Diffuser à tous sur la fréquence",
   "tempo.composer.aria.direct": "Message à {{peer}}",
   "tempo.composer.fdExchange.title": "Envoyer votre échange Winter Field Day (classe + section)",
+  "contest.exchange.fillMessage": "Mettre votre échange de concours, {{exchange}}, dans le message. Rien n’est envoyé.",
+  "contest.exchange.fillPicture": "Mettre votre échange de concours, {{exchange}}, sur l’image, en texte. Rien n’est envoyé.",
   "tempo.composer.placeholder.broadcast": "Diffuser à tous (DE {{call}}…)",
   "tempo.composer.placeholder.direct": "Message à {{peer}}…",
   "tempo.composer.quickReplies.aria": "Réponses rapides",
