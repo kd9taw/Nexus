@@ -45242,8 +45242,9 @@ contact yourself."
     /// every section, and contest and Field Day rows take their `FREQ` from it (since
     /// `f29a1f8f`), so a phone contact at 14.250 USB logged 14.2515, at 7.250 LSB 7.2485, and CW
     /// at 14.030 logged 14.0315; an auto-sequenced RTTY contact has logged the dial ± the FT
-    /// offset since 0.12.0. Cabrillo writes the dial for those, and was always right; an FT-family
-    /// contest contact's Cabrillo line carries this offset too, as WSJT-X writes it.
+    /// offset since 0.12.0. Cabrillo writes the dial for phone and CW, and was always right; an
+    /// FT-family contest contact's Cabrillo line carries this offset too, as WSJT-X writes it,
+    /// and an RTTY one's the mark.
     fn logged_signal_offset(&self) -> (f64, bool) {
         use crate::settings::OperatingMode;
         match self.settings.operating_mode {
