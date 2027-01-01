@@ -1057,6 +1057,12 @@ configures each one on its own radio, and the pane follows the radio you are on.
   contacts are logged with no power. This is what you actually run, for the
   record — it commands nothing; the rig's power lives on the radio, or on the **RF power**
   slider of the Phone, RTTY, PSK and SSTV screens.
+- **Power logged with each contact** — **Measured**, the default, logs the highest power your
+  radio (or an amplifier Nexus reads) showed on your last over, and the Station power above
+  where nothing was measured. **My Station power** logs the Station power every time. Pick it
+  on SSB, where the measured figure goes up and down with your voice, and behind an amplifier
+  Nexus can't read, where the radio measures only its drive. While Station power is blank, the
+  measured power is logged either way. It is kept for each radio and changes only the log.
 
 ---
 

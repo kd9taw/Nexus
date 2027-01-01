@@ -253,6 +253,20 @@ describe('ordinary settings', () => {
     expect(station.stationPowerW).toBe(2.5)
   })
 
+  // #817: on SSB the measured figure swings with the voice. The choice is the one field there always was.
+  it('the logged power is a choice, measured unless you pick your Station power, and it saves at once', async () => {
+    openOn({ stationPowerW: 200 }, 'amplifier')
+    const pick = (await screen.findByRole('combobox', { name: 'Power logged with each contact' })) as HTMLSelectElement
+    expect([...pick.options].map((o) => o.text)).toEqual(['Measured', 'My Station power'])
+    expect(pick.selectedOptions[0].text).toBe('Measured')
+    fireEvent.change(pick, { target: { value: 'station' } })
+    await rest()
+    expect([station.logStationPowerWithAmp, station.stationPowerW]).toEqual([true, 200])
+    fireEvent.change(pick, { target: { value: 'measured' } })
+    await rest()
+    expect(station.logStationPowerWithAmp).toBe(false)
+  })
+
   it('an antenna gain kept from the old RX box shows, says so, and becomes a typed gain only by typing', async () => {
     openOn({ antRxGainDbi: 6 })
     await openTab('antenna')

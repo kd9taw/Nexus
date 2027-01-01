@@ -229,9 +229,11 @@ carries:
 - **Your side of it**: the operator (**Operator at the key**, or your station call when that
   is blank; ADIF OPERATOR), your grid (MY_GRIDSQUARE) and, on everyday contacts, your
   **State** (MY_STATE), all from [Settings ▸ You](settings-reference.md#operator--radio);
-  the rig (the active radio); and your **Station power** (TX_PWR) from
-  [Settings ▸ Power and safety ▸ Amplifier](settings-reference.md#amplifier), or no
-  power when that is blank. A park or summit activation logs the park's state, never your
+  the rig (the active radio); and your power (TX_PWR): the power measured on your last over, or
+  your **Station power** where nothing was measured, or always if you pick **My Station power**
+  under **Power logged with each contact** in
+  [Settings ▸ Power and safety ▸ Amplifier](settings-reference.md#amplifier). With neither, no
+  power is logged. A park or summit activation logs the park's state, never your
   home one. Your LoTW uploads leave out a grid or state Nexus filled in itself, so TQSL keeps
   signing from your Station Location.
 - **The worked station's continent** (CONT) and **the distance to it** in km (DISTANCE) when
