@@ -200,3 +200,46 @@ fn only_a_class_of_that_event_is_offered() {
         }
     }
 }
+
+/// A laptop the host turns away is told that alone, and the host's own laptop reports no class to
+/// its club, so the host never names itself. CONTROL: the same laptop, in the club.
+#[test]
+fn neither_a_laptop_turned_away_nor_the_host_itself_is_another_class_in_the_club() {
+    let mut e = laptop("wfd", "1H");
+    hears(&mut e, "3O WI");
+    assert_eq!(offered(&e).as_deref(), Some("3O WI"), "CONTROL");
+    assert_eq!(e.fd_position_report().ex, "1H WI", "CONTROL");
+
+    e.fd_mirror.on_link(false, 2);
+    e.fd_mirror.last_error = Some("The host removed this position".into());
+    assert_eq!(offered(&e), None, "turned away");
+
+    save(&mut e, |s| s.fd_host_enable = true);
+    assert_eq!(e.fd_position_report().ex, "", "the host's own laptop");
+}
+
+/// ⭐ Pointed at another host, a laptop is offered nothing until that host says its class.
+#[test]
+fn another_join_address_forgets_the_last_hosts_class() {
+    let mut e = laptop("wfd", "1H");
+    hears(&mut e, "3O WI");
+    save(&mut e, |s| s.fd_operator = "K9OPB".into());
+    assert_eq!(offered(&e).as_deref(), Some("3O WI"), "CONTROL: a save");
+    save(&mut e, |s| s.fd_join_addr = "192.168.1.30:42073".into());
+    assert_eq!(offered(&e), None);
+    hears(&mut e, "4O WI");
+    assert_eq!(offered(&e).as_deref(), Some("4O WI"));
+}
+
+/// The count is of the club's contacts: one made on another call never reaches its log.
+#[test]
+fn a_contact_on_another_call_is_not_counted() {
+    let mut e = laptop("wfd", "1H");
+    hears(&mut e, "3O WI");
+    e.fd_log_manual("K1ABC", "2O", "EMA", "CW").unwrap();
+    let counted = |e: &Engine| e.fd_other_exchange().expect("told").logged;
+    e.fd_mirror.host_call = "W9ABC".into();
+    assert_eq!(counted(&e), 1, "CONTROL: on the club's call");
+    e.fd_mirror.host_call = "W9XYZ".into();
+    assert_eq!(counted(&e), 0);
+}

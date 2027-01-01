@@ -5328,6 +5328,7 @@ mod tests {
                 ("same", " 3o  WI "),
                 ("older", ""),
                 ("odd", "1H <WI"),
+                ("word", "1H"),
                 ("removed", "1H WI"),
             ] {
                 says(&mut club, pos, ex);
