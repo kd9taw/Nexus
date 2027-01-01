@@ -250,6 +250,23 @@ describe('the reminder', () => {
     expect(chip()).toBeNull()
   })
 
+  it('after the computer slept, it is there as soon as the clock says so', async () => {
+    starContest('rtty', true)
+    clock('01-02', '05:00')
+    api.answer = { ...ANSWER, runs: [] }
+    await show()
+    expect(chip()).toBeNull()
+    // Twelve hours asleep: the clock went on, the page's timers stood still.
+    api.answer = ANSWER
+    clock('01-02', '17:20')
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+    expect(chip()!.querySelector('b')!.textContent).toBe('40 min')
+    // Awake, the station is asked once an hour and not at every look at the clock.
+    const before = api.ask.length
+    await act(async () => vi.advanceTimersByTimeAsync(2 * 3_600_000))
+    expect(api.ask.length - before).toBe(2)
+  })
+
   it('un-starred, it goes', async () => {
     starContest('rtty', true)
     clock('01-02', '17:30')

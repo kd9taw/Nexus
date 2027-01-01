@@ -29,20 +29,24 @@ export function CalendarReminder({ box, empty = null, onOpen }: { /** The class 
   useEffect(() => {
     if (!starKey) return
     let live = true
+    let asked = 0
     const load = () => {
-      const at = Math.floor(Date.now() / 1000)
+      const at = (asked = Math.floor(Date.now() / 1000))
       // From the runs already begun to those of the next three hours; asked again each hour.
       contestCalendarBetween(at, at + 3 * HOUR)
         .then((a) => live && setAnswer(a))
         .catch(() => {})
     }
-    const tick = () => setNow(Date.now() / 1000)
-    load()
+    // The hour by the clock, not by a timer of its own: that one stands still while the computer sleeps.
+    const tick = () => {
+      if (Math.abs(Date.now() / 1000 - asked) >= HOUR) load()
+      setNow(Date.now() / 1000)
+    }
     tick()
-    const ids = [window.setInterval(load, HOUR * 1000), window.setInterval(tick, 15_000)]
+    const id = window.setInterval(tick, 15_000)
     return () => {
       live = false
-      ids.forEach((id) => window.clearInterval(id))
+      window.clearInterval(id)
     }
   }, [starKey])
 
