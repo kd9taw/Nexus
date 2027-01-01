@@ -280,7 +280,7 @@ async function question() {
   await press(c, 'RADEV2'); await asksNow(c)
   await c.evaluate(`(() => { const r = document.querySelector('.ph-ptt').getBoundingClientRect(), s = document.createElement('style'); s.textContent = '.ui-toast-viewport { inset: auto auto auto ' + r.left + 'px !important; top: ' + (r.top - 20) + 'px !important; max-height: none !important }'; document.head.appendChild(s); return 1 })()`)
   await sleep(300)
-  check((await c.evaluate(ASK)).over.includes('.ph-ptt'), 'control: a message laid over PTT is caught by (i)')
+  check((await c.evaluate(ASK)).over.includes('.ph-ptt'), 'control: a message laid over PTT is caught by (j)')
   if (SHOTS) for (const [f, size, locale, theme] of [['dark', FLOOR, 'en', 'dark'], ['light', FLOOR, 'en', 'light'], ['german-larger-text', FLOOR, 'de', 'dark'], ['full-hd', FHD, 'en', 'dark']]) {
     await mkdir(SHOTS, { recursive: true })
     const p = await open(size, { freedv: native('listening', { selected: false }), locale, theme, text: f.includes('larger') ? 'larger' : 'normal', extra: DESKTOP })
@@ -498,7 +498,7 @@ try {
     const quiet = await app.settle(c, ROWS)
     await c.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native('call overdue')))})`)
     await sleep(700)
-    check((await app.settle(c, ROWS)).at !== quiet.at, 'control: a line too long for the status line is caught by (i)')
+    check((await app.settle(c, ROWS)).at !== quiet.at, 'control: a line too long for the status line is caught by (j)')
     await plant('.pane-title-long { flex: none !important; flex-wrap: nowrap !important; width: 9em !important }')
     check(/CUT/.test((await app.settle(c, PANE)).title), 'control: a title cut through is caught by (d)')
     await c.close()
