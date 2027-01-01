@@ -2069,8 +2069,8 @@ export function MapView({
         const lctx = canvas.getContext('2d')
         if (!lctx) return
         const pic = kind === 'world' ? { ...lightOnFlat(light), step: 1 } : lightOnRound(light, proj, kind, w, h)
-        canvas.width = pic.w
-        canvas.height = pic.h
+        if (canvas.width !== pic.w) canvas.width = pic.w
+        if (canvas.height !== pic.h) canvas.height = pic.h
         const img = lctx.createImageData(pic.w, pic.h)
         img.data.set(pic.px)
         lctx.putImageData(img, 0, 0)
