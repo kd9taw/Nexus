@@ -217,6 +217,14 @@ export function viewCentredOn(
   return { ...view, panX: view.panX + width / 2 - p[0], panY: view.panY + height / 2 - p[1] }
 }
 
+/** `view` at `zoom`, with the place at (x, y) still there: the wheel's zoom on the World and Beam maps, which grow about
+ *  the middle of the map and are then moved by the pan. */
+export function zoomAt(view: MapView3, zoom: number, [x, y]: [number, number], width: number, height: number): MapView3 {
+  const grow = zoom / view.zoom
+  const [dx, dy] = [x - width / 2, y - height / 2]
+  return { ...view, zoom, panX: dx - (dx - view.panX) * grow, panY: dy - (dy - view.panY) * grow }
+}
+
 /** Project a lat/lon to screen `[x, y]`, or null if clipped/invalid. */
 export function project(proj: GeoProjection, ll: LatLon): [number, number] | null {
   const p = proj([ll.lon, ll.lat])

@@ -120,6 +120,7 @@ import {
   MIN_ZOOM,
   aprsMapCenter,
   viewCentredOn,
+  zoomAt,
   graticule,
   makeProjection,
   project,
@@ -1398,18 +1399,25 @@ export function MapView({
   }
   // Wheel-zoom — a NON-passive native listener so we can preventDefault (React's
   // onWheel is passive). Re-attaches once the canvas mounts (keyed on `me`).
+  // On the World and Beam maps it zooms at the pointer; the Globe, and a map that follows a station, about the middle.
+  const atPointer = (kind === 'world' || kind === 'aeqd') && !followAt
   useEffect(() => {
     const el = canvasRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
+      if (e.deltaY === 0) return // a touchpad's swipe to the side
       aprsFitted.current = true
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
-      setView((v) => ({ ...v, zoom: Math.max(MIN_ZOOM, Math.min(maxZoom, v.zoom * factor)) }))
+      const at = canvasXY(e)
+      setView((v) => {
+        const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, v.zoom * factor))
+        return atPointer ? zoomAt(v, zoom, at, size.w, size.h) : { ...v, zoom }
+      })
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [me, maxZoom])
+  }, [me, maxZoom, atPointer, size]) // eslint-disable-line react-hooks/exhaustive-deps
   const dxCards: WorkableCard[] = useMemo(() => {
     const seen = new Set<string>()
     return (prop?.dxpeditions.workableNow ?? []).filter((c) => {
