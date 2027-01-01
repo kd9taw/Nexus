@@ -1527,14 +1527,14 @@ impl Logbook {
         self.import_adif_as(text, prepare, true, &|_| false)
     }
 
-    /// [`Self::import_adif`], adding no row whose id `stale` names — for a caller that knows which
-    /// rows of the file are this log's own as they stood before it changed them: a contact since
-    /// corrected or deleted here, which would come back as a new one. A row the log still holds
-    /// brings it up to date all the same.
+    /// [`Self::import_adif`], adding no row `stale` names — for a caller that knows which rows of
+    /// the file are this log's own as they stood before it changed them: a contact since corrected
+    /// or deleted here, which would come back as a new one. It is asked only of a row the log
+    /// holds no contact for; one it holds is brought up to date all the same.
     pub fn import_adif_except(
         &mut self,
         text: &str,
-        stale: &dyn Fn(RecordId) -> bool,
+        stale: &dyn Fn(&QsoRecord) -> bool,
     ) -> (Vec<QsoRecord>, usize, usize) {
         self.import_adif_as(text, |_| {}, true, stale)
     }
@@ -1552,7 +1552,7 @@ impl Logbook {
         text: &str,
         mut prepare: impl FnMut(&mut QsoRecord),
         upgrade: bool,
-        stale: &dyn Fn(RecordId) -> bool,
+        stale: &dyn Fn(&QsoRecord) -> bool,
     ) -> (Vec<QsoRecord>, usize, usize) {
         if crate::eqsl::is_eqsl_adif(text) {
             return self.import_eqsl_inbox(text, upgrade);
@@ -1626,7 +1626,7 @@ impl Logbook {
                         merged += 1;
                     }
                 }
-                None if rec.id.is_some_and(stale) => skipped += 1,
+                None if stale(&rec) => skipped += 1,
                 None => {
                     let mut rec = rec;
                     // A row keeps the id it brings (a Nexus export, re-imported) unless the log

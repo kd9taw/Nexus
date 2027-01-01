@@ -455,10 +455,16 @@ fn open_reporting_with(
     // And where the writer counts other windows' commits from: this same picture, so one that
     // lands after it — during this open, before the writer runs — is counted, and the next poll
     // takes it in ([`writer::Baseline`]).
-    let (index, recent, baseline) = db
+    let (index, recent, baseline, last_change) = db
         .in_one_snapshot(|db| {
             let index = HotIndex::from_store(db, &StationKeys(entity.as_deref()))?;
-            Ok((index, rows_since(db, bound)?, writer::Baseline::of(db)))
+            let last_change = db.history_last_seq()?;
+            Ok((
+                index,
+                rows_since(db, bound)?,
+                writer::Baseline::of(db),
+                last_change,
+            ))
         })
         .map_err(OpenError::Store)?;
     let hot = Prebuilt {
@@ -517,6 +523,10 @@ fn open_reporting_with(
         Arc::new(StoreSource::new(Arc::clone(&reader), Arc::clone(&writer))),
         mirror_options,
     ));
+    // The picture the last session left is the log's as it stands, until this one writes its own.
+    if mirror::mirror_state(log_path) == MirrorState::Pristine {
+        mirror.found_picture(last_change);
+    }
     let store = LogStore {
         writer,
         reader,
@@ -2128,6 +2138,8 @@ pub(crate) mod tests {
     use tempo_core::logbook::{
         adif_header, adif_record_own_log, sqlite::WriteHold, QslVia, QsoEdit,
     };
+
+    mod log_adi_rows;
 
     // What a test has land inside a store's open on this thread: another window's commit after
     // the attach's read ([`after_the_attach_read`]), or once the writer has started

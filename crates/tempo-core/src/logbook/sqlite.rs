@@ -1595,9 +1595,26 @@ impl LogDb {
         super::history::touched_after(&self.conn, after_seq)
     }
 
-    /// The contacts any change made at `at_ms` or later touched ([`super::history::touched_since`]).
-    pub fn history_touched_since(&self, at_ms: i64) -> Result<HashMap<RecordId, i64>> {
-        super::history::touched_since(&self.conn, at_ms)
+    /// The contacts any change after `after_seq` touched, a deleted one included
+    /// ([`super::history::changed_since`]).
+    pub fn history_changed_since(&self, after_seq: i64) -> Result<HashMap<RecordId, i64>> {
+        super::history::changed_since(&self.conn, after_seq)
+    }
+
+    /// Whether `row`, read from a `log.adi`, is the contact its id names exactly as Nexus wrote it
+    /// there when the log stood at the change `seq` ([`super::history::stood_after`],
+    /// [`super::history::is_its_row`]), every change to it since being `ours`. `false` wherever
+    /// that cannot be told.
+    pub fn row_as_it_stood(
+        &self,
+        row: &QsoRecord,
+        seq: i64,
+        ours: &dyn Fn(&super::history::Entry) -> bool,
+    ) -> Result<bool> {
+        let Some(id) = row.id else { return Ok(false) };
+        let now = self.rows_by_ids(&[id])?.pop();
+        let then = super::history::stood_after(&self.conn, id, seq, now.as_ref(), ours)?;
+        Ok(then.is_some_and(|then| super::history::is_its_row(&then, row)))
     }
 
     /// Take out of the history, in one transaction, up to `limit` of the whole contacts deletes
@@ -3056,6 +3073,133 @@ mod tests {
 
         let actual: String = adif_header() + &back.iter().map(adif_record).collect::<String>();
         (expected, actual, records.len())
+    }
+
+    /// The row a `log.adi` holds of a contact is known as that contact's whatever was done to the
+    /// contact since, for every kind of contact a log holds: its later changes taken back give the
+    /// row Nexus wrote, field for field. One field that differs, a change not `ours`, one of a kind
+    /// this build does not know, or a field a later change did not leave as it is, and it is not.
+    #[test]
+    fn a_contact_with_its_later_changes_taken_back_is_its_row_in_log_adi() {
+        use crate::logbook::history::{Kind, Note, Source};
+        let note = |run: &str, edit| Note {
+            run: run.into(),
+            at_ms: 1,
+            source: Source::Operator,
+            edit,
+            undoes: HashMap::new(),
+        };
+        let mut db = LogDb::open_in_memory().unwrap();
+        let mut log = crate::logbook::Logbook::new();
+        log.import_adif(&synthetic_log(400));
+        let first: Vec<RowWrite> = log.records().iter().cloned().map(RowWrite::new).collect();
+        assert!(
+            first.iter().any(|w| w.rec.contest.is_some())
+                && first.iter().any(|w| !w.rec.extra.is_empty()),
+            "premise: contest contacts, and other loggers' fields"
+        );
+        let apply = |db: &mut LogDb, upsert: &[RowWrite], remove: &[RecordId], n: &Note| {
+            db.apply(Batch {
+                upsert,
+                remove,
+                history: Some(n),
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        apply(&mut db, &first, &[], &note("made", Kind::Edit));
+        let seq = db.history_last_seq().unwrap();
+        // The file, as the mirror writes it and a take-in reads it.
+        let file: String = first
+            .iter()
+            .map(|w| crate::logbook::adif_record_own_file(&w.rec))
+            .collect();
+        let rows = parse_adif(&file);
+        assert_eq!(rows.len(), first.len());
+
+        // A note and a country first, then the call; every third deleted after that, and every
+        // ninth of all put back.
+        let changed = |f: &dyn Fn(&mut QsoRecord), from: &[RowWrite]| -> Vec<RowWrite> {
+            from.iter()
+                .map(|w| {
+                    let mut r = QsoRecord::clone(&w.rec);
+                    f(&mut r);
+                    RowWrite::new(Arc::new(r))
+                })
+                .collect()
+        };
+        let second = changed(
+            &|r| {
+                r.comment = Some("a note <typed> here".into());
+                r.country = Some("Elsewhere".into());
+            },
+            &first,
+        );
+        apply(&mut db, &second, &[], &note("noted", Kind::Merge));
+        let third = changed(&|r| r.call = format!("{}X", r.call), &second);
+        apply(&mut db, &third, &[], &note("corrected", Kind::Edit));
+        let gone: Vec<RecordId> = third.iter().step_by(3).filter_map(|w| w.rec.id).collect();
+        apply(&mut db, &[], &gone, &note("deleted", Kind::Edit));
+        let back: Vec<RowWrite> = third.iter().step_by(9).cloned().collect();
+        apply(&mut db, &back, &[], &note("put back", Kind::Edit));
+        assert_eq!(
+            db.history_changed_since(seq).unwrap().len(),
+            rows.len(),
+            "every one, the deleted ones too"
+        );
+
+        let any = |_: &crate::logbook::history::Entry| true;
+        let known = |row: &QsoRecord| db.row_as_it_stood(row, seq, &any).unwrap();
+        let missed: Vec<&QsoRecord> = rows.iter().filter(|r| !known(r)).collect();
+        assert!(missed.is_empty(), "{} not known: {missed:?}", missed.len());
+
+        for (i, row) in rows.iter().enumerate() {
+            let mut other = row.clone();
+            match i % 4 {
+                0 => other.call.push('Z'),
+                // A day, not a second: a row may carry no time.
+                1 => other.when_unix += 86_400,
+                2 => other.name = Some("Somebody Else".into()),
+                _ => other.extra.push(("APP_OTHER_MARK".into(), "Y".into())),
+            }
+            assert!(!known(&other), "{i}: a row that says something else");
+            let not_all = |e: &crate::logbook::history::Entry| e.run != "corrected";
+            assert!(!db.row_as_it_stood(row, seq, &not_all).unwrap(), "{i}");
+        }
+        // A contact the log did not hold yet: whatever a file says of it, no picture showed it.
+        let mut young = QsoRecord::clone(&first[0].rec);
+        young.id = Some(RecordId::Provisional {
+            hash: 0xBEEF,
+            ordinal: 0,
+        });
+        young.when_unix += 77;
+        let young = [RowWrite::new(Arc::new(young))];
+        apply(&mut db, &young, &[], &note("young", Kind::Edit));
+        let its_row = parse_adif(&crate::logbook::adif_record_own_file(&young[0].rec));
+        let seq_then = db.history_last_seq().unwrap();
+        assert!(!db.row_as_it_stood(&its_row[0], seq, &any).unwrap());
+        assert!(
+            db.row_as_it_stood(&its_row[0], seq_then, &any).unwrap(),
+            "control"
+        );
+        // A field changed by a build that writes no history; a change of a later build's kind.
+        let mut silent = QsoRecord::clone(&third[1].rec);
+        silent.comment = Some("changed without a word".into());
+        db.apply(Batch {
+            upsert: &[RowWrite::new(Arc::new(silent))],
+            ..Default::default()
+        })
+        .unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO qso_history (run_id, qso_id, kind) \
+                 SELECT run_id, qso_id, 99 FROM qso_history WHERE qso_id = ?1 AND kind = 1",
+                [rows[2].id.unwrap().to_string()],
+            )
+            .unwrap();
+        let known = |row: &QsoRecord| db.row_as_it_stood(row, seq, &any).unwrap();
+        assert!(known(&rows[4]), "control");
+        assert!(!known(&rows[1]) && !known(&rows[2]));
     }
 
     /// A row stored before Nexus knew `WWFF_REF` holds the side as WWFF AND the logger's own
