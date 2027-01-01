@@ -106,6 +106,38 @@
   color: var(--text-dim);
   cursor: default;
 }
+.bt-meteor {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* Meteor scatter: an hour's bar against the day's best, and the side of the line under it. */
+.bt-bar {
+  display: flex;
+  align-items: flex-end;
+  height: calc(32px * var(--text-scale));
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+}
+.bt-bar > span {
+  flex: 1 1 0;
+  min-height: 2px;
+  background: var(--text-faint);
+}
+.bt-bar.best > span {
+  background: var(--accent);
+}
+.bt-bar.now {
+  outline: 1px solid var(--text);
+}
+.bt-side {
+  min-width: 0;
+  min-height: 1.3em;
+  border-top: 2px solid var(--border);
+  color: var(--text-dim);
+  font-size: var(--fs-micro);
+  text-align: center;
+}
 .bt-unlicensed > * {
   opacity: 0.35;
 }

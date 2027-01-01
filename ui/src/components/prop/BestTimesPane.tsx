@@ -11,15 +11,16 @@
 // Display only: nothing here transmits, tunes, turns or works anything.
 import './BestTimes.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { BestMode, SpotRow } from '../../types'
+import type { BestChoice, SpotRow } from '../../types'
 import { t } from '../../i18n'
 import type { Units } from '../../units'
 import { BEST_TIMES, bestTimesKey, refreshKeyedFeed, useKeyedFeed } from '../../features/connectFeeds'
-import { SIDE_BY_SIDE_PX, startMode } from '../../features/bestTimes'
+import { SIDE_BY_SIDE_PX, invitesLookup, startMode } from '../../features/bestTimes'
 import { lastAsked, lookUpOnce, lookedUp, rememberAsked, subscribeAsk, takeAsk } from '../../features/bestTimesAsk'
 import { surfaceGet, surfaceSet } from '../../features/windowScope'
 import { BestTimesAnswer } from './BestTimesAnswer'
 import { BestTimesChart } from './BestTimesChart'
+import { MeteorHourStrip } from './MeteorHourStrip'
 
 const MODE_KEY = 'nexus.bestTimes.mode'
 
@@ -64,7 +65,7 @@ export function BestTimesPane({
   const [text, setText] = useState(lastAsked)
   const [call, setCall] = useState(lastAsked)
   const [grids, setGrids] = useState<Record<string, string>>({})
-  const [mode, setModeState] = useState<BestMode>(() => {
+  const [mode, setModeState] = useState<BestChoice>(() => {
     const kept = surfaceGet(MODE_KEY)
     return kept ? startMode(kept) : startMode(radioMode)
   })
@@ -95,7 +96,7 @@ export function BestTimesPane({
     take()
     return subscribeAsk(take)
   }, [])
-  const setMode = (m: BestMode) => {
+  const setMode = (m: BestChoice) => {
     setModeState(m)
     surfaceSet(MODE_KEY, m)
   }
@@ -114,7 +115,7 @@ export function BestTimesPane({
     })
   }
   // After an explicit ask, an answer from a country centre asks the callbook once, on its own.
-  const entityOnly = shown?.basis?.kind === 'entity' || shown?.state === 'sameEntity'
+  const entityOnly = shown != null && invitesLookup(shown)
   useEffect(() => {
     if (explicit && entityOnly && call && !lookedUp(call)) lookup()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,6 +161,7 @@ export function BestTimesPane({
             onGrid={(g) => setGrids((m) => ({ ...m, [call]: g }))}
           />
           {shown.answer && <BestTimesChart answer={shown.answer} />}
+          {shown.meteor && <MeteorHourStrip meteor={shown.meteor} />}
         </div>
       )}
     </div>

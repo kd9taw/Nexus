@@ -17,6 +17,11 @@
 // text size and takes the press at its middle; every marked cell draws an L that fits the cell, tall enough to
 // read, in an ink of 4.5:1 or more on that cell's colour, and no other cell draws one; the legend's key is the
 // same size. Then a real mouse press and a real key press change the chart.
+// METEOR SCATTER (`&meteor=`): the same widths, every language in Larger text and English in Normal, for an everyday day, a shower's
+// and a short path: every chip is whole, in the box and takes the press at its middle; the strip has its
+// 24 bars inside the box, the day's best one as tall as its row, and the letters of the side fit under
+// their hours; nothing runs past the edge. Its controls: a side's letters set too large, a chip row that
+// cannot wrap.
 // ITS CONTROLS, run every time: a switch cut to 40 px, a mark of 5 px and a mark in one fixed white must each be caught.
 //
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 the page never drew the answer
@@ -127,7 +132,39 @@ const PLANTS = [
   ['a white mark on every colour', '.pd-cell.lp::before { border-color: rgb(255, 255, 255) !important }', /does not read on/],
 ]
 
-async function chartByPath(size) {
+/** What is wrong with the meteor answers on the page, one line a fault; [] when nothing is. */
+const METEORS = `(() => {
+  const out = []
+  const boxes = [...document.querySelectorAll('[data-box]')]
+  if (!boxes.length || boxes.some((b) => !b.querySelector('.bt-meteor') || !b.querySelector('.bt-bar'))) return ['a box did not draw its meteor answer']
+  for (const box of boxes) {
+    const at = box.dataset.box + 'px ', edge = box.getBoundingClientRect()
+    const chips = [...box.querySelectorAll('.bt-modes button')]
+    if (chips.length !== 7) out.push(at + chips.length + ' chips, not 7')
+    for (const b of chips) {
+      b.scrollIntoView({ block: 'center' })
+      const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      if (r.left < edge.left - 0.5 || r.right > edge.right + 0.5) out.push(at + 'past the edge: ' + b.textContent)
+      if (b.scrollWidth > b.clientWidth + 1) out.push(at + 'cut: ' + b.textContent)
+      if (!top || !b.contains(top)) out.push(at + 'covered: ' + b.textContent)
+    }
+    const bars = [...box.querySelectorAll('.bt-bar')]
+    if (bars.length !== 24) out.push(at + bars.length + ' bars, not 24')
+    const row = bars[0].clientHeight, tall = Math.max(...bars.map((b) => b.firstElementChild.getBoundingClientRect().height))
+    if (row < 24 || Math.abs(row - tall) > 1) out.push(at + 'the best bar is ' + tall + ' in a row of ' + row)
+    if (bars.some((b) => b.getBoundingClientRect().width < 4 || b.getBoundingClientRect().right > edge.right + 0.5)) out.push(at + 'a bar too thin or past the edge')
+    for (const s of box.querySelectorAll('.bt-side')) if (s.scrollWidth > s.clientWidth) out.push(at + 'a side does not fit: ' + s.textContent)
+    for (const e of box.querySelectorAll('.bt-meteor > div, .bt-foot > div, .bt-answer, .bt-chart')) if (e.getBoundingClientRect().right > edge.right + 0.5 || e.scrollWidth > e.clientWidth + 1) out.push(at + 'past the edge: ' + e.textContent.slice(0, 40))
+  }
+  return out
+})()`
+const METEOR_PLANTS = [
+  ["a side's letters too large", '.bt-side { font-size: 60px !important }', /does not fit/],
+  ['chips that cannot wrap', '.bt-head { flex-wrap: nowrap !important } .bt-modes { flex: none }', /past the edge/],
+]
+
+/** A page of its own at one window size. */
+async function openPage(size) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -138,6 +175,37 @@ async function chartByPath(size) {
   }
   await call('Emulation.setDeviceMetricsOverride', metrics(size))
   await call('Page.bringToFront', {})
+  return { call, evaluate, close: () => browser.call('Target.closeTarget', { targetId }) }
+}
+
+async function meteors(size) {
+  const { call, evaluate, close } = await openPage(size)
+  const red = (why) => { console.error(`besttimes-probe: RED at ${size.name} — ${why}`); code = code || 1 }
+  const load = async (query) => {
+    await call('Page.navigate', { url: `${origin}/probe/besttimes.html?paths=1&${query}` })
+    for (let i = 0; i < 250; i++) {
+      await sleep(150)
+      if (await evaluate(`document.fonts.status === 'loaded' && document.documentElement.dataset.answered === 'yes' && document.querySelectorAll('.bt-meteor').length === 4`).catch(() => false)) return true
+    }
+    console.error(`besttimes-probe: the meteor answers never drew at ${size.name} (${query})`)
+    code = 2
+    return false
+  }
+  const kinds = ['plain', 'shower', 'short']
+  // Larger text is the tight one: every language in it, Normal once.
+  const queries = [...LANGS.flatMap((l) => kinds.map((k) => `meteor=${k}&lang=${l}&text=larger`)), ...kinds.map((k) => `meteor=${k}&lang=en&text=normal`)]
+  for (const q of [...queries, 'meteor=shower&theme=light']) if (await load(q)) for (const f of await evaluate(METEORS)) red(`${q}: ${f}`)
+  if (await load('meteor=shower&lang=en'))
+    for (const [what, css, caught] of METEOR_PLANTS) {
+      await evaluate(`document.head.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style id="plant">${css}</style>`)}); 1`)
+      if (!(await evaluate(METEORS)).some((f) => caught.test(f))) red(`CONTROL FAILED: ${what} was not caught`)
+      await evaluate(`document.getElementById('plant').remove(); 1`)
+    }
+  await close()
+}
+
+async function chartByPath(size) {
+  const { call, evaluate, close } = await openPage(size)
   const red = (why) => { console.error(`besttimes-probe: RED at ${size.name} — ${why}`); code = code || 1 }
   const load = async (query) => {
     await call('Page.navigate', { url: `${origin}/probe/besttimes.html?paths=1&${query}` })
@@ -177,13 +245,17 @@ async function chartByPath(size) {
     if (chart === '.bt-chart' && (start[1] === long[1] || !/long path/.test(long[1]) || !/short path/.test(short[1]))) red(`${chart}: the hover said ${long[1]} on Long path and ${short[1]} on Short path`)
     if (start[2] === 0 || long[2] !== 0 || short[2] !== 0) red(`${chart}: marks went ${start[2]} → ${long[2]} → ${short[2]}, not some → 0 → 0`)
   }
-  await browser.call('Target.closeTarget', { targetId })
+  await close()
 }
 
 let code = 0
 try {
   for (const size of [LAPTOP, QHD]) await chartByPath(size)
   if (code === 0) console.log(`besttimes-probe: PASS — the chart by path, ${LANGS.length} languages, Normal and Larger text, both themes, at ${LAPTOP.name} and ${QHD.name}`)
+  if (code === 0) {
+    for (const size of [LAPTOP, QHD]) await meteors(size)
+    if (code === 0) console.log(`besttimes-probe: PASS — meteor scatter, ${LANGS.length} languages in Larger text, English in Normal, at ${LAPTOP.name} and ${QHD.name}`)
+  }
   for (const size of SIZES) {
     const { zoom } = size
     const at = `${size.name}${zoom ? ` at ${zoom * 100}%` : ''}`

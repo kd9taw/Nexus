@@ -480,6 +480,7 @@ const MIGRATED = [
   'components/prop/BestTimesAnswer.tsx',
   'components/prop/BestTimesChart.tsx',
   'components/prop/BestTimesPane.tsx',
+  'components/prop/MeteorHourStrip.tsx',
   'components/prop/ReachPane.tsx',
   'components/prop/RatePane.tsx',
   'components/prop/AvailablePane.tsx',

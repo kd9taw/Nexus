@@ -340,7 +340,7 @@ export async function getPathOutlook(grid: string): Promise<PathPrediction> {
 
 /** Best times to work `call` (or the square it names): `grid` a grid typed for it this session,
  * `mode` FT8, FT4, CW or SSB. Answers from what the shack holds; never asks the network. */
-export async function getBestTimes(call: string, grid: string | null, mode: import('./types').BestMode): Promise<import('./types').BestTimesView> {
+export async function getBestTimes(call: string, grid: string | null, mode: import('./types').BestChoice): Promise<import('./types').BestTimesView> {
   return invoke<import('./types').BestTimesView>('get_best_times', { call, grid, mode })
 }
 
