@@ -65,7 +65,8 @@ fn in_contest(event: &str, call: &str, state: &str) -> Mutex<Engine> {
 fn drain(engine: &Mutex<Engine>) -> Vec<f32> {
     let mut out = Vec::new();
     for _ in 0..1000 {
-        match engine_lock(engine).poll_jtty(true, 0.0) {
+        let tick = engine_lock(engine).poll_jtty(true, 0.0);
+        match tick {
             JttyTick::Frame(f) => out.extend(f),
             JttyTick::Ahead => panic!("a frame was asked for"),
             JttyTick::Idle => return out,
