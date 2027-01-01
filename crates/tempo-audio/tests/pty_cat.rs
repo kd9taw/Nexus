@@ -18,7 +18,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::io::FromRawFd;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -133,6 +133,7 @@ fn sweep_frame() -> Vec<u8> {
 /// Every frame it is sent is kept for the asserts.
 struct FakeIcom {
     heard: Arc<Mutex<Vec<Vec<u8>>>>,
+    dial: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -140,6 +141,7 @@ struct FakeIcom {
 impl FakeIcom {
     fn start(master: std::fs::File) -> FakeIcom {
         let heard = Arc::new(Mutex::new(Vec::new()));
+        let dial = Arc::new(AtomicU64::new(DIAL_HZ));
         let stop = Arc::new(AtomicBool::new(false));
         // Non-blocking, so the thread can notice `stop`.
         // SAFETY: fcntl on a descriptor `master` owns.
@@ -150,7 +152,7 @@ impl FakeIcom {
             libc::fcntl(fd, libc::F_SETFL, fl | libc::O_NONBLOCK);
         }
         let thread = {
-            let (heard, stop) = (heard.clone(), stop.clone());
+            let (heard, dial, stop) = (heard.clone(), dial.clone(), stop.clone());
             std::thread::spawn(move || {
                 let mut m = master;
                 let mut acc: Vec<u8> = Vec::new();
@@ -175,11 +177,12 @@ impl FakeIcom {
                         }
                         heard.lock().unwrap().push(f.clone());
                         let (cmd, data) = (f[4], &f[5..f.len() - 1]);
+                        let dial = dial.load(Ordering::Relaxed);
                         let mut reply = match (cmd, data) {
-                            (0x03, _) => frame(0x03, &bcd5(DIAL_HZ)),
+                            (0x03, _) => frame(0x03, &bcd5(dial)),
                             (0x25, [0x00]) => {
                                 let mut d = vec![0x00];
-                                d.extend_from_slice(&bcd5(DIAL_HZ));
+                                d.extend_from_slice(&bcd5(dial));
                                 frame(0x25, &d)
                             }
                             (0x27, [0x10]) => frame(0x27, &[0x10, 0x01]), // scope is ON
@@ -196,6 +199,7 @@ impl FakeIcom {
         };
         FakeIcom {
             heard,
+            dial,
             stop,
             thread: Some(thread),
         }
@@ -249,16 +253,9 @@ fn ask_dial(addr: &str, within: Duration) -> Result<String, String> {
     Err(last)
 }
 
-/// ⭐ HAMLIB OPENS A VIRTUAL PORT. The hold-low default asked rigctld to hold RTS and DTR low,
-/// a pseudo-terminal has neither, and Hamlib aborted the open on the failed hold; now a port
-/// with no modem lines is opened without the holds, and the rig answers.
-#[test]
-fn rigctld_opens_a_virtual_port_with_the_hold_low_default_and_reads_the_dial() {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let _watchdog = Watchdog::arm("rigctld_opens_a_virtual_port…");
-    let Some(bin) = common::require_daemon("rigctld", "NEXUS_RIGCTLD") else {
-        return;
-    };
+/// Puts the `rigctld` the tests are to run first on `PATH` and gives its version. `None` = there is none.
+fn the_rigctld_of_the_tests() -> Option<String> {
+    let bin = common::require_daemon("rigctld", "NEXUS_RIGCTLD")?;
     // `spawn_rigctld` finds its daemon on PATH (a test binary has no bundle beside it), so a
     // binary named by NEXUS_RIGCTLD goes first on it.
     if let Some(dir) = std::path::Path::new(&bin)
@@ -278,6 +275,19 @@ fn rigctld_opens_a_virtual_port_with_the_hold_low_default_and_reads_the_dial() {
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default();
+    Some(version)
+}
+
+/// ⭐ HAMLIB OPENS A VIRTUAL PORT. The hold-low default asked rigctld to hold RTS and DTR low,
+/// a pseudo-terminal has neither, and Hamlib aborted the open on the failed hold; now a port
+/// with no modem lines is opened without the holds, and the rig answers.
+#[test]
+fn rigctld_opens_a_virtual_port_with_the_hold_low_default_and_reads_the_dial() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let _watchdog = Watchdog::arm("rigctld_opens_a_virtual_port…");
+    let Some(version) = the_rigctld_of_the_tests() else {
+        return;
+    };
     eprintln!("pty_cat: {version}");
     let (master, slave) = open_pty();
     let radio = FakeIcom::start(master);
@@ -311,6 +321,54 @@ fn rigctld_opens_a_virtual_port_with_the_hold_low_default_and_reads_the_dial() {
         radio.heard(0x03, &[]) > 0,
         "the dial read reached the radio"
     );
+}
+
+/// ⭐ `\set_cache 0` MAKES RIGCTLD ASK THE RADIO, EVERY TIME. Nexus sends it while a split stands on an
+/// Icom, so that the transmit dial Hamlib had during the over does not come back as a turned knob
+/// after it. A new Hamlib that no longer forgets on it goes red here.
+#[test]
+fn rigctld_told_to_forget_answers_the_dial_from_the_radio() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let _watchdog = Watchdog::arm("rigctld_told_to_forget…");
+    let Some(version) = the_rigctld_of_the_tests() else {
+        return;
+    };
+    let (master, slave) = open_pty();
+    let radio = FakeIcom::start(master);
+    let tcp = launch_port();
+    let daemon = spawn_rigctld(
+        3073, // IC-7300
+        &slave,
+        115_200,
+        tcp,
+        false,
+        KeyingFacts::default(),
+        ControlLines::hold_low(),
+    )
+    .expect("spawn rigctld");
+    let addr = format!("127.0.0.1:{tcp}");
+    let first = ask_dial(&addr, Duration::from_secs(12));
+    assert_eq!(
+        first,
+        Ok(DIAL_HZ.to_string()),
+        "{version}: {:?}",
+        daemon.said()
+    );
+    let mut link = TcpStream::connect(&addr).expect("rigctld");
+    link.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut answers = BufReader::new(link.try_clone().unwrap());
+    let mut said = String::new();
+    link.write_all(b"\\set_cache 0\n").unwrap();
+    answers.read_line(&mut said).unwrap();
+    assert_eq!(said.trim(), "RPRT 0", "{version}");
+    for kilohertz in 1..=10 {
+        let dial = DIAL_HZ + kilohertz * 1_000;
+        radio.dial.store(dial, Ordering::Relaxed);
+        link.write_all(b"f\n").unwrap();
+        let mut answer = String::new();
+        answers.read_line(&mut answer).unwrap();
+        assert_eq!(answer.trim(), dial.to_string(), "{version}");
+    }
 }
 
 /// ⭐ NATIVE ICOM CI-V ON A VIRTUAL PORT: the dial reads back, a whole-sweep scope frame becomes
