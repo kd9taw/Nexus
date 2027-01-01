@@ -177,7 +177,7 @@ describe('precedence: a pinned style wins; no pick is Auto, and Auto follows the
 // theme's own map. The operator's report: a beam map "way too dark", a contest map dark in daylight.
 describe('in every style the daylight side is the lighter one, and land stands off sea on both sides', () => {
   const lum = (hex: string) => luminance(parseHex(hex)!)
-  /** A ground after the night shading's three stacked caps (MapView draws each at the shade's alpha). */
+  /** A ground under three of the night shading's four stacked caps (MapView draws each at the shade's alpha). */
   const night = (hex: string, land: string): Rgb => {
     const shade = nightShadeFor(land)
     const ink = shade.ink.match(/\d+/g)!.map(Number)
@@ -266,7 +266,7 @@ const rgbOf = (c: string): Rgb => {
 const GROUNDS = (p: Readonly<Record<MapToken, string>>) =>
   (['--map-land', '--map-land-globe', '--map-ocean', '--map-ocean-lit'] as const).map((t) => [t, hex(p[t])] as const)
 /** The night side as the map shades it over `c` on the map `p` (MapView `nightShadeFor`): its ink at
- *  `caps` stacked twilight caps (three at the core, astronomical night; one at the civil-twilight edge). */
+ *  `caps` stacked twilight caps (one at the civil-twilight edge, three in astronomical twilight, all four, `CAPS`, in full night). */
 function night(c: Rgb, p: Readonly<Record<MapToken, string>> = DUSK_MAP, caps = 3): Rgb {
   const shade = nightShadeFor(p['--map-land'])
   return over(c, rgbOf(shade.ink), 1 - (1 - shade.alpha) ** caps)

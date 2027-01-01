@@ -191,7 +191,8 @@ What some of the layers draw:
   kind of opening it is.
 - **Stations you decode** stand in the middle of their grid square. Colored by **Need**, the needed
   ones are larger, in the color of the need, with a ring; the others are pale for **heard** (on a
-  light map near white, with a dark edge) and dim for **worked**. One that only needs a **confirm**ation is an open ring with a dark middle. By
+  light map near white, with a dark edge) and dim for **worked**. A new state, a new grid, a new park
+  and the calls you watch have no color of their own on the map, so such a station is drawn as heard or worked too. One that only needs a **confirm**ation is an open ring with a dark middle. By
   **Signal**, every dot has the color of its signal. Either way a larger dot is a stronger signal.
   Where there are many, the dots and the calls make room for each other: the dots shrink toward the
   size of a grid square, and a needed station's call is written only where it covers no other, the

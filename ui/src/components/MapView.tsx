@@ -581,7 +581,7 @@ function rgbOf(c: string): [number, number, number] | null {
 // Each halo's own luminance: the alpha (0.9) is the same on both, so it does not move the choice.
 const Y_HALO_DARK = relLuminance(rgbOf(MARKER_HALO)!)
 const Y_HALO_LIGHT = relLuminance(rgbOf(LABEL_HALO_LIGHT)!)
-/** HOW THE NIGHT SIDE IS SHADED on a basemap whose land is `land`: three stacked twilight caps, each
+/** HOW THE NIGHT SIDE IS SHADED on a basemap whose land is `land`: four stacked twilight caps, each
  *  laid at `alpha` (times the layer's opacity) in `ink`. On a light map (Atlas, the light themes) it is
  *  NIGHT_INK at 0.2, as it always was. A dark map's land is already near the bottom of the scale, so the
  *  same near-black barely showed there (Midnight's night land stood 0.046 OKLab lightness off its day

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NEED_ORDER, drawRarityRing, markFit, markRank, presenceFade, rarityInk, spotFade } from './mapMarks'
+import { NEED_ORDER, drawRarityRing, markFit, markRank, needColor, presenceFade, rarityInk, spotFade } from './mapMarks'
 
 // The flat maps' marks, and the 3-D globe's with them (components/MapView, components/Globe3D).
 describe('what a mark shows on every map', () => {
@@ -67,5 +67,11 @@ describe('which of several on one point is on top', () => {
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b))
     expect(new Set(ranks).size).toBe(ranks.length)
     expect(NEED_ORDER[0]).toBe('NewEntity')
+  })
+  it('a need the map has no color for ranks as the plain dot it is drawn as, under every need that has one', () => {
+    for (const tag of ['Wanted', 'NewState', 'NewGrid', 'NewPark'] as const) {
+      expect([needColor(tag), markRank(tag, false), markRank(tag, true)], tag).toEqual([null, markRank(undefined, false), markRank(undefined, true)])
+      expect(markRank(tag, false), tag).toBeGreaterThan(markRank('Confirm', false))
+    }
   })
 })

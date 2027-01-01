@@ -50,8 +50,9 @@ export function needColor(tag: NeedTag | undefined): string | null {
 export const HEARD_ON_LIGHT = '#f4f8fc'
 /** The needs, the strongest first: which one a place with several shows. */
 export const NEED_ORDER: readonly NeedTag[] = ['NewEntity', 'NewIota', 'NewZone', 'NewBand', 'NewMode', 'Confirm']
-/** Which of several stations on one point is on top, the lowest: the strongest need, then one heard, then one worked. */
-export const markRank = (need: NeedTag | undefined, worked: boolean) => (need ? NEED_ORDER.indexOf(need) : NEED_ORDER.length + (worked ? 1 : 0))
+/** Which of several stations on one point is on top, the lowest: the strongest need, then one heard, then one worked. A need
+ *  without a color (watched, new state, grid or park) is drawn as heard or worked, and ranks as that. */
+export const markRank = (need: NeedTag | undefined, worked: boolean) => (need && needColor(need) ? NEED_ORDER.indexOf(need) : NEED_ORDER.length + (worked ? 1 : 0))
 
 /** HOW LARGE A MARK IS ON A FLAT MAP. Every station of a grid square stands on its middle, so on a crowded map a mark wider
  *  than its square lies over its neighbors', and a few hundred of them bury the country under them. A quiet map (up to

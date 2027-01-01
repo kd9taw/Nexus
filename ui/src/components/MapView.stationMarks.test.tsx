@@ -294,6 +294,18 @@ describe('stations that share one point (every station of a square stands on its
     })
   }
 
+  it('a station whose need has no color on the map never lies over a new DXCC there, nor takes its click', async () => {
+    for (const tag of ['Wanted', 'NewState', 'NewGrid', 'NewPark'] as const) {
+      const m = await map([at('K1ATNO', 'EM48'), at('K1PALE', 'EM48')], { needs: { K1ATNO: 'NewEntity', K1PALE: tag } })
+      const p = point(m.now())
+      const here = m.now().discs.filter((c) => Math.hypot(c.x - p.x, c.y - p.y) < 1).sort((a, b) => a.n - b.n)
+      expect(here.map((c) => c.ink), tag).toEqual([INK['--text-dim'], needColor('NewEntity')])
+      await m.click(p.x, p.y)
+      expect(m.picked.mock.lastCall, tag).toEqual(['K1ATNO'])
+      cleanup()
+    }
+  })
+
   it('with nothing needed there, the one a click takes is still the one drawn last', async () => {
     for (const snrs of [[-10, -20, -30], [-30, -20, -10]]) {
       const m = await map(snrs.map((snr, i) => at(`K${i}`, 'EM48', { snr })))
