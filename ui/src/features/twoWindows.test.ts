@@ -4,17 +4,26 @@
 // own copy of the durable store in memory, over one browser storage and one file on disk. Here two such pages stand side
 // by side, and a storage event goes to the one that did not write, as a browser sends it. What the operator changes in
 // one window must be what the other shows, and adds to.
+//
+// TWO PROGRAMS, TWO LISTS. A window for each radio is a Nexus of its own, with a file of its own, over the SAME browser
+// storage on Windows: the storage event reaches it too, and its lists must stay as they are. An event of the shell stays
+// inside one program. A browser page (Remote) has no shell, and only the storage event.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const disk = vi.hoisted(() => ({ file: {} as Record<string, string>, full: false }))
-vi.mock('../api', () => ({
-  uiStateLoad: async () => ({ ...disk.file }),
+/** One program: its file. `disk` is the station's own. */
+interface Program {
+  file: Record<string, string>
+  full: boolean
+}
+const disk: Program = { file: {}, full: false }
+const apiOf = (program: Program) => () => ({
+  uiStateLoad: async () => ({ ...program.file }),
   uiStateSave: async (s: Record<string, string>) => {
-    if (disk.full) return false
-    disk.file = { ...s }
+    if (program.full) return false
+    program.file = { ...s }
     return true
   },
-}))
+})
 
 const modules = async () => ({
   store: await import('./durableStore'),
@@ -26,10 +35,16 @@ const modules = async () => ({
   watch: await import('../watchlist'),
   boards: await import('./widgets/boardHost'),
   library: await import('./boards/boardLibrary'),
+  calendar: await import('./calendar'),
 })
 type Modules = Awaited<ReturnType<typeof modules>>
 type Hear = (e: Event) => void
+type HearShell = (e: { payload: unknown }) => void
 interface Win {
+  program: Program
+  /** What this window has of the shell; undefined in a browser page. */
+  shell?: { event?: object }
+  hearsShell: Map<string, HearShell[]>
   /** Do something in this window. */
   do: <T>(act: (m: Modules) => T) => T
   /** The quarter of a second after a change: this window saves. */
@@ -42,6 +57,12 @@ let windows: Win[] = []
 const opened: Win[] = []
 /** The window whose code runs now: it gets its own events and is not sent its own writes. */
 let acting: Win | null = null
+/** Whether the windows are the app's, or pages of a browser. */
+const ROADS = ['the app', 'a browser page'] as const
+let road: (typeof ROADS)[number] = 'the app'
+/** Events on their way, while a test holds them. */
+let held: (() => void)[] | null = null
+const deliver = (event: () => void) => void (held ? held.push(event) : event())
 
 const real = {
   setItem: Storage.prototype.setItem,
@@ -60,15 +81,29 @@ function wrote(key: string, newValue: string | null) {
   const by = acting
   if (!by) return
   const e = new StorageEvent('storage', { key, newValue })
-  for (const other of windows) if (other !== by) within(other, () => [...(other.hears.get('storage') ?? [])].forEach((h) => h(e)))
+  for (const other of windows) if (other !== by) deliver(() => within(other, () => [...(other.hears.get('storage') ?? [])].forEach((h) => h(e))))
 }
+/** The shell's events: to every window of the same program, the one that raised it too. */
+const shellOf = (win: Win) => ({
+  event: {
+    listen: async (name: string, hear: HearShell) => {
+      win.hearsShell.set(name, [...(win.hearsShell.get(name) ?? []), hear])
+      return () => {}
+    },
+    emit: async (name: string, payload: unknown) => {
+      for (const w of windows) if (w.program === win.program) deliver(() => within(w, () => w.hearsShell.get(name)?.forEach((h) => h({ payload }))))
+    },
+  },
+})
 
-async function openWindow(): Promise<Win> {
+async function openWindow(program = disk, drivesAnother = false): Promise<Win> {
   vi.resetModules()
-  const hears = new Map<string, Set<Hear>>()
-  const win = { hears } as Win
+  vi.doMock('../api', apiOf(program))
+  const win = { program, hears: new Map<string, Set<Hear>>(), hearsShell: new Map<string, HearShell[]>() } as Win
+  if (road === 'the app') win.shell = shellOf(win)
   acting = win
   const m = await modules()
+  m.store.setRemoteStation(drivesAnother)
   await m.store.loadDurable()
   acting = null
   win.do = (act) => within(win, () => act(m))
@@ -88,6 +123,9 @@ beforeEach(() => {
   localStorage.clear()
   disk.file = {}
   disk.full = false
+  road = 'the app'
+  held = null
+  Object.defineProperty(window, '__TAURI__', { configurable: true, get: () => acting?.shell })
   vi.spyOn(window, 'addEventListener').mockImplementation(((type: string, fn: Hear) => {
     if (acting) acting.hears.set(type, (acting.hears.get(type) ?? new Set()).add(fn))
   }) as typeof window.addEventListener)
@@ -111,12 +149,15 @@ beforeEach(() => {
 afterEach(() => {
   for (const w of opened.splice(0)) w.close()
   vi.restoreAllMocks()
+  vi.doUnmock('../api')
+  Reflect.deleteProperty(window, '__TAURI__')
 })
 
 const MEM = 'nexus.memory.bank.v2'
 const names = (w: Win) => w.do((m) => m.memories.memoriesStore.get().memories.map((x) => x.name))
 const onDisk = () => (JSON.parse(disk.file[MEM]).memories as { name: string }[]).map((x) => x.name)
-const add = (w: Win, name: string, rxMhz: number) => w.do((m) => m.memories.memoriesStore.update((b) => m.memories.addMemory(b, { name, rxMhz, mode: 'FM', id: name })))
+const addMemory = (m: Modules, name: string, rxMhz: number) => m.memories.memoriesStore.update((b) => m.memories.addMemory(b, { name, rxMhz, mode: 'FM', id: name }))
+const add = (w: Win, name: string, rxMhz: number) => w.do((m) => addMemory(m, name, rxMhz))
 
 /** Main and a pop-out, both opened on a bank of two channels saved on an earlier day. */
 async function twoOnMemories(): Promise<[Win, Win]> {
@@ -128,7 +169,9 @@ async function twoOnMemories(): Promise<[Win, Win]> {
   return [await openWindow(), await openWindow()]
 }
 
-describe('memories changed in two windows', () => {
+describe.each(ROADS)('memories changed in two windows of %s', (where) => {
+  beforeEach(() => void (road = where))
+
   it('added, renamed, moved and deleted, in both directions: each window adds to the other', async () => {
     const [main, popped] = await twoOnMemories()
     const both = async (by: Win, now: string[]) => {
@@ -231,6 +274,7 @@ const LISTS: [string, (m: Modules, x: string) => unknown, (m: Modules) => string
       }),
     (m) => (m.boards.boardLibraryState().library.homes.phone?.boards ?? []).map((b) => b.name),
   ],
+  ['contest stars', (m, x) => m.calendar.starContest(x, true), (m) => [...m.calendar.starredContests()]],
 ]
 it('a star set in another window is told to every screen of this one that draws the birds', async () => {
   const main = await openWindow()
@@ -241,7 +285,9 @@ it('a star set in another window is told to every screen of this one that draws 
   expect(told).toHaveBeenCalled()
 })
 
-describe.each(LISTS)('%s changed in two windows', (_name, change, read) => {
+describe.each(ROADS.flatMap((where) => LISTS.map((list) => [where, ...list] as const)))('%s: %s changed in two windows', (where, _name, change, read) => {
+  beforeEach(() => void (road = where))
+
   it('is added to in both directions, and nothing is put back', async () => {
     const first = await openWindow()
     first.do((m) => change(m, 'A1A'))
@@ -263,5 +309,120 @@ describe.each(LISTS)('%s changed in two windows', (_name, change, read) => {
     await popped.save()
     windows = []
     expect((await openWindow()).do(read)).toEqual(['A1A', 'B2B', 'C3C', 'D4D'])
+  })
+})
+
+describe.each(ROADS)('what another window of %s writes', (where) => {
+  beforeEach(() => void (road = where))
+
+  it('reaches every window, a third one too', async () => {
+    const all = [await openWindow(), await openWindow(), await openWindow()]
+    for (const [i, w] of all.entries()) {
+      add(w, `M${i}`, 145.11 + i)
+      await w.save()
+    }
+    add(all[0], 'Last', 146.5)
+    await all[0].save()
+    expect(all.map(names)).toEqual(all.map(() => ['M0', 'M1', 'M2', 'Last']))
+    expect(onDisk()).toEqual(['M0', 'M1', 'M2', 'Last'])
+  })
+
+  it('is taken over as removed when it was removed', async () => {
+    disk.file = { 'nexus.watchlist': '[{"id":"a","kind":"call","value":"K1ABC"}]' }
+    const [main, popped] = [await openWindow(), await openWindow()]
+    const list = () => main.do((m) => m.store.durableGet('nexus.watchlist'))
+    expect(list()).toContain('K1ABC')
+    popped.do((m) => m.store.durableRemove('nexus.watchlist'))
+    expect(list()).toBeNull()
+  })
+
+  it("is not taken for the station's on a computer that drives another station", async () => {
+    disk.file = { [MEM]: JSON.stringify({ version: 2, memories: [], groups: [] }), 'nexus.boards.library': '{"v":2,"homes":{}}' }
+    const driving = await openWindow(disk, true)
+    const here = await openWindow()
+    add(here, 'Mine', 145.11)
+    expect(names(driving)).toEqual([])
+    // A list that stays on this computer does follow.
+    here.do((m) => m.store.durableSet('nexus.boards.library', '{"v":2,"homes":{"phone":{}}}'))
+    expect(driving.do((m) => m.store.durableGet('nexus.boards.library'))).toContain('phone')
+  })
+})
+
+it('a window of the app that cannot hear its own program takes nothing over', async () => {
+  const main = await openWindow()
+  add(main, 'Hill', 146.94)
+  await main.save()
+  const deaf = await openWindow()
+  // The shell's event is not there for it; the browser's is, and could be any program's.
+  deaf.shell = {}
+  deaf.hearsShell.clear()
+  add(main, 'Lake', 147.12)
+  expect(names(deaf)).toEqual(['Hill'])
+})
+
+const MEMORIES: (typeof LISTS)[number] = [
+  'memories',
+  (m, x) => addMemory(m, x, 145 + x.charCodeAt(0) / 100),
+  (m) => m.memories.memoriesStore.get().memories.map((x) => x.name),
+]
+describe.each([MEMORIES, ...LISTS])('%s of two programs, the station and a radio window', (_name, change, read) => {
+  /** Each opened on a list of its own saved on an earlier day, in two windows each. */
+  async function twoPrograms() {
+    const radio: Program = { file: {}, full: false }
+    const open: Win[][] = []
+    for (const [program, mine] of [[disk, ['A1A', 'B2B']], [radio, ['X7X', 'Y8Y', 'Z9Z']]] as const) {
+      localStorage.clear()
+      windows = []
+      const before = await openWindow(program)
+      for (const x of mine) before.do((m) => change(m, x))
+      await before.save()
+      windows = []
+      open.push([await openWindow(program), await openWindow(program)])
+    }
+    windows = open.flat()
+    const lists = () => open.map(([main, popped]) => [main.do(read), popped.do(read)])
+    const files = async () => {
+      windows = []
+      return [(await openWindow(disk)).do(read), (await openWindow(radio)).do(read)]
+    }
+    return { station: open[0], radio: open[1], lists, files }
+  }
+  const same = (x: string[]) => [x, x]
+
+  it('each keeps its own, whichever changes first', async () => {
+    const { station, radio, lists, files } = await twoPrograms()
+    const a = ['A1A', 'B2B']
+    const b = ['X7X', 'Y8Y', 'Z9Z']
+    expect(lists()).toEqual([same(a), same(b)])
+    for (const [by, mine, x] of [[station[0], a, 'C3C'], [radio[1], b, 'W6W'], [radio[0], b, 'V5V'], [station[1], a, 'D4D']] as const) {
+      by.do((m) => change(m, x))
+      mine.push(x)
+      expect(lists()).toEqual([same(a), same(b)])
+      await by.save()
+    }
+    expect(await files()).toEqual([a, b])
+  })
+
+  it('each keeps its own when both write at the same moment', async () => {
+    const { station, radio, lists, files } = await twoPrograms()
+    held = []
+    station[0].do((m) => change(m, 'C3C'))
+    radio[0].do((m) => change(m, 'W6W'))
+    station[0].do((m) => change(m, 'D4D'))
+    for (const arrive of held.splice(0)) arrive()
+    held = null
+    const [a, b] = [['A1A', 'B2B', 'C3C', 'D4D'], ['X7X', 'Y8Y', 'Z9Z', 'W6W']]
+    expect(lists()).toEqual([same(a), same(b)])
+    await Promise.all([station[0].save(), radio[0].save()])
+    expect(await files()).toEqual([a, b])
+  })
+
+  it('a radio window with none of its own yet does not get the other one', async () => {
+    const radio: Program = { file: { 'nexus.navOrder': '[]' }, full: false }
+    const [station, other] = [await openWindow(), await openWindow(radio)]
+    station.do((m) => change(m, 'A1A'))
+    expect(other.do(read)).toEqual([])
+    other.do((m) => change(m, 'X7X'))
+    expect([station.do(read), other.do(read)]).toEqual([['A1A'], ['X7X']])
   })
 })

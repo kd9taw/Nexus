@@ -196,21 +196,16 @@ export function buildFrom(c: CalendarContest, run: CalendarRun): CustomContestDe
 export const STARS_KEY = 'nexus.contests.starred'
 
 const starListeners = new Set<() => void>()
-/** The stars as another window wrote them last, until this one writes: this window's durable copy does not follow
- *  another window's write before its own next save, and a save can read the file before that write is in it. */
-let theirs: string | null = null
-// From the start, not only while a screen shows the stars: this window's next star is added to these.
+// Another window's star is in the durable store by now (`HEARD_KEYS`): the screens here are told.
 if (typeof window !== 'undefined')
   window.addEventListener('storage', (e) => {
-    if (e.key !== STARS_KEY) return
-    theirs = e.newValue
-    for (const fn of [...starListeners]) fn()
+    if (e.key === STARS_KEY) for (const fn of [...starListeners]) fn()
   })
 
 /** The starred contests' ids. */
 export function starredContests(): ReadonlySet<string> {
   try {
-    const list: unknown = JSON.parse(theirs ?? durableGet(STARS_KEY) ?? '[]')
+    const list: unknown = JSON.parse(durableGet(STARS_KEY) ?? '[]')
     return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [])
   } catch {
     return new Set()
@@ -227,7 +222,6 @@ export function starContest(id: string, on: boolean): void {
   const next = new Set(starredContests())
   if (on) next.add(id)
   else next.delete(id)
-  theirs = null
   durableSet(STARS_KEY, JSON.stringify([...next]))
   for (const fn of [...starListeners]) fn()
 }

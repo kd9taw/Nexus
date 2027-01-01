@@ -38,10 +38,18 @@
 // key. With no other writer the merge is the cache itself, byte for byte. A file that cannot be
 // read is written whole, as before, which is what repairs one.
 //
-// And a list changed in another window of this computer is this window's the moment it is heard (the
-// browser's `storage` event; `HEARD_KEYS`). A list is saved whole, so a window still holding the
-// older one would put it back with its next change: a memory saved in the Memories window was gone
-// again after a save in the main one.
+// And a list changed in another window of this Nexus is this window's the moment it is heard
+// (`HEARD_KEYS`). A list is saved whole, so a window still holding the older one would put it back
+// with its next change: a memory saved in the Memories window was gone again after a save in the
+// main one.
+//
+// ── Another Nexus beside this one ───────────────────────────────────────────────────────────
+// A window for each radio (`--profile`) is a program of its own with a file of its own, but on
+// Windows they all share one `localStorage`. So its `storage` event does not say whose list it
+// carries, and in the app no list is taken from it: a window tells the others by an event of the
+// shell (`LIST_EVENT`), which never leaves the program. Key and list are one message, so there is
+// no moment at which one program's list could pass for another's. A browser page (the Remote page,
+// the TV page) has no shell, and there the `storage` event is the one that is heard.
 //
 // ── Driving another station ─────────────────────────────────────────────────────────────────
 // On a computer that drives another station, the station's keys (`STATION_KEYS`) come from that
@@ -146,8 +154,8 @@ export const STATION_KEYS: readonly string[] = [
   'nexus.watchlist',
 ]
 
-/** The lists an operator changes in more than one window: what another window writes to them is taken
- *  over as it is heard (see "another window" above). The transponder kept for each satellite is
+/** The lists an operator changes in more than one window: what another window of this Nexus writes to
+ *  them is taken over as it is heard (see "A second writer" above). The transponder kept for each satellite is
  *  changed in two windows too and is NOT here: it decides what a pass tunes. */
 const HEARD_KEYS: ReadonlySet<string> = new Set([
   'nexus.memory.bank.v2',
@@ -157,6 +165,7 @@ const HEARD_KEYS: ReadonlySet<string> = new Set([
   'nexus.dxped.chasing',
   'nexus.dxped.alarms',
   'nexus.boards.library',
+  'nexus.contests.starred',
 ])
 
 const durable = new Set(DURABLE_KEYS)
@@ -181,21 +190,61 @@ let flushing = false
  *  keeps its key here for the next one. */
 const dirty = new Map<string, number>()
 let changes = 0
-/** What another window of this computer wrote to a key last (`null` = removed), and when it was
+/** What another window of this Nexus wrote to a key last (`null` = removed), and when it was
  *  heard. It reaches the file a moment after it is heard (`scheduleFlush`), so a flush of this
  *  window in between reads the older one there: for `HEARD_MS` what was heard stands over it.
  *  After that the file is right again, whoever wrote it (a paired computer saves only there). */
 const heard = new Map<string, { value: string | null; at: number }>()
 const HEARD_MS = 10_000
 
+/** What one window of the app tells the others of the same program: a list, whole. `from` is the
+ *  window, which hears its own words too. */
+const LIST_EVENT = 'nexus-list-changed'
+interface ListChange {
+  from: string
+  key: string
+  value: string | null
+}
+const thisWindow = Math.random().toString(36).slice(2)
+
+/** A window of the app, not a page in a browser. */
+function inApp(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.__TAURI__ || window.__TAURI_INTERNALS__)
+}
+
+function takeOver(key: string, value: string | null): boolean {
+  if (!cache || !HEARD_KEYS.has(key) || elsewhere(key)) return false
+  heard.set(key, { value, at: Date.now() })
+  putHeard(cache)
+  return true
+}
+
 // Registered before any reader's own listener (they import this module), so a reader that reads
 // again on the same event gets the new value.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', ({ key, newValue }) => {
-    if (!cache || key === null || !HEARD_KEYS.has(key) || elsewhere(key)) return
-    heard.set(key, { value: newValue, at: Date.now() })
-    putHeard(cache)
+    if (key !== null && !inApp()) takeOver(key, newValue)
   })
+}
+
+/** Hear the other windows of this program. Where that fails, nothing is taken over. */
+async function hearThisProgram(): Promise<void> {
+  try {
+    await window.__TAURI__?.event?.listen?.<ListChange>(LIST_EVENT, ({ payload: { from, key, value } }) => {
+      if (from === thisWindow || !takeOver(key, value)) return
+      // The readers read again on the browser's event, and its own may have come before the list did.
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }))
+    })
+  } catch {
+    // Each window then keeps its own copy until its next save reads the file.
+  }
+}
+
+/** Tell the other windows of this program. As the browser does, not for a value that is the same. */
+function tellThisProgram(key: string, value: string | null): void {
+  if (!HEARD_KEYS.has(key) || !inApp() || durableGet(key) === value) return
+  const change: ListChange = { from: thisWindow, key, value }
+  void window.__TAURI__?.event?.emit?.(LIST_EVENT, change)?.catch(() => {})
 }
 
 /** Put what was heard in the last `HEARD_MS` over `map`. */
@@ -247,6 +296,8 @@ export function isDurable(key: string): boolean {
  * `localStorage`, which is exactly the pre-#28 behaviour and is safe.
  */
 export async function loadDurable(): Promise<void> {
+  // First of all, so that no list is read before its changes are heard.
+  if (inApp()) await hearThisProgram()
   let loaded: Record<string, string> = {}
   try {
     loaded = (await uiStateLoad()) ?? {}
@@ -318,10 +369,12 @@ function safeLocalKeys(): string[] {
   }
 }
 
-/** Read a durable key: the store first, then `localStorage`. */
+/** Read a durable key: the store first, then `localStorage`. Not so for a list the loaded file does
+ *  not have: what `localStorage` held has been adopted, and what it holds since is another program's. */
 export function durableGet(key: string): string | null {
   if (cache && key in cache) return cache[key]
-  return elsewhere(key) ? null : safeLocalGet(key)
+  if (elsewhere(key) || (stationLoaded && inApp() && HEARD_KEYS.has(key))) return null
+  return safeLocalGet(key)
 }
 
 /** Write a durable key to BOTH stores. `localStorage` stays current so it is a live fallback. */
@@ -330,6 +383,7 @@ export function durableSet(key: string, value: string): void {
     // The station's, never this computer's: kept only once the station's copy has loaded.
     if (!stationLoaded) return
   } else {
+    tellThisProgram(key, value)
     try {
       globalThis.localStorage.setItem(key, value)
     } catch {
@@ -357,6 +411,7 @@ export function durableRemove(key: string): void {
   if (elsewhere(key)) {
     if (!stationLoaded) return
   } else {
+    tellThisProgram(key, null)
     try {
       globalThis.localStorage.removeItem(key)
     } catch {
