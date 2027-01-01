@@ -28833,7 +28833,11 @@ fn build_decode<'a>(
 ///   fourth after a bare `R` (`TO DE R GRID`, the NA VHF contest exchange), when that word is a
 ///   locator ([`is_spot_locator`]); a CQ goes with its locator or with none;
 /// - never a low-confidence decode, WSJT-X's `?` (an a-priori decode under 0.17 quality,
-///   lib/decoder.f90; `isLowConfidence`), and never our own signal heard back: a line holding
+///   lib/decoder.f90; `isLowConfidence`, :7567). On an a-priori Q65 or JT65 line WSJT-X prints none
+///   (`q65_decoded`, lib/decoder.f90:1907-1953; `jt65_decoded`, :1502-1548, where it is for the deep
+///   search, which Nexus does not run), so those are spotted. With "Enable VHF features" on, where
+///   WSJT-X writes other flags on a JT65 line, Nexus's JT65 makes no a-priori decode;
+/// - never our own signal heard back: a line holding
 ///   our base call and our grid's first four characters (:7568). WSJT-X tests that with no grid
 ///   set too, where an empty string is in every line; here it needs both;
 /// - WSPR never: WSJT-X sends it to WSPRnet (`postWSPRDecode`, :13419). FST4W as `CQ CALL GRID`
@@ -28851,7 +28855,11 @@ fn build_spot(
     me: (&str, &str),
 ) -> Option<Spot> {
     // `> 0`: a line another program sent already marked (`Decode::NAP_UNTOLD`) is spotted.
-    if d.nap > 0 && d.low_confidence() {
+    let wsjtx_marks_none = matches!(
+        d.mode,
+        Some(tempo_core::modes::ModeKind::Q65 { .. } | tempo_core::modes::ModeKind::Jt65 { .. })
+    );
+    if d.nap > 0 && !wsjtx_marks_none && d.low_confidence() {
         return None;
     }
     let (mycall, mygrid) = me;

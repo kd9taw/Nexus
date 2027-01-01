@@ -276,18 +276,37 @@ fn a_plain_fst4_decode_is_not_marked() {
     follows_wsjtx(fst4, 0.0);
 }
 
-#[test]
-fn a_plain_q65_decode_is_not_marked() {
-    let q65 = ModeKind::Q65 {
-        period_s: 60,
-        submode: 0,
-    };
-    follows_wsjtx(q65, 0.0);
+/// Q65 and JT65 hand over no quality. WSJT-X prints no `?` on a line of theirs made with a-priori
+/// help (3.0.2 `lib/decoder.f90:1907-1953`, `q65_decoded`; `:1502-1548`, `jt65_decoded`, where it is
+/// for the deep search alone, which Nexus does not run), so `pskPost` sends it: marked on our list,
+/// and spotted all the same.
+fn marked_and_spotted(mode: ModeKind) {
+    assert_eq!(told(cq_in(mode, 0, 0.0)), PLAIN, "{mode:?}, plain");
+    for nap in 1..=5 {
+        assert_eq!(
+            told(cq_in(mode, nap, 0.0)),
+            Told {
+                spotted: true,
+                ..MARKED
+            },
+            "{mode:?}, a-priori {nap}"
+        );
+    }
 }
 
 #[test]
-fn a_plain_jt65_decode_is_not_marked() {
-    follows_wsjtx(ModeKind::Jt65 { submode: 0 }, 0.0);
+fn a_q65_decode_of_a_known_call_is_spotted_as_in_wsjtx() {
+    for period_s in [15, 60] {
+        marked_and_spotted(ModeKind::Q65 {
+            period_s,
+            submode: 0,
+        });
+    }
+}
+
+#[test]
+fn a_jt65_decode_of_a_known_call_is_spotted_as_in_wsjtx() {
+    marked_and_spotted(ModeKind::Jt65 { submode: 0 });
 }
 
 /// MSK144 has no a-priori decodes: nothing in it is marked.
