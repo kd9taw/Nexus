@@ -34,20 +34,23 @@ class RO {
 const INK = { '--snr-strong': '#00ff01', '--snr-marginal': '#ffff02', '--snr-weak': '#ff0003', '--text-faint': '#555504', '--text-dim': '#aaaa05', '--accent': '#0000f6', '--text': '#fffff7' }
 
 type Circle = { x: number; y: number; r: number; ink: string; alpha: number; n: number }
-type Word = { text: string; x: number; y: number; ink: string; n: number }
+type Word = { text: string; x: number; y: number; ink: string; halo: string; n: number }
+type Plate = { x0: number; y0: number; x1: number; y1: number; ink: string; alpha: number; n: number }
 interface Drawn {
   discs: Circle[]
   rings: Circle[]
   words: Word[]
+  plates: Plate[]
 }
 const drawn = new WeakMap<HTMLCanvasElement, Drawn>()
 /** A letter is 6 px wide here. */
 const LETTER = 6
 function recorder(canvas: HTMLCanvasElement) {
-  const empty = (): Drawn => ({ discs: [], rings: [], words: [] })
+  const empty = (): Drawn => ({ discs: [], rings: [], words: [], plates: [] })
   drawn.set(canvas, empty())
   const t: Record<string | symbol, unknown> = { globalAlpha: 1 }
   let arc: { x: number; y: number; r: number } | null = null
+  let rect: number[] | null = null
   let n = 0
   return new Proxy(t, {
     get: (_, k) => {
@@ -56,10 +59,12 @@ function recorder(canvas: HTMLCanvasElement) {
       return (...a: number[]) => {
         const d = drawn.get(canvas)!
         if (k === 'clearRect') drawn.set(canvas, empty())
-        if (k === 'beginPath') arc = null
+        if (k === 'beginPath') arc = rect = null
         if (k === 'arc') arc = { x: a[0], y: a[1], r: a[2] }
         if (arc && (k === 'fill' || k === 'stroke')) (k === 'fill' ? d.discs : d.rings).push({ ...arc, ink: String(k === 'fill' ? t.fillStyle : t.strokeStyle), alpha: Number(t.globalAlpha), n: n++ })
-        if (k === 'fillText') d.words.push({ text: String(a[0]), x: a[1], y: a[2], ink: String(t.fillStyle), n: n++ })
+        if (k === 'roundRect') rect = a
+        if (rect && k === 'fill') d.plates.push({ x0: rect[0], y0: rect[1], x1: rect[0] + rect[2], y1: rect[1] + rect[3], ink: String(t.fillStyle), alpha: Number(t.globalAlpha), n: n++ })
+        if (k === 'fillText') d.words.push({ text: String(a[0]), x: a[1], y: a[2], ink: String(t.fillStyle), halo: String(t.strokeStyle), n: n++ })
         if (k === 'measureText') return { width: LETTER * String(a[0]).length }
         return { addColorStop() {} }
       }
@@ -141,7 +146,7 @@ const degree = (d: Drawn) => {
 }
 
 describe('a crowded map fits each mark to its grid square', () => {
-  const needs: Record<string, NeedTag> = { K30: 'NewBand', K31: 'NewEntity', K32: 'NewMode' }
+  const needs: Record<string, NeedTag> = { K30: 'NewBand', K4: 'NewEntity', K59: 'NewMode' }
   const ofNeed = (d: Drawn, tag: NeedTag) => d.discs.filter((c) => c.ink === needColor(tag))
 
   it('a quiet map draws every mark at its full size', async () => {
@@ -199,5 +204,64 @@ describe('a crowded map fits each mark to its grid square', () => {
     expect(lone.r).toBeLessThan(5)
     await m.click(lone.x + 9, lone.y)
     expect(m.picked).toHaveBeenCalledWith('XE1ZZ')
+  })
+})
+
+describe('a needed station’s call is written only where there is room, the strongest need first', () => {
+  /** Every seventh of the crowd is needed, in turn for each reason. */
+  const TAGS: NeedTag[] = ['NewBand', 'NewMode', 'NewEntity', 'NewZone', 'Confirm', 'NewIota']
+  const MANY = Object.fromEntries(round(450).filter((_, i) => i % 7 === 0).map((s, i) => [s.call, TAGS[i % TAGS.length]]))
+  const calls = (d: Drawn) => d.words.filter((w) => /^(K|XE)\d/.test(w.text))
+  /** The room a call takes: its letters, 12 px high. */
+  const room = (w: Word) => ({ x0: w.x, x1: w.x + LETTER * w.text.length, y0: w.y - 6, y1: w.y + 6 })
+  const clash = (a: Word, b: Word) => ((p, q) => p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1)(room(a), room(b))
+
+  it('in a crowd no two calls lie on each other, every needed station keeps its ring, and zooming in writes more of them', async () => {
+    const m = await map(round(450), { needs: MANY })
+    const far = calls(m.now())
+    expect(far.length).toBeGreaterThan(5)
+    expect(far.length, 'CONTROL: there was not room for all').toBeLessThan(Object.keys(MANY).length)
+    expect(far.flatMap((a, i) => far.slice(i + 1).filter((b) => clash(a, b)).map((b) => `${a.text} on ${b.text}`))).toEqual([])
+    const ringed = m.now().rings.filter((c) => TAGS.some((t) => needColor(t) === c.ink)).length
+    expect(ringed).toBe(Object.keys(MANY).length)
+    await m.zoomIn(8)
+    const near = calls(m.now()).filter((w) => w.x > 0 && w.x < W && w.y > 0 && w.y < H).length
+    const inView = m.now().rings.filter((c) => TAGS.some((t) => needColor(t) === c.ink) && c.x > 0 && c.x < W && c.y > 0 && c.y < H).length
+    expect(near / inView).toBeGreaterThan(far.length / ringed)
+  })
+
+  it('of two that collide the stronger need is written, in whichever order they were heard', async () => {
+    const pair = [at('K1WEAK', 'EN43'), at('K1STRONG', 'EN42')]
+    const needs: Record<string, NeedTag> = { K1WEAK: 'NewMode', K1STRONG: 'NewEntity' }
+    for (const heard of [pair, [...pair].reverse()]) {
+      expect(calls((await map(heard, { needs })).now()).map((w) => w.text)).toEqual(['K1STRONG'])
+      cleanup()
+    }
+  })
+
+  it('the selected station’s call is always written, needed or not, by need and by signal', async () => {
+    const pair = [at('K1SEL', 'EN43'), at('K1STRONG', 'EN42')]
+    const m = await map(pair, { needs: { K1STRONG: 'NewEntity' }, selectedCall: 'K1SEL' })
+    expect(calls(m.now()).map((w) => [w.text, w.ink])).toEqual([['K1SEL', INK['--accent']]])
+    await act(async () => void fireEvent.click(m.r.getByRole('button', { name: 'Signal' })))
+    expect(calls(m.now()).map((w) => [w.text, w.ink])).toEqual([['K1SEL', INK['--accent']]])
+  })
+
+  it('in a crowd each stands on a plate in its halo’s ink, over every mark; a quiet map has no plates', async () => {
+    const d = (await map(round(450), { needs: MANY })).now()
+    const last = Math.max(...d.discs.filter((c) => SIGNAL.includes(c.ink)).map((c) => c.n))
+    for (const w of calls(d)) {
+      const plate = d.plates.find((p) => p.x0 <= w.x && p.x1 >= w.x + LETTER * w.text.length && p.y0 <= w.y - 5 && p.y1 >= w.y + 5)
+      expect(plate, `${w.text} has no plate`).toBeDefined()
+      expect(plate!.ink).toBe(w.halo)
+      expect(plate!.n).toBeLessThan(w.n)
+      expect(plate!.n).toBeGreaterThan(last)
+      expect(plate!.alpha).toBeGreaterThan(0.3)
+    }
+    cleanup()
+    const quiet = (await map(round(60), { needs: { K30: 'NewBand' } })).now()
+    expect(calls(quiet).map((w) => w.text)).toEqual(['K30'])
+    const k30 = calls(quiet)[0]
+    expect(quiet.plates.filter((p) => p.x0 <= k30.x && p.x1 > k30.x && p.y0 <= k30.y && p.y1 >= k30.y)).toEqual([])
   })
 })

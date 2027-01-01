@@ -88,18 +88,24 @@ class RO {
 /** One label as the map lettered it: its text, the ink it was filled in and the halo stroked under it. */
 type Label = { text: string; ink: string; halo: string }
 let labels: Label[] = []
+/** The ink of the plate under each label that has one, by its text. */
+let plates = new Map<string, string>()
 /** A 2-D context that keeps what is set on it and answers every call, recording each label: a text
  *  stroked (its halo) and then filled (its ink). A text filled without a halo is not a label here. */
 function recordingContext(canvas: HTMLCanvasElement) {
   const state: Record<string | symbol, unknown> = {}
   let stroked: { text: string; halo: string } | null = null
+  let plate: string | null = null
   return new Proxy(state, {
     get: (t, k) => {
       if (k in t) return t[k]
       if (k === 'canvas') return canvas
       return (...a: unknown[]) => {
         if (k === 'strokeText') stroked = { text: String(a[0]), halo: String(t.strokeStyle) }
+        if (k === 'roundRect') plate = String(t.fillStyle)
         if (k === 'fillText') {
+          if (plate) plates.set(String(a[0]), plate)
+          plate = null
           if (stroked && stroked.text === String(a[0])) labels.push({ ...stroked, ink: String(t.fillStyle) })
           stroked = null
         }
@@ -115,6 +121,7 @@ const H = 800
 beforeEach(() => {
   localStorage.clear()
   labels = []
+  plates = new Map()
   feeds.sats = null
   fake.props = null
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = RO
@@ -278,7 +285,7 @@ async function mountGlobe(mode: Mode) {
     myGrid: MY_GRID,
     myCall: '',
     theme: mode as never,
-    stations: [station('ATNO1', 'EN61'), station('ZONE1', 'EN43'), station('BAND1', 'EN71'), station('MODE1', 'EM59'), station('CONF1', 'EN35'), station('SEL', 'EN62')],
+    stations: [station('ATNO1', 'EN61'), station('ZONE1', 'EN43'), station('BAND1', 'EN71'), station('MODE1', 'EM59'), station('CONF1', 'EN35'), station('SEL', 'EN65')],
     prop: snap({
       spots: [spot('SEL', near(-2, 3)), spot('OTHER', near(2, -3))],
       dxpeditions: { workableNow: [card('Atno', 20), card('NewBand', 80), card('NewMode', 150), card('Confirm', 220), card('Satisfied', 300)] } as never,
@@ -422,6 +429,32 @@ describe('every label on the Globe (the APRS map, and Connect’s): 4.5:1 from i
     const r = await sweep(mountGlobe, LIGHT_MODES, GLOBE_LABELS)
     expect(r.faults).toEqual([])
     expect(r.lettered, 'labels lettered').toBeGreaterThanOrEqual(LIGHT_MODES.length * Object.keys(GLOBE_LABELS).length)
+  })
+})
+
+describe('in a crowd each station’s call stands on a plate', () => {
+  it('in its own halo’s ink, so it reads on it as on its halo: 4.5:1, in every theme', async () => {
+    const needs = new Map<string, NeedTag>([['ATNO1', 'NewEntity'], ['ZONE1', 'NewZone'], ['BAND1', 'NewBand'], ['MODE1', 'NewMode'], ['CONF1', 'Confirm']])
+    const named = [station('ATNO1', 'EN61'), station('ZONE1', 'EN43'), station('BAND1', 'EN71'), station('MODE1', 'EM59'), station('CONF1', 'EN35'), station('SEL', 'EN65')]
+    const crowd = Array.from({ length: 400 }, (_, i) => station(`X${i}`, `${'DEF'[i % 3]}${'MN'[i % 2]}${Math.floor(i / 10) % 10}${i % 10}`))
+    const redraw = await mountAndRedraw(
+      { myGrid: MY_GRID, myCall: '', theme: 'dark' as never, stations: [...crowd, ...named], prop: null, selectedCall: 'SEL', onSelectCall: () => {}, needByCall: needs, intent: 'dx', projection: 'globe' },
+      'dark',
+      async () => {},
+    )
+    const out: string[] = []
+    for (const mode of ALL_MODES) {
+      plates = new Map()
+      await redraw(mode)
+      for (const { call } of named) {
+        const l = labels.find((x) => x.text === call)
+        const plate = plates.get(call)
+        if (!l || !plate) out.push(`${mode}: ${call} ${l ? 'has no plate' : 'was not lettered'}`)
+        else if (plate !== l.halo) out.push(`${mode}: ${call} on a plate of ${plate}, its halo ${l.halo}`)
+        else if (contrast(own(l.ink)!, own(plate)!) < 4.5) out.push(`${mode}: ${call} in ${l.ink} on its plate ${plate}`)
+      }
+    }
+    expect(out).toEqual([])
   })
 })
 

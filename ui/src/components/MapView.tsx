@@ -47,7 +47,7 @@ import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from '.
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
 import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
-import { drawRarityRing, markFit, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
+import { NEED_ORDER, drawRarityRing, markFit, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
@@ -63,7 +63,7 @@ import {
   toggleSatChasing,
   SAT_CHASE_EVENT,
 } from '../features/satChase'
-import { decollideLabels } from '../features/mapLabels'
+import { decollideLabels, placeCalls } from '../features/mapLabels'
 import { drawWedgeTags, mostCovered, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgePatches, wedgeRing, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
 import { drawOwnTag, ownTagFont, ownTagKeep, ownTagSize, placeOwnTag, type Box, type Mark, type OwnTag, type TagSpot } from '../features/ownStationTag'
 import { useMapPanels } from './useMapPanels'
@@ -3298,6 +3298,7 @@ export function MapView({
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       const byNeed = colorBy === 'need'
+      const calls: { text: string; rank: number; box: Box; x: number; y: number; ink: string; alpha: number }[] = []
       for (const { s, xy } of placed) {
         const { v, r: baseR } = snrToken(s.snr)
         const need = needByCall.get(s.call.toUpperCase())
@@ -3343,14 +3344,27 @@ export function MapView({
           ctx.strokeStyle = isSel ? cssVar('--accent') : fill
           ctx.lineWidth = (isSel ? 2 : 1.25) * ms * Math.max(0.7, fit.k)
           ctx.stroke()
-          // callsign label
-          ctx.fillStyle = isSel ? cssVar('--accent') : fill
-          haloText(s.call, xy[0] + r + gap + 1.5 * ms, xy[1])
+          const [x, y] = [xy[0] + r + gap + 1.5 * ms, xy[1]]
+          const box = { x0: x - 3 * ms, y0: y - 6 * ms, x1: x + ctx.measureText(s.call).width + 3 * ms, y1: y + 6 * ms }
+          calls.push({ text: s.call, rank: isSel ? -1 : NEED_ORDER.indexOf(need!), box, x, y, ink: isSel ? cssVar('--accent') : fill, alpha: layers.stations.opacity * ageF })
         }
         // Rarity ring — a second dashed halo (outside the need ring) for a
         // station in a rare/water-only grid, whatever the color-by mode.
         const rar = rarityInk(s.gridRarity)
         if (rar) drawRarityRing(ctx, xy[0], xy[1], r + (ringed ? 5 : 2.5) * ms, rar, ms)
+      }
+      // The calls, over every dot. In a crowd each stands on a plate in its halo's ink: the halo alone is lost in it.
+      for (const c of placeCalls(calls)) {
+        if (fit.crowd > 0) {
+          ctx.globalAlpha = c.alpha * 0.72 * fit.crowd
+          ctx.fillStyle = labelHalo(c.ink)
+          ctx.beginPath()
+          ctx.roundRect(c.box.x0, c.box.y0, c.box.x1 - c.box.x0, c.box.y1 - c.box.y0, 3 * ms)
+          ctx.fill()
+        }
+        ctx.globalAlpha = c.alpha
+        ctx.fillStyle = c.ink
+        haloText(c.text, c.x, c.y)
       }
       ctx.globalAlpha = 1
     }
