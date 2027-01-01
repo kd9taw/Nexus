@@ -44,7 +44,6 @@ impl GridRarity {
     }
 }
 
-/// A station in the roster / presence list.
 /// When, and on which band and mode, a B4 station was last worked (#753): on this band where the
 /// mark says this band, on any where it says another.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +54,7 @@ pub struct WorkedLast {
     pub mode: String,
 }
 
+/// A station in the roster / presence list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Station {

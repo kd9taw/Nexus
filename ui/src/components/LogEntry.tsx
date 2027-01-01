@@ -2875,10 +2875,10 @@ export function LogEntry({
     }
   }
 
-  // Enter in the CALL field: on a fresh call (not yet enriched, no name typed) do the QRZ lookup
-  // first — like Tab — so a single Enter pulls the callbook; once enriched, Enter logs as usual.
   // The key going down in the Call box, when its layout types another script: what it types, and the letter meant.
   const otherScriptKey = useRef<{ typed: string; latin: string } | null>(null)
+  // Enter in the CALL field: on a fresh call (not yet enriched, no name typed) do the QRZ lookup
+  // first — like Tab — so a single Enter pulls the callbook; once enriched, Enter logs as usual.
   const onCallEnter = (e: React.KeyboardEvent) => {
     if (e.key !== 'Enter') return
     if (remoteMode) { e.preventDefault(); void logIt(); return }

@@ -107,7 +107,7 @@ describe('the Call box under another keyboard layout', () => {
     act(() => {
       fireEvent.keyDown(call(), { key: 'v', code: 'KeyV', ctrlKey: true })
     })
-    fireEvent.change(call(), { target: { value: 'AФ' } })
+    fireEvent.change(call(), { target: { value: 'Aф' } }) // the letter of the key before it, as that key typed it
     expect(call().value).toBe('AФ')
     press(name(), [['И', 'KeyB'], ['в', 'KeyD']])
     expect(name().value).toBe('Ив')
