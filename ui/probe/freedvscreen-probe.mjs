@@ -35,7 +35,7 @@
 //       Below the floor it may scroll, and only the transmit controls are checked. PROBE_SET=ask runs this part alone.
 // THE CONTROLS, run every time: a dock made one line taller in FreeDV must be caught by (a), the mode group made to
 // hold its six in one line by (c), a label held to 3em by (d), a title that cannot drop its rest by (d), and a line too
-// long for the row by (f), a Stop TX that is covered or dead by (g), and a message laid over PTT by (i).
+// long for the row by (f), a Stop TX that is covered or dead by (g), and a message laid over PTT by (j).
 //
 // FREEDV_SHOTS=<dir> also writes the pictures a reader looks at (and FREEDV_SHOTS_ONLY=1 writes only those).
 //
