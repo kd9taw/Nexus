@@ -28,7 +28,7 @@ import { WfdObjectivesSection } from './WfdObjectivesSection'
 import { WFD_OBJECTIVES, wfdEarnedIds, type WfdObjective } from '../features/wfdObjectives'
 import { pushToast } from '../toast'
 import { ADDR_SEP, CLUB_DEAD_SECS, CLUB_PING_SECS, clubLinkLines, heardAgo, hostWords, type ClubLinkLine } from '../features/clubLink'
-import { clubSyncRefusal, clubSyncRefusalText, contestFileStem, contestName, contestShortName, countsOnly, scoresOwnPoints, fdEventFromWindow, fdHeaderSubtitle, FD_EVENT_NAMES, isFieldDay, type ClubSyncRefusal, type FdKind } from '../fdEvent'
+import { cabrilloFileName, clubSyncRefusal, clubSyncRefusalText, contestFileStem, contestName, contestShortName, countsOnly, scoresOwnPoints, fdEventFromWindow, fdHeaderSubtitle, FD_EVENT_NAMES, isFieldDay, type ClubSyncRefusal, type FdKind } from '../fdEvent'
 import type { ContestSwitch } from '../contestSwitch'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { textPx } from '../useTextSize'
@@ -3861,16 +3861,16 @@ export function ContestView({
       // Named for the contest whose log it is, the one the banner and the tooltips name.
       const stem = contestFileStem(shownEvent)
       const base =
-        format === 'cabrillo' || format === 'adif'
-          ? `${stem}-log`
-          : format.startsWith('club-')
-            ? `${stem}-club-log`
-            : `${stem}-${format}`
+        format === 'adif' ? `${stem}-log` : format === 'club-adif' ? `${stem}-club-log` : `${stem}-${format}`
       // Real Rust write to Downloads, same as the Logbook exports — a `<a download>` blob is
       // silently CANCELLED by wry on macOS (no download handler is wired), so all four FD
       // export buttons produced no file there while looking successful. The toast fires only
       // after the write actually happened, and names the path it landed at.
-      const path = await saveTextToDownloads(`${base}-${stamp}.${EXT[format]}`, text)
+      const name =
+        format === 'cabrillo' || format === 'club-cabrillo'
+          ? cabrilloFileName(shownEvent, text, stamp, format === 'club-cabrillo')
+          : `${base}-${stamp}.${EXT[format]}`
+      const path = await saveTextToDownloads(name, text)
       pushToast(t('fieldDay.export.done', { path }), 'success')
     } catch (err) {
       setExportError(typeof err === 'string' ? err : err instanceof Error ? err.message : String(err))
@@ -4197,7 +4197,7 @@ export function ContestView({
             className="export-btn"
             disabled={busy !== null}
             onClick={() => handleExport('cabrillo')}
-            title={t('fieldDay.export.cabrillo.title', { contest: eventName })}
+            title={t('fieldDay.export.cabrillo.title', { contest: eventName, ext: isWfd ? 'log' : EXT.cabrillo })}
           >
             {busy === 'cabrillo' ? t('fieldDay.export.busy') : t('fieldDay.export.cabrillo.label')}
           </button>

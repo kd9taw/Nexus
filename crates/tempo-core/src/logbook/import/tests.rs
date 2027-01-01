@@ -626,6 +626,33 @@ fn field_day_lines_read_class_and_section() {
         .any(|u| u.what == "CLASS" && u.side == Some("sent")));
 }
 
+/// The last line of a Winter Field Day file ends in a space, as its sponsor asks: the file is
+/// known for what it is and read exactly as it is without the space, with nothing noted.
+#[test]
+fn a_winter_field_day_file_reads_the_same_with_the_space_after_end_of_log() {
+    let log = |end: &str| {
+        format!(
+            "START-OF-LOG: 3.0\nCONTEST: WFD\nCALLSIGN: W9XYZ\n\
+             QSO: 14000 CW 2027-01-23 1805 W9XYZ 2O WI K1ABC 1H CT\n{end}"
+        )
+    };
+    let (bare, spaced) = (log("END-OF-LOG:\n"), log("END-OF-LOG: \n"));
+    let (b, s) = (
+        read(&bare, Format::Cabrillo),
+        read(&spaced, Format::Cabrillo),
+    );
+    assert_eq!(s.template.as_deref(), Some("WFD"));
+    assert_eq!(s.records.len(), 1);
+    assert_eq!(field(&s.records[0], "CALL"), Some("K1ABC"));
+    assert_eq!(s.records[0].fields, b.records[0].fields);
+    assert!(s.notes.is_empty(), "{:?}", s.notes);
+    assert!(
+        !s.unmapped.iter().any(|u| u.what == "END-OF-LOG"),
+        "{:?}",
+        s.unmapped
+    );
+}
+
 #[test]
 fn an_unknown_contest_keeps_call_band_mode_time_rst_and_the_exchange_text() {
     let log = "START-OF-LOG: 3.0\nCONTEST: MY-CLUB-SPRINT\nX-SPECIAL: anything\n\

@@ -4235,7 +4235,7 @@ export const JA: PartialCatalog = {
   "fieldDay.role.sp": "S&P",
   "fieldDay.export.busy": "エクスポート中…",
   "fieldDay.export.cabrillo.label": "Cabrilloエクスポート",
-  "fieldDay.export.cabrillo.title": "{{contest}}のログを主催者提出用のCabrillo（.cbr）でエクスポートします",
+  "fieldDay.export.cabrillo.title": "{{contest}}のログを主催者提出用のCabrillo（.{{ext}}）でエクスポートします",
   "fieldDay.export.adif.label": "ADIFエクスポート",
   "fieldDay.export.adif.title": "{{contest}}のログをADIF（.adi）でエクスポートします",
   "fieldDay.export.summary.label": "サマリー",

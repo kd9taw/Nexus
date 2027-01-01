@@ -2424,7 +2424,7 @@ export const ES: PartialCatalog = {
   "fieldDay.export.adif.title": "Exportar el log de {{contest}} como ADIF (.adi)",
   "fieldDay.export.busy": "Exportando…",
   "fieldDay.export.cabrillo.label": "Exportar Cabrillo",
-  "fieldDay.export.cabrillo.title": "Exportar el log de {{contest}} como Cabrillo (.cbr) para enviarlo al organizador",
+  "fieldDay.export.cabrillo.title": "Exportar el log de {{contest}} como Cabrillo (.{{ext}}) para enviarlo al organizador",
   "fieldDay.export.done": "Exportado → {{path}}",
   "fieldDay.export.dupeSheet.label": "Hoja de duplicados",
   "fieldDay.export.dupeSheet.title": "Descargar una hoja de control de duplicados y multiplicadores (secciones e indicativos trabajados)",

@@ -177,10 +177,10 @@ frequency. It is not legal advice: your own regulator's rules apply.
 
 ### Winter Field Day
 
-When Winter Field Day is active, Tempo is a first-class contact surface for it: the header says
-so, the empty pane tells you to call CQ and send your exchange, and the first quick-reply chip
-becomes your class and section. That is Winter Field Day only — the summer event's chrome does
-not appear here.
+A Tempo contact counts in Winter Field Day, as a digital one. This screen has no button for your
+exchange and no contest log line, because opening Tempo takes the radio out of the contest. So type
+your class and section yourself, `1H WI` for example, and press **Send**. When the contact is
+complete, open the **Contest** screen, which puts the radio back in the contest, and log it there.
 
 ## Honest limits
 

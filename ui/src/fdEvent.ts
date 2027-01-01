@@ -97,6 +97,19 @@ export function contestFileStem(id: string | undefined): string {
   return (id?.trim() || 'arrlfd').replace(/[^A-Za-z0-9_-]+/g, '-')
 }
 
+/** ⭐ The name a contest's Cabrillo file `text` is saved under: `<contest>-log-<date>.cbr`, and the
+ *  club's merged one (`club`) `<contest>-club-log-<date>.cbr`. Winter Field Day's, both of them, is
+ *  the callsign used in the event, because its sponsor asks for that ("If your event call is K4SCO,
+ *  make sure your file name is K4SCO.log or K4SCO.txt", 2027 rules). The call is read off the
+ *  file's own `CALLSIGN:` line, so the name cannot disagree with the log in it. A stroke, which no
+ *  Windows file name can hold, becomes a dash (K4SCO/4 is `K4SCO-4.log`), as in a park
+ *  activation's file name. */
+export function cabrilloFileName(event: string | undefined, text: string, stamp: string, club = false): string {
+  const call = event === 'wfd' ? /^CALLSIGN: *(\S+)/m.exec(text)?.[1] : undefined
+  if (call) return `${call.replace(/[^A-Za-z0-9]+/g, '-')}.log`
+  return `${contestFileStem(event)}-${club ? 'club-' : ''}log-${stamp}.cbr`
+}
+
 /** ⭐ The side of a contest the operator's location puts them on, in words — never the rules
  *  data's role id, which Settings and the log strip printed ("Running as in_state", "Sending
  *  in_state 599 COOK"). In-state and out-of-state are words, and translated; `W/VE` and `DX` are

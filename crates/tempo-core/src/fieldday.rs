@@ -3974,7 +3974,14 @@ impl FieldDayLog {
                 crate::contest::cabrillo::one_line(&cols.join(" "))
             ));
         }
-        s.push_str("END-OF-LOG:\n");
+        // Winter Field Day's sponsor asks for a space after the last line's colon: "END-OF-LOG:
+        // (add a space after the colon)", under "must follow this format or we will reject your
+        // log" (2027 rules, p.10). Every other contest's ends at the colon.
+        s.push_str(if rs.event == "wfd" {
+            "END-OF-LOG: \n"
+        } else {
+            "END-OF-LOG:\n"
+        });
         Ok(s)
     }
 

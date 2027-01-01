@@ -5610,7 +5610,7 @@ export const ZH: PartialCatalog = {
   "fieldDay.role.sp": "S&P",
   "fieldDay.export.busy": "正在导出…",
   "fieldDay.export.cabrillo.label": "导出 Cabrillo",
-  "fieldDay.export.cabrillo.title": "将 {{contest}} 日志导出为 Cabrillo（.cbr），用于提交给主办方",
+  "fieldDay.export.cabrillo.title": "将 {{contest}} 日志导出为 Cabrillo（.{{ext}}），用于提交给主办方",
   "fieldDay.export.adif.label": "导出 ADIF",
   "fieldDay.export.adif.title": "将 {{contest}} 日志导出为 ADIF（.adi）",
   "fieldDay.export.summary.label": "汇总",
