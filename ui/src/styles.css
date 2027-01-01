@@ -20402,7 +20402,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 /* #230: "the waterfall goes out of focus and does not show the transmitted signal" (W9GTY).
    While we key, the backend drops the rows captured from the rig's muted receiver and readers
-   repeat the last real picture — deliberate, and on RTTY/PSK/SSTV/JS8 (no dark band) it looks
+   repeat the last real picture — deliberate, and on RTTY/PSK/SSTV/JS8 it looks
    exactly like a dead waterfall. This badge says the picture is held. Display only: the
    waterfall is never fed our own transmit audio. Click-through, like the toasts. */
 .wf-tx-held {

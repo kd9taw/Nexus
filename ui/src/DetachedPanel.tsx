@@ -803,7 +803,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     return (
       <DetachedShell className="detached-waterfall">
         <Waterfall
-          transmitting={snap?.radio.transmitting ?? false}
+          transmitting={(snap?.radio.transmitting || snap?.radio.tuning) ?? false}
           passbandHz={snap?.radio.filterWidthHz ?? null}
           passbandMode={snap?.radio.rigMode || snap?.radio.sideband}
           rxOffsetHz={snap?.radio.rxOffsetHz ?? 1500}
@@ -825,7 +825,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
             q65Submode: settings?.q65Submode,
             jt65Submode: settings?.jt65Submode,
           })}
-          txBlanks // the torn-off FT waterfall — same surface, same 13 s over.
+          txHolds // the torn-off FT waterfall: its picture stands still through an over, as the docked one's.
+          // This window has no transmit strip to turn red: the picture itself says why it stands still.
+          keyed={(snap?.radio.transmitting || snap?.radio.tuning) ?? false}
         />
       </DetachedShell>
     )

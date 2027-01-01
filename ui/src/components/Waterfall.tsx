@@ -46,6 +46,7 @@ import { PalettePicker } from './PalettePicker'
 import { MOD_LABEL } from '../platform'
 import { t } from '../i18n'
 import { PaneCloseButton } from './panes/PaneCloseButton'
+import { TxHold } from '../txHold'
 import { usePaletteKey } from '../usePaletteRoles'
 import { useNightActive } from '../useNight'
 import { useSkinActive } from '../useSkin'
@@ -232,26 +233,25 @@ interface Props {
    * inheriting a pick made in another mode. Unset = the shared master palette, which is
    * what the RTTY and SSTV waterfalls want (they move with the CW/Phone scopes). */
   paletteScope?: string
-  /** Paint a DARK BAND for the duration of our own transmission (and freeze the visual AGC
-   * with it). See the fill site in `drawRow` for the full argument.
+  /** HOLD THE PICTURE STILL through our own transmission, as WSJT-X's Wide Graph does (#727): no row is drawn from the
+   * key down to the key up (`../txHold`), so what is on the band stays readable and the markers still move over it. Such
+   * a surface passes Tune in `transmitting` as well, because WSJT-X's stands still through a Tune too.
    *
-   * ⚠️ DEFAULT FALSE, and the default is the point. This is an FT-surface behavior: an FT8/FT4
-   * over is 13 seconds, so a black band is read as "that was us transmitting" and the picture
-   * is honest about having no receiver during it. The SAME component draws the RTTY cockpit's
-   * and SSTV's band, where an over runs MINUTES — there a scrolling black band is
-   * indistinguishable from a dead waterfall, and field reports (2026-08-17) read it as exactly
-   * that. Those surfaces keep the pre-1.5 behavior of painting the rows they are served, which
+   * ⚠️ DEFAULT FALSE, and the default is the point. It is for the surfaces whose over fills a timed period (FT8 and its
+   * kind, and Tempo). The SAME component draws RTTY's, PSK's and SSTV's band, where an over runs MINUTES and a picture
+   * that stops reads as a dead one: field reports (2026-08-17). Those go on painting the rows they are served, which
    * under the backend's transmit hold is the last real picture of the band. */
-  txBlanks?: boolean
+  txHolds?: boolean
   /** Pin the view to this audio window (Hz) and withdraw the zoom picker (#101). WSPR passes
    * its 200 Hz sub-band: every WSPR decoder searches only that, so the rest of the passband is
    * audio no WSPR signal can occupy. Unset = the operator's zoom, exactly as before. */
   fixedWindow?: { lo: number; hi: number }
   /** We are keying on THIS surface (#230). The receive picture is held while we transmit — the
    * backend drops the rows captured from the rig's muted receiver and readers repeat the last
-   * real one — and on a surface that paints no dark band (`txBlanks` off: RTTY, PSK, SSTV, JS8)
-   * a held picture is indistinguishable from a dead waterfall, which is what W9GTY reported.
-   * This draws a label saying the display is held. It never feeds TX audio to the waterfall.
+   * real one — and a held picture with nothing beside it that says so is indistinguishable from a
+   * dead waterfall, which is what W9GTY reported. This draws a label saying the display is held
+   * (RTTY, PSK, SSTV, JS8, and FT's waterfall in a window of its own; docked, the
+   * transmit strip under FT's shows it, and it passes nothing). It never feeds TX audio to the waterfall.
    *
    * ⚠️ NOT `transmitting`: that prop is the SLOT-TX indicator (`Engine::set_transmitting` is
    * called only from the slot/beacon paths and JS8), so it is false through an RTTY, PSK or
@@ -406,7 +406,7 @@ export function Waterfall({
   hint,
   rowMs = 120,
   paletteScope,
-  txBlanks = false,
+  txHolds = false,
   fixedWindow,
   keyed = false,
   stripRef,
@@ -518,7 +518,7 @@ export function Waterfall({
   }, [view.lo, view.hi])
   // refs so the animation loop always reads current props without re-subscribing
   const txRef = useRef(transmitting)
-  const txBlanksRef = useRef(txBlanks)
+  const txHoldsRef = useRef(txHolds)
   // The overlay's inks, read off the overlay canvas on its first frame and again after every
   // theme or colour-role change (the effect below drops them). See `readOverlayInks`.
   const inksRef = useRef<OverlayInks | null>(null)
@@ -597,7 +597,7 @@ export function Waterfall({
   scaleDigitsRef.current = scaleDigits
 
   txRef.current = transmitting
-  txBlanksRef.current = txBlanks
+  txHoldsRef.current = txHolds
   rxOffRef.current = rxOffsetHz
   txOffRef.current = txOffsetHz
   cursorsRef.current = cursors
@@ -689,6 +689,7 @@ export function Waterfall({
     // one that does not settle latch the waterfall dead for the life of the mount. See
     // `RowFetchLatch` for the failure this closes and why the generation counter is load-bearing.
     const latch = new RowFetchLatch('waterfall')
+    const txHold = new TxHold()
     let acc = 0
     let last = performance.now()
     // Row cadence comes from the rowMs prop (via ref — this effect runs once): 120 on the FT
@@ -867,6 +868,10 @@ export function Waterfall({
       // DATA mode, but skip one here too as defense in depth: keep the last audio frame rather than
       // blanking. (PhoneScope, the CW/Phone scope, IS source-aware and renders RF rows correctly.)
       if (spec.source && isRfScopeSource(spec.source)) return
+      // OUR OWN OVER on a surface that holds (`txHolds`): the row is left out whole, before the contrast sees it, so
+      // the picture stands still and the range is the band's when it goes on. A later row carries its own time.
+      const onAir = txHoldsRef.current && txRef.current
+      if (txHoldsRef.current && txHold.holds(row, onAir, performance.now())) return
 
       const nBins = row.length
       const rowLo = spec.loHz ?? F_MIN
@@ -892,26 +897,6 @@ export function Waterfall({
       // The baseline is fitted over 0–4000 Hz only, the span it was measured on (`WF_FLATTEN_FIT_HZ`).
       flattenRow(row, flatBuf, ((WF_FLATTEN_FIT_HZ - rowLo) / (rowHi - rowLo)) * nBins)
       const frow = flatBuf
-      // ⚠️ OUR OWN TX ZEROES THE ROW AT THE SOURCE (operator retest, 2026-08-16: the first
-      // dark-band fix darkened only the HISTORY copy, and the live hot path below paints
-      // `frow` independently — so the drawn waterfall still replayed the held row bright,
-      // and live and rebuild disagreed, the exact divergence the shared-mapping discipline
-      // in this file exists to prevent). Zeroing `frow` itself puts the floor into the history
-      // by construction, so the live picture and every rebuild show it alike. The
-      // AGC is frozen on the same flag, so the darkness cannot re-create the key-up clamp.
-      //
-      // ⚠️ ONLY WHERE THE OVER IS SHORT — see the `txBlanks` prop. The dark band is honest
-      // ONLY because an FT8/FT4 over lasts 13 seconds: it reads as "that was us", and during
-      // it there genuinely is no receiver to picture. The same band under RTTY or SSTV runs
-      // for minutes, and a waterfall that scrolls solid black for minutes is
-      // indistinguishable from one that has died — field reports (2026-08-17) called exactly
-      // that "the waterfall stops". Those surfaces therefore paint the row they are served;
-      // the backend's transmit hold makes that the last real picture of the band rather than
-      // the muted codec, so the key-up clamp this whole mechanism exists to prevent cannot
-      // come back through this branch either.
-      const blanking = txBlanksRef.current && txRef.current
-      if (blanking) frow.fill(0)
-
       // visual-AGC over the VISIBLE window only, EMA-smoothed across frames.
       //
       // The window used to be fitted to the WHOLE row, and that is not a detail: the row spans
@@ -937,21 +922,14 @@ export function Waterfall({
       const vHi = Math.min(nBins, Math.ceil((fw.hi - rowLo) / binHz))
       const visible = vHi - vLo >= 8 ? frow.slice(vLo, vHi) : frow
       const { floor, ceil } = agcRange(visible, WF_FLOOR_PCT)
-      // ⚠️ THE AGC FREEZES WHILE TRANSMITTING — the post-TX red band (operator-relayed
-      // report, 2026-08-16). While keyed, the rig's codec returns a muted receiver, the row
-      // collapses toward digital silence, and this EMA followed it down; on key-up the
-      // returning band noise sat ~40 dB above the collapsed window and every bin clamped to
-      // the hot end of the palette for the EMA's ~2.7 s recovery — a full-width red band,
-      // 10-23 rows tall. Holding the window through TX means key-up resumes from the
-      // pre-TX picture. The backend holds its published row through TX as well (the same
-      // report's second seam), so this guard mostly sees the LAST REAL row anyway — it
-      // remains because a monitor path or an in-flight row can still arrive keyed.
-      //
-      // Paired with the fill above on the SAME condition, deliberately: the freeze is what
-      // stops the zeroed row from re-creating the key-up clamp, so a surface that does not
-      // blank must not freeze either — it is being served the real band and its AGC should
-      // track it. Splitting the two conditions is how the clamp comes back.
-      if (!blanking) {
+      // ⚠️ THE AGC FREEZES WHILE THE STATION SAYS TRANSMITTING on a surface that holds — the post-TX red band
+      // (operator-relayed report, 2026-08-16). While keyed, the rig's codec returns a muted receiver, the row
+      // collapses toward digital silence, and this EMA followed it down; on key-up the returning band noise sat
+      // ~40 dB above the collapsed window and every bin clamped to the hot end of the palette for the EMA's ~2.7 s
+      // recovery. No row under the key gets this far now; the freeze stands for the rest of the period, where rows
+      // are drawn again while the word is still up, so the range learns from the same rows it always has. A surface
+      // that does not hold is being served the real band and its AGC tracks it.
+      if (!onAir) {
         if (!agcInit) {
           agcFloor = floor
           agcCeil = ceil
@@ -998,8 +976,7 @@ export function Waterfall({
       // OWN frequency span (carried in the DTO), with the range they are drawn in. Every picture —
       // the live one and every cold rebuild (palette, zoom, resize, flow, 3D, scrollback) — is drawn
       // from it through the same per-pixel mapping, so a rebuild repaints history exactly as it was
-      // drawn live. TX rows arrive already zeroed at the source above, so an over reads as the quiet
-      // gap it actually was (WSJT-X's own picture), live and in every rebuild.
+      // drawn live. On FT's waterfall our own over is no rows at all (`txHolds`), as in WSJT-X.
       renderer.commitRow(
         { seq: ++seq, tMs: Date.now(), loHz: rowLo, hiHz: rowHi, bins: frow, dbPerUnit: WF_DB_SPAN },
         { floor: dispFloor, ceil: dispCeil },
@@ -1582,9 +1559,8 @@ export function Waterfall({
         <div ref={renderHostRef} className="waterfall-render" aria-hidden="true" />
         {/* Axis + Rx/Tx markers layer — transparent, cleared when redrawn, never scrolled. */}
         <canvas ref={overlayRef} className="waterfall-overlay" aria-hidden="true" />
-        {/* #230: the held picture says it is held. Only where no dark band is painted — an FT
-            surface already reads as "that was us transmitting". A live region, so a screen
-            reader hears it when the over starts rather than only on inspection. */}
+        {/* #230: the held picture says it is held, where the host says it is keyed (`keyed`). A live region,
+            so a screen reader hears it when the over starts rather than only on inspection. */}
         {tags && tags.length > 0 && (
           <div className="wf-tags" ref={tagsRef}>
             {tags.map((tag) => {
@@ -1616,7 +1592,7 @@ export function Waterfall({
             )}
           </div>
         )}
-        {keyed && !txBlanks && (
+        {keyed && (
           <div className="wf-tx-held" role="status">
             {t('waterfall.tx.held')}
           </div>
