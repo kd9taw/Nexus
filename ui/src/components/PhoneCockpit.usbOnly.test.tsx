@@ -18,10 +18,11 @@ import type { ReactNode } from 'react'
 import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 
-const { setPtt, setSidebandOverride, pushToast } = vi.hoisted(() => ({
+const { setPtt, setSidebandOverride, pushToast, dismissToast } = vi.hoisted(() => ({
   setPtt: vi.fn(async () => ({})),
   setSidebandOverride: vi.fn(async () => ({})),
   pushToast: vi.fn(),
+  dismissToast: vi.fn(),
 }))
 
 vi.mock('../api', () => ({
@@ -49,6 +50,7 @@ vi.mock('../api', () => ({
 }))
 vi.mock('../toast', () => ({
   pushToast,
+  dismissToast,
   withErrorToast: vi.fn(async (action: () => Promise<unknown>) => action()),
 }))
 
@@ -172,7 +174,7 @@ describe('the lock names the rule when the mode is the whole reason', () => {
     expect(ptt().textContent).toMatch(/TX LOCKED/)
     expect(ptt().getAttribute('title')).toBe(LOCK_TITLE)
     fireEvent.keyDown(window, { code: 'Space' })
-    expect(pushToast).toHaveBeenCalledWith(LOCK_TOAST, 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith(LOCK_TOAST, 'info', 8000)
     expect(setPtt).not.toHaveBeenCalledWith(true)
   })
 
@@ -180,7 +182,7 @@ describe('the lock names the rule when the mode is the whole reason', () => {
     renderPhone({ txAllowed: false, phoneUsbOnly: true, dialMhz: 5.34, sidebandOverride: 'AM' })
     expect(ptt().getAttribute('title')).toBe(FREQUENCY_TITLE)
     fireEvent.keyDown(window, { code: 'Space' })
-    expect(pushToast).toHaveBeenCalledWith(FREQUENCY_TOAST, 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith(FREQUENCY_TOAST, 'info', 8000)
   })
 
   it('a lock that is the other receiver’s dial names that dial, on the button and in the toast', () => {
@@ -189,8 +191,29 @@ describe('the lock names the rule when the mode is the whole reason', () => {
       'TX locked — the radio may transmit on MAIN, 14.2000 MHz, and that is outside your license privileges.'
     expect(ptt().getAttribute('title')).toBe(why)
     fireEvent.keyDown(window, { code: 'Space' })
-    expect(pushToast).toHaveBeenCalledWith(why, 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith(why, 'info', 8000)
     expect(setPtt).not.toHaveBeenCalledWith(true)
+  })
+
+  it('a lock with a reason says the reason, on the button and in the toast', () => {
+    const txLockReason = { why: 'wrongMode', mode: 'phone', here: ['cw', 'digital'], hereForClass: false, class: 'extra', needs: null, way: 'startsAt', wayMhz: 7.125, wayForClass: false, also: null }
+    renderPhone({ dialMhz: 7.1136, band: '40m', txAllowed: false, txLockReason })
+    const why = 'TX locked. CW and digital only on this frequency. Phone starts at 7.125.'
+    expect(ptt().getAttribute('title')).toBe(why)
+    fireEvent.keyDown(window, { code: 'Space' })
+    expect(pushToast).toHaveBeenCalledWith(why, 'info', 8000)
+    expect(setPtt).not.toHaveBeenCalledWith(true)
+  })
+
+  it('a second refused press takes the first one’s pop-up away', () => {
+    renderPhone({ txAllowed: false })
+    pushToast.mockReturnValueOnce(41)
+    for (let i = 0; i < 2; i++) {
+      fireEvent.keyDown(window, { code: 'Space' })
+      fireEvent.keyUp(window, { code: 'Space' })
+    }
+    expect(pushToast).toHaveBeenCalledTimes(2)
+    expect(dismissToast).toHaveBeenCalledWith(41)
   })
 
   it("the connection's own refusal still comes first", () => {
@@ -198,6 +221,6 @@ describe('the lock names the rule when the mode is the whole reason', () => {
     renderPhone({ txAllowed: false, txRefusal: why, phoneUsbOnly: true, phoneModeRefused: true })
     expect(ptt().getAttribute('title')).toBe(why)
     fireEvent.keyDown(window, { code: 'Space' })
-    expect(pushToast).toHaveBeenCalledWith(why, 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith(why, 'info', 8000)
   })
 })

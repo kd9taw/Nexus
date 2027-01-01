@@ -2131,6 +2131,32 @@ export interface TxHold {
 /** The radio scope's delivery rate (`RadioStatus.scopeRate`). */
 export type ScopeRate = { sweepsPerSec: number; dropped: number; speed: 'slow' | 'mid' | 'fast' | null }
 
+/** Why the US license locks transmit where this radio transmits: an Extra blocked there too means the mode or the
+ *  band, otherwise it is the class. */
+export interface TxLockReason {
+  why: 'wrongMode' | 'outsideBands' | 'classTooLow' | 'pastAnEdge'
+  mode: TxLockMode
+  /** What the operator's class may send on this frequency instead. */
+  here: TxLockMode[]
+  /** A higher class may send more here than that. */
+  hereForClass: boolean
+  /** The class set in Settings. */
+  class: LicenseClass
+  /** The lowest class that may send this mode on this frequency; null = none. */
+  needs: LicenseClass | null
+  way:
+    | 'startsAt' | 'endsAt' | 'tuneUp' | 'tuneDown' | 'otherBand' | 'pickABand'
+    | 'sixtyMeters' | 'sixtyPhone' | 'sixtyCw' | 'sixtySoundcardCw' | 'tenMeterSsb'
+  /** The edge `way` names. */
+  wayMhz: number | null
+  /** That edge is the class's own: the mode goes on past it for an Extra. */
+  wayForClass: boolean
+  /** The signal that goes out is inside, and this, which the gate checks beside it, is not; null = the signal is the reason. */
+  also: 'usb' | 'lsb' | 'dial' | null
+}
+export type TxLockMode = 'cw' | 'digital' | 'phone'
+export type LicenseClass = 'novice' | 'technician' | 'general' | 'advanced' | 'extra' | 'open'
+
 export interface RadioStatus {
   dialMhz: number
   band: string
@@ -2466,6 +2492,9 @@ export interface RadioStatus {
    *  MSK144's signal at its fixed 1500 Hz centre — and `mode` is the mode as picked ("Q65-30E").
    *  `txAllowed` is false with it. Absent otherwise. */
   dataModeRefusal?: { rule: 'tooWide' | 'tooFast' | 'fixedCentre'; mode: string } | null
+  /** The lock is the US license and no reason above: the mode, the band or the class, and the way out
+   *  (`features/txOtherDial.ts` has the words). `txAllowed` is false with it. Absent otherwise. */
+  txLockReason?: TxLockReason | null
   /** The rig is held on an FM channel at or above 29 MHz, so FM is commanded whatever the
    *  section's own policy says: in Phone, the FM channel kept from the SSTV screen. The Phone
    *  cockpit's AUTO reads FM from it. Absent when false. */

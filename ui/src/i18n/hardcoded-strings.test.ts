@@ -1378,7 +1378,7 @@ const VISIBLE_ATTRS = new Set([
 ])
 
 /** Calls whose first argument becomes visible prose. */
-const PROSE_CALLS = new Set(['pushToast', 'withErrorToast', 'confirm', 'alert', 'confirmDialog'])
+const PROSE_CALLS = new Set(['pushToast', 'pushLockToast', 'withErrorToast', 'confirm', 'alert', 'confirmDialog'])
 
 interface Finding {
   file: string

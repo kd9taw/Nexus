@@ -2477,6 +2477,11 @@ pub struct RadioStatus {
     /// outside your license privileges". Skipped when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_mode_refusal: Option<DataModeRefusal>,
+    /// The lock is the US license where this radio transmits, and no reason above: whether it is the
+    /// mode, the band or the class, and the way out (`Engine::licence_lock_reason`). `tx_allowed` is
+    /// false with it. Skipped when `None`, so every other snapshot is byte for byte what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_lock_reason: Option<TxLockReason>,
     /// The rig is held on an FM channel at or above 29 MHz (`Engine::fm_channel`), so FM is
     /// commanded whatever the section's own policy says: in Phone, the FM channel kept from the
     /// SSTV screen. The Phone cockpit's AUTO reads FM from it. Skipped when false.
@@ -3008,6 +3013,101 @@ pub enum DataModeRule {
     /// MSK144 keys at 1500 Hz above the dial whatever the TX marker says, and its signal there
     /// is outside the licence while the marker is not.
     FixedCentre,
+}
+
+/// Why the license locks transmit ([`RadioStatus::tx_lock_reason`]), for the one sentence every
+/// screen shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxLockReason {
+    pub why: TxLockWhy,
+    /// What the operator wants to send.
+    pub mode: TxLockMode,
+    /// What their class may send on this frequency instead.
+    #[serde(default)]
+    pub here: Vec<TxLockMode>,
+    /// A higher class may send more here than `here` names, so the sentence names the class.
+    #[serde(default)]
+    pub here_for_class: bool,
+    /// The class set in Settings.
+    pub class: crate::settings::LicenseClass,
+    /// The lowest class that may send this mode on this frequency. `None` = no class may.
+    #[serde(default)]
+    pub needs: Option<crate::settings::LicenseClass>,
+    pub way: TxLockWay,
+    /// The edge `way` names, MHz.
+    #[serde(default)]
+    pub way_mhz: Option<f64>,
+    /// That edge is the class's own: for an Extra the mode goes on past it.
+    #[serde(default)]
+    pub way_for_class: bool,
+    /// The signal that goes out is inside the class's segment, and the gate refuses it for this,
+    /// which it judges beside the signal. `None` = the signal itself is the reason.
+    #[serde(default)]
+    pub also: Option<TxLockAlso>,
+}
+
+/// What the gate judges beside the signal that goes out ([`TxLockReason::also`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockAlso {
+    /// The same signal on the upper side of the dial.
+    Usb,
+    /// …or on the lower one: RADEV2 is always USB, and below 10 MHz the gate checks LSB too.
+    Lsb,
+    /// The dial itself, where the soundcard keyer's tone stands beside it.
+    Dial,
+}
+
+/// What stands in the way ([`TxLockReason`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockWhy {
+    /// No class may send this mode here, an Extra included.
+    WrongMode,
+    /// No class may send anything here.
+    OutsideBands,
+    /// A higher class may send this mode here.
+    ClassTooLow,
+    /// The signal, or what the gate judges beside it, reaches past an edge of the class's own segment.
+    PastAnEdge,
+}
+
+/// The kinds of emission the US rules tell apart. RTTY, PSK and the FT modes are all `Digital`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockMode {
+    Cw,
+    Digital,
+    Phone,
+}
+
+/// The way out of the lock, by the class that is set ([`TxLockReason`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TxLockWay {
+    /// The nearest segment for the mode on this band starts at `way_mhz`, above here.
+    StartsAt,
+    /// …or ends there, below here.
+    EndsAt,
+    /// Part of the signal is below `way_mhz`, where the segment starts.
+    TuneUp,
+    /// …or above it, where the segment ends.
+    TuneDown,
+    /// 60 m, digital: the whole signal on a channel or in the one segment.
+    SixtyMeters,
+    /// …phone: a channel's USB dial, or the segment.
+    SixtyPhone,
+    /// …CW: a channel's center, or the segment.
+    SixtyCw,
+    /// …CW by the soundcard keyer: the segment alone.
+    SixtySoundcardCw,
+    /// A Novice's or Technician's phone on 10 m: one sideband, 28.3 to 28.5 MHz.
+    TenMeterSsb,
+    /// The class has no segment for the mode on this band.
+    OtherBand,
+    /// This is no band.
+    PickABand,
 }
 
 /// serde default helper: TX drive defaults to 0.9.

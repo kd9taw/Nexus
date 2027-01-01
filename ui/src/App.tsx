@@ -3,6 +3,7 @@ import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import type { AppSnapshot, ArrivalOutlook, BandChannel, ExperienceLevel, KpForecast, LoggedQso, ModeRequest, Settings, SourceKind, Tier } from './types'
 import { useRadioArmed, useRadioOnAir } from './features/widgets/boardLocks'
+import { txOtherDialWords } from './features/txOtherDial'
 import { useShownReceiver } from './shownReceiver'
 import { isOnAir } from './types'
 import { rigModeTransition, RIG_MODE_BY_VIEW, type RigMode } from './rigModeForView'
@@ -5359,6 +5360,7 @@ function App() {
               active={effectiveView === 'aprs'}
               onTune={handleAprsTune}
               radio={snap.radio}
+              lockWords={txOtherDialWords(snap.radio)}
               // FT's TX cluster (2026-10-01): APRS's TX On/Off moved into it, and it gained
               // Stop TX (halt_tx, the stop its Esc sends). Tune and ATU only when the rig reports a
               // tuner — there is nothing to tune a 2 m FM antenna against otherwise.

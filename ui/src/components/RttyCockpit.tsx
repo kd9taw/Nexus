@@ -113,7 +113,7 @@ import { usePinnedScroll } from '../usePinnedScroll'
 import { t } from '../i18n'
 import { showWhenDriving } from '../features/drivingRefusal'
 import { useEscStop } from '../useEscStop'
-import { txOtherDialWords } from '../features/txOtherDial'
+import { pushLockToast, txOtherDialWords } from '../features/txOtherDial'
 
 interface Props {
   /** Open the Logbook filtered to a callsign (#192) — handed to the log strip's recall card,
@@ -569,7 +569,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   //
   // `prepare` is its expansion and its checks, and Enter Sends Message sends through them too:
   // what an F-key would send, refused where the F-key would be, for the call `call`.
-  const prepare = (line: string, macro: boolean, call: string): { onAir: string } | { refusal: string; ms: number } => {
+  const prepare = (line: string, macro: boolean, call: string): { onAir: string } | { refusal: string; ms?: number; locked?: true } => {
     // {EXCH} IS THE RUNNING CONTEST'S SENT EXCHANGE, off the session itself — never Field Day's
     // two Settings fields, which is what the CW expander read and which keyed last June's class
     // and section at every station in a QSO party. The field is on every snapshot and EMPTY
@@ -595,7 +595,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     // The engine blocks keying outside privileges anyway; surface why up front.
     if (snapRef.current && !snapRef.current.radio.txAllowed) {
       const radio = snapRef.current.radio
-      return { refusal: radio.txRefusal ?? txOtherDialWords(radio) ?? t('rtty.send.txLocked'), ms: 3500 }
+      return { refusal: radio.txRefusal ?? txOtherDialWords(radio) ?? t('rtty.send.txLocked'), locked: true }
     }
     return { onAir: macro ? frameForAir(expanded.text) : expanded.text }
   }
@@ -606,7 +606,8 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     if (!line.trim()) return false
     const ready = prepare(line, macro, hisCall)
     if ('refusal' in ready) {
-      pushToast(ready.refusal, 'info', ready.ms)
+      if (ready.locked) pushLockToast(ready.refusal)
+      else pushToast(ready.refusal, 'info', ready.ms)
       return false
     }
     return withErrorToast(() => rttySend(ready.onAir), t('rtty.send.failed')).then((s) => {

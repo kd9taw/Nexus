@@ -17,7 +17,7 @@ import { JttyCockpit } from './JttyCockpit'
 import type { AppSnapshot, JttyLine, JttyState } from '../types'
 import * as api from '../api'
 import { t } from '../i18n'
-import { pushToast } from '../toast'
+import { dismissToast, pushToast } from '../toast'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -27,7 +27,7 @@ vi.mock('../api', async (importOriginal) => {
   for (const k of Object.keys(actual)) mod[k] = typeof actual[k] === 'function' ? vi.fn(async () => null) : actual[k]
   return mod
 })
-vi.mock('../toast', () => ({ pushToast: vi.fn(), withErrorToast: vi.fn(async (f: () => Promise<unknown>) => f()) }))
+vi.mock('../toast', () => ({ pushToast: vi.fn(), dismissToast: vi.fn(), withErrorToast: vi.fn(async (f: () => Promise<unknown>) => f()) }))
 // The header's own furniture (readout, digit tuning, the ⊞ menu) is not this file's: it draws the
 // slots the cockpit hands it, which is where Rx and F Tol live.
 vi.mock('./CockpitHeader', () => ({
@@ -336,6 +336,32 @@ describe('the JTTY cockpit drives the engine’s receive controls, and nothing t
     expect(m('jttySend')).toHaveBeenCalledWith('CQ TEST', '', null)
     expect(vi.mocked(pushToast)).toHaveBeenLastCalledWith('TX is off — enable TX first', 'error')
     expect(compose().value, 'the refused text stays in the box').toBe('CQ TEST')
+    cleanup()
+    // The license: the words of the lock beside the band, in the dock and in the toast.
+    const refusal = 'TX locked — the Tx frequency is outside your license privileges'
+    const why = 'TX locked. CW and phone only on this frequency. Digital ends at 14.150.'
+    const txLockReason = { why: 'wrongMode', mode: 'digital', here: ['cw', 'phone'], hereForClass: false, class: 'extra', needs: null, way: 'endsAt', wayMhz: 14.15, wayForClass: false, also: null }
+    Object.assign(snap.radio, { txAllowed: false, txLockReason })
+    try {
+      await mount(state({ tx: txState({ refusal }) }))
+      expect(document.querySelector('.cockpit-txdock [role="status"]')?.textContent).toBe(why)
+      m('jttySend').mockRejectedValue(refusal)
+      fireEvent.change(compose(), { target: { value: 'CQ TEST' } })
+      fireEvent.keyDown(compose(), { key: 'Enter' })
+      await flush()
+      expect(vi.mocked(pushToast)).toHaveBeenLastCalledWith(why, 'error', 8000)
+      // Sent again, and the line in the dock pressed: each leaves no pop-up of the one before.
+      vi.mocked(pushToast).mockReturnValueOnce(41).mockReturnValueOnce(42)
+      fireEvent.keyDown(compose(), { key: 'Enter' })
+      await flush()
+      fireEvent.click(document.querySelector('.jtty-dock-reason')!)
+      expect(vi.mocked(dismissToast)).toHaveBeenLastCalledWith(41)
+      expect(vi.mocked(pushToast)).toHaveBeenLastCalledWith(why, 'info', 8000)
+      fireEvent.click(document.querySelector('.jtty-dock-reason')!)
+      expect(vi.mocked(dismissToast)).toHaveBeenLastCalledWith(42)
+    } finally {
+      Object.assign(snap.radio, { txAllowed: true, txLockReason: undefined })
+    }
   })
 })
 

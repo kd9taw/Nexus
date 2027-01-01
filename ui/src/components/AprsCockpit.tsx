@@ -43,6 +43,7 @@ import { fmtDistanceKm, useUnits } from '../units'
 // The channel list, the grid→channel derivation and the beaconable symbols — shared with the
 // Settings panel so the two surfaces cannot offer different channels or derive different ones.
 import { APRS_FREQS, BEACON_SYMBOLS, ISS, ISS_PATH, ISS_UHF, isIssChannel, resolveAprsChannel } from '../aprsBeacon'
+import { refusalWords } from '../features/txOtherDial'
 import { parseOperatorNumber } from '../numInput'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
@@ -719,6 +720,7 @@ export function AprsCockpit({
   active,
   onTune,
   radio,
+  lockWords,
   txStrip,
   theme,
   myGrid = '',
@@ -749,6 +751,8 @@ export function AprsCockpit({
      * radio), so a packet would not go out: a beacon or a message is refused and says why. */
     flexRadioHasMic?: boolean
   }
+  /** Why transmit is locked, where there is a reason to name (`txOtherDialWords`). */
+  lockWords?: string
   /** THE TX STRIP (CockpitTxStrip, FT's cluster: TX On/Off · Tune · ATU · Stop TX), drawn by App
    *  and placed here as a SHELL CHILD right under the header line — APRS has no scope there. It
    *  carries this screen's stop controls: the TX-enable latch (the TopBar's Enable-Tx is hidden
@@ -1148,7 +1152,7 @@ export function AprsCockpit({
       settings?.aprsPath ?? [],
     )
       .then(() => setStatus(t('aprs.status.beacon.queued')))
-      .catch((e) => setStatus(String(e)))
+      .catch((e) => setStatus(refusalWords(e, lockWords)))
   }
 
   const sendMessage = () => {
@@ -1169,7 +1173,7 @@ export function AprsCockpit({
         setStatus(t('aprs.status.msg.queued', { call: to.toUpperCase() }))
         setMsgText('')
       })
-      .catch((e) => setStatus(String(e)))
+      .catch((e) => setStatus(refusalWords(e, lockWords)))
   }
 
   // The station roster, filtered by the "show internet stations" toggle. Applied ONCE here so the

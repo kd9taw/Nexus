@@ -61,6 +61,7 @@ vi.mock('../toast', () => {
   const pushToast = vi.fn()
   return {
     pushToast,
+    dismissToast: vi.fn(),
     // Like the real one: run the action; on a failure, toast and answer null.
     withErrorToast: vi.fn(async (action: () => Promise<unknown>) => {
       try {
@@ -534,14 +535,20 @@ describe('right-click, Ctrl+Shift+F-key and Send once', () => {
     press('F1')
     await act(async () => {})
     expect(rttySend, 'fixture: the key itself is refused').not.toHaveBeenCalled()
-    expect(pushToast).toHaveBeenLastCalledWith('Outside your privileges here', 'info', 3500)
+    expect(pushToast).toHaveBeenLastCalledWith('Outside your privileges here', 'info', 8000)
+    // Pressed twice more, the first of them leaves no pop-up behind.
+    pushToast.mockReturnValueOnce(41)
+    press('F1')
+    press('F1')
+    await act(async () => {})
+    expect(toast.dismissToast).toHaveBeenCalledWith(41)
     pushToast.mockClear()
     fireEvent.contextMenu(key('F1'))
     fireEvent.change(field(/^message$/i), { target: { value: 'CQ CQ DE {MYCALL} K' } })
     fireEvent.click(sendOnce())
     await act(async () => {})
     expect(rttySend, 'Send once went round the licence gate').not.toHaveBeenCalled()
-    expect(pushToast).toHaveBeenCalledWith('Outside your privileges here', 'info', 3500)
+    expect(pushToast).toHaveBeenCalledWith('Outside your privileges here', 'info', 8000)
     expect(field(/^message$/i).value, 'a refused Send once keeps the draft').toBe('CQ CQ DE {MYCALL} K')
   })
 
