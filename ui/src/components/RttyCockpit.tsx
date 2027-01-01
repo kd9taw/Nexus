@@ -76,6 +76,7 @@ import {
 } from '../api'
 import { bandLabelForMhz } from '../band'
 import { contestDomain } from '../features/contestDomains'
+import { isFdClass } from '../fdEvent'
 import { grabAt } from '../features/rttyGrab'
 import { findTonePair } from '../features/rttyAutoTune'
 import {
@@ -538,6 +539,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         : grabAt(box.textContent ?? '', offset, {
             slots: snapRef.current?.fieldDay?.receives,
             knownCode,
+            isClass: (v) => isFdClass(snapRef.current?.fieldDay?.event, v),
           })
     if (!hit) return
     if (hit.kind === 'call') setCallNow(hit.value)

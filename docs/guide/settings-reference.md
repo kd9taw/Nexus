@@ -2466,7 +2466,8 @@ them out. Each
 position's contacts stream to the host as they're logged, and the host pushes
 back the club score, a live band board, and the club-wide dupe list that
 powers the while-typing dupe warning. **Event name** is what joining positions
-see; the name this station shows under on the band board is **Position name**,
+see; left blank, it is the host's callsign and the contest, such as "W9ABC Winter
+Field Day"; the name this station shows under on the band board is **Position name**,
 one section up. Contacts logged while the network is down are re-sent
 automatically on reconnect, and if the host PC dies you can enable hosting on
 any other position — everyone re-joins and nothing is lost. The host's Field
