@@ -36,7 +36,7 @@
 // whatever they had written. So a flush reads the file again first and writes only the keys this
 // window changed since the file last matched it, each over what the file holds now: merged by
 // key. With no other writer the merge is the cache itself, byte for byte. A file that cannot be
-// read is written whole, as before, which is what repairs one.
+// read, or is gone, is written whole, as before, which is what repairs one.
 //
 // And a list changed in another window of this Nexus is this window's the moment it is heard
 // (`HEARD_KEYS`). A list is saved whole, so a window still holding the older one would put it back
@@ -453,6 +453,8 @@ export async function flushDurable(): Promise<boolean> {
     } catch {
       fresh = null // the file does not read: written whole, as it always was
     }
+    // A file that is gone reads as an empty one. Nobody emptied every list: written whole too.
+    if (fresh && Object.keys(fresh).length === 0) fresh = null
     const merged: Record<string, string> = fresh ? { ...fresh } : { ...cache }
     if (fresh) {
       for (const key of mine.keys()) {
