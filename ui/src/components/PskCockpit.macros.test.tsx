@@ -59,6 +59,7 @@ vi.mock('../toast', () => {
   const pushToast = vi.fn()
   return {
     pushToast,
+    dismissToast: vi.fn(),
     // Like the real one: run the action; on a failure, toast and answer null.
     withErrorToast: vi.fn(async (action: () => Promise<unknown>) => {
       try {
@@ -592,6 +593,12 @@ describe('right-click, Ctrl+Shift+F-key and Send once', () => {
     await act(async () => {})
     expect(pskSend).not.toHaveBeenCalled()
     expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('CW and phone only on this frequency. Digital ends at 14.150.'), 'info', 8000)
+    // Pressed twice more, the first of them leaves no pop-up behind.
+    pushToast.mockReturnValueOnce(41)
+    press('F1')
+    press('F1')
+    await act(async () => {})
+    expect(toast.dismissToast).toHaveBeenCalledWith(41)
   })
 
   it('Send once is refused exactly where the key is — outside the licence, nothing reaches psk_send, and the draft stays', async () => {

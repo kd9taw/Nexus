@@ -26,7 +26,7 @@ import {
   supersedeVoiceDelete,
 } from '../features/voiceDelete'
 import { dismissFlexDaxNote, flexDaxNoteDismissed } from '../features/flexDaxNote'
-import { refusalWords } from '../features/txOtherDial'
+import { refusalWords, toastRefusal } from '../features/txOtherDial'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { interpolate, parseRich, rawMessage, t, type RichNode } from '../i18n'
 import { T } from '../i18n/T'
@@ -340,16 +340,10 @@ export function VoiceKeyer({ txEnabled, lockWords, keyed, voicePlaying, fdExchan
     const gen = send(slot)
     // The toast carries the engine's reason: a message refused outside the privileges (or with
     // TX off after all) used to be ignored without a word, and now says why.
-    const sent = () =>
-      playVoiceMessage(slot).catch((e) => {
-        throw new Error(refusalWords(e, lockWords))
-      })
-    void withErrorToast(sent, t('phone.keyer.playFailed', { slot })).then(
-      (snap) => {
-        if (snap === null) refused(gen)
-        else tookMessage()
-      },
-    )
+    void playVoiceMessage(slot).then(tookMessage, (e) => {
+      toastRefusal(e, lockWords, { what: t('phone.keyer.playFailed', { slot }) })
+      refused(gen)
+    })
   }
 
   const stop = () => {

@@ -1,5 +1,7 @@
 import type { AppSnapshot, LicenseClass, TxLockMode, TxLockReason } from '../types'
 import { t } from '../i18n'
+import { failureText } from '../radioRefusal'
+import { dismissToast, pushToast, type ToastKind } from '../toast'
 
 /** 7.125, 14.150, 5.3515: kilohertz always, a fourth place only where it says something. */
 const mhzWords = (mhz: number) => mhz.toFixed(4).replace(/0$/, '')
@@ -24,7 +26,17 @@ function classWords(c: LicenseClass): string {
 }
 
 /** How long a refused send's pop-up stays: the longest reason is about 25 words. */
-export const TX_LOCK_TOAST_MS = 8000
+const TX_LOCK_TOAST_MS = 8000
+
+/** The last lock pop-up raised, up or long gone. */
+let lockToast: number | undefined
+
+/** Say a transmit lock in a pop-up, in the place of the one before: after a few presses of PTT only the newest reason is
+ *  true, and in a stack it is the one cut off. */
+export function pushLockToast(message: string, kind: ToastKind = 'info'): void {
+  if (lockToast !== undefined) dismissToast(lockToast)
+  lockToast = pushToast(message, kind, TX_LOCK_TOAST_MS)
+}
 
 /** What is wrong. */
 function whyWords(r: TxLockReason, mode: string): string {
@@ -123,4 +135,13 @@ export function txOtherDialWords(radio: AppSnapshot['radio']): string | undefine
 export function refusalWords(err: unknown, lockWords: string | undefined): string {
   const said = err instanceof Error ? err.message : String(err)
   return lockWords && /^TX locked — .*outside your license privileges/.test(said) ? lockWords : said
+}
+
+/** A send the engine refused, in a pop-up: a lock as a lock (`pushLockToast`), any other reason beside what stands there.
+ *  `what` names what failed, before the reason. */
+export function toastRefusal(err: unknown, lockWords: string | undefined, { what, kind = 'error' }: { what?: string; kind?: ToastKind } = {}): void {
+  const words = refusalWords(err, lockWords)
+  const message = what ? failureText(what, words) : words
+  if (/^TX locked — /.test(err instanceof Error ? err.message : String(err))) pushLockToast(message, kind)
+  else pushToast(message, kind)
 }

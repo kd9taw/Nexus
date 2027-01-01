@@ -51,6 +51,7 @@ vi.mock('../toast', () => {
   const pushToast = vi.fn()
   return {
     pushToast,
+    dismissToast: vi.fn(),
     // Like the real one: run the action; on a failure, toast and answer null.
     withErrorToast: vi.fn(async (action: () => Promise<unknown>) => {
       try {
@@ -275,6 +276,12 @@ describe('Send once', () => {
     await flush()
     expect(sendCw()).not.toHaveBeenCalled()
     expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('CW on this frequency needs Amateur Extra class'), 'info', 8000)
+    // Pressed twice more, the first of them leaves no pop-up behind.
+    pushToast.mockReturnValueOnce(41)
+    press('F1')
+    press('F1')
+    await flush()
+    expect(toast.dismissToast).toHaveBeenCalledWith(41)
   })
 
   it('is refused exactly where the key is — outside the licence nothing reaches send_cw, and the draft stays', async () => {

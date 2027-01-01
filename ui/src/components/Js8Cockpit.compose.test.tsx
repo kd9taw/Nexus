@@ -75,9 +75,10 @@ const patch = vi.hoisted(() => ({
   patchSettings: vi.fn(async (_edit: (cur: Settings) => Partial<Settings>) => ({})),
 }))
 vi.mock('../settings/patch', () => ({ patchSettings: patch.patchSettings }))
-const toast = vi.hoisted(() => ({ pushToast: vi.fn() }))
+const toast = vi.hoisted(() => ({ pushToast: vi.fn(), dismissToast: vi.fn() }))
 vi.mock('../toast', () => ({
   pushToast: toast.pushToast,
+  dismissToast: toast.dismissToast,
   withErrorToast: vi.fn(async (action: () => Promise<unknown>) => action()),
 }))
 vi.mock('./CockpitHeader', () => ({ CockpitHeader: () => <header className="cockpit-header" /> }))
@@ -250,6 +251,11 @@ describe('REPLY, SNR, INFO and STATUS', () => {
     await click(q('.js8-reply'))
     expect(js8Send).not.toHaveBeenCalled()
     expect(toast.pushToast).toHaveBeenCalledWith(expect.stringContaining('CW and phone only on this frequency. Digital ends at 14.150.'), 'info', 8000)
+    // Pressed twice more, the first of them leaves no pop-up behind.
+    toast.pushToast.mockReturnValueOnce(41)
+    await click(q('.js8-reply'))
+    await click(q('.js8-reply'))
+    expect(toast.dismissToast).toHaveBeenCalledWith(41)
   })
 
   it('REPLY replaces every macro it can value and prunes the rest', async () => {

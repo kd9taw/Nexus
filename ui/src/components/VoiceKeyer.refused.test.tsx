@@ -9,7 +9,7 @@
 // reads, not a call to a stub.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, act, fireEvent } from '@testing-library/react'
-import { VoiceKeyer } from './VoiceKeyer'
+import { VoiceKeyer, type VoiceKeyerForEnter } from './VoiceKeyer'
 import { subscribeToasts, dismissToast, type Toast } from '../toast'
 
 /** The engine's refusal, verbatim (`Engine::send_voice`). */
@@ -73,6 +73,29 @@ describe('a voice-keyer message the engine refuses', () => {
     playVoiceMessage.mockRejectedValue(REFUSAL)
     await playF1(why)
     expect(toasts.map((t) => t.message)).toEqual([`Could not play F1: ${why}`])
+    // Pressed again, the second takes the place of the first.
+    const first = toasts[0].id
+    await act(async () => {
+      fireEvent.click(document.querySelector('.vk-play')!)
+    })
+    expect(playVoiceMessage).toHaveBeenCalledTimes(2)
+    expect(toasts.map((t) => t.message)).toEqual([`Could not play F1: ${why}`])
+    expect(toasts[0].id).not.toBe(first)
+  })
+
+  it('answers Enter in the contest strip with the same words, and raises no toast for it', async () => {
+    const why = 'TX locked. CW and digital only on this frequency. Phone starts at 7.125.'
+    playVoiceMessage.mockRejectedValue(REFUSAL)
+    let keyer: VoiceKeyerForEnter | null = null
+    const esm = { lit: [], report: (k: VoiceKeyerForEnter | null) => void (keyer = k ?? keyer), onStop: () => {}, onPlay: () => {} }
+    render(<VoiceKeyer txEnabled lockWords={why} esm={esm} keyed={false} voicePlaying={false} />)
+    await act(async () => {})
+    let said: string | null = null
+    await act(async () => {
+      said = await keyer!.play(1)
+    })
+    expect(said).toBe(why)
+    expect(toasts).toEqual([])
   })
 
   it('raises nothing when the engine takes the message', async () => {

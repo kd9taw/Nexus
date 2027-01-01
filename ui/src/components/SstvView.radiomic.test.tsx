@@ -198,7 +198,14 @@ describe('SSTV while the radio has the mic', () => {
       fireEvent.click(send)
     })
     await waitFor(() => expect(toasts.length).toBe(1))
-    expect(toasts[0].message).toContain('TX locked. CW and digital only on this frequency. Phone starts at 7.125.')
+    expect(toasts[0].message).toBe(`${EN['sstv.tx.send.failed']}: TX locked. CW and digital only on this frequency. Phone starts at 7.125.`)
+    const first = toasts[0].id
+    await act(async () => {
+      fireEvent.click(send)
+    })
+    await waitFor(() => expect(sstvSend).toHaveBeenCalledTimes(2))
+    expect(toasts.map((t) => t.id), 'the second takes the place of the first').not.toContain(first)
+    expect(toasts).toHaveLength(1)
   })
 
   it('sends as before when the radio does not have the mic', async () => {

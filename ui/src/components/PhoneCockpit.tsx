@@ -186,7 +186,7 @@ import { catDetailText } from '../features/catDetail'
 import { SplitControl } from './SplitControl'
 import type { MessageKey } from '../i18n'
 import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
-import { TX_LOCK_TOAST_MS, txOtherDialWords } from '../features/txOtherDial'
+import { pushLockToast, txOtherDialWords } from '../features/txOtherDial'
 
 /** This cockpit's INVARIANT vocabulary — the words that are technical tokens rather than
  *  prose, gathered here so the i18n guard reads them as the deliberate constants they are:
@@ -1497,12 +1497,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     // Don't key (or show ON-AIR) outside license privileges — the engine blocks it anyway.
     if (on && !snapRef.current.radio.txAllowed) {
       const radio = snapRef.current.radio
-      pushToast(
+      pushLockToast(
         radio.txRefusal ??
           txOtherDialWords(radio) ??
           (radio.phoneModeRefused ? t('phone.tx.usbOnly') : t('phone.tx.locked')),
-        'info',
-        TX_LOCK_TOAST_MS,
       )
       return
     }

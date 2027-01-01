@@ -18,10 +18,11 @@ import type { ReactNode } from 'react'
 import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 
-const { setPtt, setSidebandOverride, pushToast } = vi.hoisted(() => ({
+const { setPtt, setSidebandOverride, pushToast, dismissToast } = vi.hoisted(() => ({
   setPtt: vi.fn(async () => ({})),
   setSidebandOverride: vi.fn(async () => ({})),
   pushToast: vi.fn(),
+  dismissToast: vi.fn(),
 }))
 
 vi.mock('../api', () => ({
@@ -49,6 +50,7 @@ vi.mock('../api', () => ({
 }))
 vi.mock('../toast', () => ({
   pushToast,
+  dismissToast,
   withErrorToast: vi.fn(async (action: () => Promise<unknown>) => action()),
 }))
 
@@ -201,6 +203,17 @@ describe('the lock names the rule when the mode is the whole reason', () => {
     fireEvent.keyDown(window, { code: 'Space' })
     expect(pushToast).toHaveBeenCalledWith(why, 'info', 8000)
     expect(setPtt).not.toHaveBeenCalledWith(true)
+  })
+
+  it('a second refused press takes the first one’s pop-up away', () => {
+    renderPhone({ txAllowed: false })
+    pushToast.mockReturnValueOnce(41)
+    for (let i = 0; i < 2; i++) {
+      fireEvent.keyDown(window, { code: 'Space' })
+      fireEvent.keyUp(window, { code: 'Space' })
+    }
+    expect(pushToast).toHaveBeenCalledTimes(2)
+    expect(dismissToast).toHaveBeenCalledWith(41)
   })
 
   it("the connection's own refusal still comes first", () => {

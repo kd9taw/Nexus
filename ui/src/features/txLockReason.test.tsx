@@ -3,7 +3,7 @@
 // Transmit locked says why (#829). An Extra in LSB on 7.1136 MHz read "outside your license privileges" although the
 // mode was what was wrong there. The engine decides which it is (`txLockReason`, lock_reason.rs); here are the words,
 // one source for every screen (`txOtherDialWords`), and the screens that say them.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import type { AppSnapshot, TxLockReason } from '../types'
 import { BandMap } from '../components/BandMap'
@@ -12,8 +12,8 @@ import { Toasts } from '../components/Toasts'
 import { CockpitTxStrip } from '../components/CockpitTxStrip'
 import { esmRefusalText } from './esmWords'
 import { esmTxRefusal } from './esm'
-import { TX_LOCK_TOAST_MS, refusalWords, txOtherDialWords } from './txOtherDial'
-import { pushToast } from '../toast'
+import { pushLockToast, refusalWords, toastRefusal, txOtherDialWords } from './txOtherDial'
+import { dismissToast, pushToast, subscribeToasts, type Toast } from '../toast'
 import { EN } from '../i18n/en'
 import { DE } from '../i18n/de'
 import { ES } from '../i18n/es'
@@ -179,7 +179,7 @@ describe('the pop-up of a refused send', () => {
     vi.useFakeTimers()
     try {
       render(<Toasts />)
-      act(() => void pushToast(WORDS, 'info', TX_LOCK_TOAST_MS))
+      act(() => pushLockToast(WORDS))
       const shown = () => document.querySelector('.ui-toast-msg') !== null
       // Radix reads a toast through a live region of its own beside the pop-up, and takes it away again.
       const read = () => [...document.querySelectorAll('[role="status"]')].some((e) => e.textContent?.includes(WORDS))
@@ -196,5 +196,68 @@ describe('the pop-up of a refused send', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('one lock pop-up at a time', () => {
+  const SECOND = 'TX locked. Your signal would reach past the edge. For General, phone starts at 7.175. Tune up a little.'
+  const ENGINE = 'TX locked — this frequency is outside your license privileges'
+  let up: Toast[] = []
+  const stop = subscribeToasts((all) => (up = all))
+  afterAll(stop)
+  const standing = () => up.map((x) => x.message)
+  const shown = () => [...document.querySelectorAll('.ui-toast-msg')].map((e) => e.textContent)
+  beforeEach(() => {
+    vi.useFakeTimers()
+    for (const x of up) dismissToast(x.id)
+  })
+  afterEach(() => void vi.useRealTimers())
+
+  it('the second takes the place of the first, and has its own 8 seconds', () => {
+    render(<Toasts />)
+    act(() => pushLockToast(WORDS))
+    act(() => void vi.advanceTimersByTime(2500))
+    act(() => pushLockToast(SECOND))
+    expect(shown()).toEqual([SECOND])
+    act(() => void vi.advanceTimersByTime(7900))
+    expect(shown()).toEqual([SECOND])
+    act(() => void vi.advanceTimersByTime(200))
+    expect(shown()).toEqual([])
+  })
+
+  it('leaves every other pop-up where it is', () => {
+    pushToast('Could not read the radio', 'error')
+    pushLockToast(WORDS)
+    pushToast('Logged', 'success')
+    pushLockToast(SECOND)
+    expect(standing()).toEqual(['Could not read the radio', 'Logged', SECOND])
+  })
+
+  it('one that was closed, or ran out, does the next no harm', () => {
+    pushLockToast(WORDS)
+    dismissToast(up[0].id)
+    pushToast('Logged', 'success', 0)
+    vi.advanceTimersByTime(3000)
+    pushLockToast(SECOND)
+    vi.advanceTimersByTime(7900)
+    expect(standing(), 'the closed one’s time takes nothing away').toEqual(['Logged', SECOND])
+    vi.advanceTimersByTime(200)
+    expect(standing()).toEqual(['Logged'])
+    pushLockToast(WORDS)
+    expect(standing()).toEqual(['Logged', WORDS])
+    vi.advanceTimersByTime(7900)
+    expect(standing()).toEqual(['Logged', WORDS])
+  })
+
+  it('a send the engine refused for a lock takes the same place, and one refused for another reason does not', () => {
+    pushLockToast(WORDS)
+    toastRefusal(ENGINE, SECOND, { what: 'Could not play F1' })
+    expect(standing()).toEqual([`Could not play F1: ${SECOND}`])
+    toastRefusal(new Error('TX is off — turn TX on first'), SECOND)
+    expect(standing()).toEqual([`Could not play F1: ${SECOND}`, 'TX is off — turn TX on first'])
+    // A lock with a sentence of its own, which stays as the engine said it, is a lock too.
+    const voice = 'TX locked — a voice message would be outside your phone privileges here'
+    toastRefusal(voice, undefined)
+    expect(standing()).toEqual(['TX is off — turn TX on first', voice])
   })
 })
