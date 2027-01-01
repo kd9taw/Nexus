@@ -496,6 +496,16 @@ fn everywhere(weight: f64) -> Radiant {
     }
 }
 
+/// The showers within [`SHOWER_WINDOW_DEG`] of their peak at one instant.
+fn showers_at(unix: i64) -> impl Iterator<Item = &'static Shower> {
+    // The sun's longitude is of date and the calendar's are for the equinox of 2000.
+    let sun_2000 = sun_at(unix).ecliptic_lon_deg
+        - PRECESSION_DEG_PER_DAY * (unix as f64 / 86_400.0 - 10_957.5);
+    SHOWERS.iter().filter(move |s| {
+        ((sun_2000 - s.peak + 540.0).rem_euclid(360.0) - 180.0).abs() <= SHOWER_WINDOW_DEG
+    })
+}
+
 /// The radiants at one instant, in earth-fixed directions. The sporadics' weights sum to 1.
 fn sky_at(unix: i64) -> Vec<Radiant> {
     let sun = sun_at(unix).ecliptic_lon_deg;
@@ -523,12 +533,7 @@ fn sky_at(unix: i64) -> Vec<Radiant> {
             shower: None,
         }
     }));
-    // The sun's longitude is of date and the calendar's are for the equinox of 2000.
-    let sun_2000 = sun - PRECESSION_DEG_PER_DAY * (unix as f64 / 86_400.0 - 10_957.5);
-    let near = |s: &&Shower| {
-        ((sun_2000 - s.peak + 540.0).rem_euclid(360.0) - 180.0).abs() <= SHOWER_WINDOW_DEG
-    };
-    sky.extend(SHOWERS.iter().filter(near).map(|s| Radiant {
+    sky.extend(showers_at(unix).map(|s| Radiant {
         at: Some((
             earth(direction(s.dec, s.ra)),
             SHOWER_RADIUS_DEG.to_radians(),
@@ -572,6 +577,15 @@ fn hour_sum(link: &Link, unix: i64) -> HourSum {
             Some((r.shower?, dot(at, link.mid).asin().to_degrees()))
         }),
     }
+}
+
+/// The big shower that counts in any of the 24 hours from the one `now` is in, by name: the one
+/// [`meteor_hours`] names for any path. The snapshot carries it, for the band ladder.
+pub fn shower_near_peak(now: i64) -> Option<&'static str> {
+    let start = now - now.rem_euclid(3600);
+    // By the half hour, as the sum reads the sky ([`hour_sum`]).
+    let mut day = (0..48).flat_map(|k| showers_at(start + k * 1800));
+    day.next().map(|s| s.name)
 }
 
 /// The next 24 hours of meteor scatter between `me` and `dx` (latitude, longitude in degrees), from
@@ -978,6 +992,81 @@ mod tests {
             place(a.0).cmp(&place(b.0))
         });
         assert_eq!(listed, big);
+    }
+
+    /// 2026 to 2035, by the half hour: the shower the sum counts at each.
+    fn ten_years() -> (i64, Vec<Option<&'static str>>) {
+        let (from, to) = (at(2026, 1, 1, 0), at(2036, 1, 2, 0));
+        let counted = (from..to)
+            .step_by(1800)
+            .map(|t| sky_at(t).iter().find_map(|r| Some(r.shower?.name)))
+            .collect();
+        (from, counted)
+    }
+
+    #[test]
+    fn the_name_without_a_path_is_the_answers_own_at_every_hour_of_ten_years() {
+        let (from, counted) = ten_years();
+        let mut named = Vec::new();
+        for (h, day) in (0i64..).zip(counted.windows(48).step_by(2)) {
+            let now = from + h * 3600 + 1234;
+            let name = shower_near_peak(now);
+            assert_eq!(name, day.iter().flatten().next().copied(), "{now}");
+            named.push(name);
+        }
+        named.dedup();
+        // Each of the ten, once a year.
+        assert_eq!(named.iter().flatten().count(), 100);
+    }
+
+    #[test]
+    fn the_name_without_a_path_comes_and_goes_with_the_answers_own() {
+        let (me, dx) = (grid("EN52"), grid("EM12"));
+        let hours: Vec<i64> = (0..365 * 24)
+            .map(|h| at(2027, 1, 1, 0) + h * 3600)
+            .collect();
+        let mut edges = 0;
+        for w in hours.windows(2) {
+            if shower_near_peak(w[0]) == shower_near_peak(w[1]) {
+                continue;
+            }
+            edges += 1;
+            for t in w {
+                let answer = meteor_hours(me, dx, MeteorBand::Two, *t).unwrap();
+                assert_eq!(shower_near_peak(*t), answer.shower.map(|s| s.name), "{t}");
+            }
+        }
+        assert_eq!(edges, 20);
+    }
+
+    #[test]
+    fn the_eight_long_known_showers_are_named_at_their_published_peaks_in_ten_years() {
+        // The peaks (UTC) in the International Meteor Organization's 2027 Meteor Shower Calendar, to
+        // the nearest hour; noon for the two whose day alone is used. The sun is back at the same
+        // place among the stars after a sidereal year.
+        const SIDEREAL_YEAR_S: f64 = 365.256_36 * 86_400.0;
+        for (name, month, day, hour) in [
+            ("Quadrantids", 1, 4, 3),
+            ("Lyrids", 4, 23, 2),
+            ("Eta Aquariids", 5, 6, 12),
+            ("Perseids", 8, 13, 8),
+            ("Orionids", 10, 22, 12),
+            ("Leonids", 11, 18, 6),
+            ("Geminids", 12, 14, 20),
+            ("Ursids", 12, 23, 4),
+        ] {
+            for year in -1..=8 {
+                let peak = at(2027, month, day, hour) + (f64::from(year) * SIDEREAL_YEAR_S) as i64;
+                let named = |days: i64| shower_near_peak(peak + days * 86_400);
+                assert_eq!(named(0), Some(name), "{}", 2027 + year);
+                assert_eq!(
+                    (named(-4), named(3)),
+                    (None, None),
+                    "{name} {}",
+                    2027 + year
+                );
+            }
+        }
     }
 
     #[test]

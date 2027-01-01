@@ -4,7 +4,7 @@
 // What it guarantees:
 //   · EACH CELL IS features/conditions/bandLadder's, which says what it rests on: a measured opening
 //     ("open S · 12": where it points and how many stations show it), the band model's word ("open
-//     (model)"), the season, the measured Kp, a shower at its peak, or "no data". Only a measured opening is
+//     (model)"), the season, the measured Kp, a shower near its peak, or "no data". Only a measured opening is
 //     marked as heard (`data-rung="open"`); the rest are neutral words.
 //   · THE ANSWER IS THE FIRST MEASURED OPENING, 6 m first, as one whole sentence per way. An opening the
 //     station has not classified yet is said open, with its way not known. With none it says so; it never
