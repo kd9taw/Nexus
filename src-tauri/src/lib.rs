@@ -29920,6 +29920,11 @@ fn network_port(port: &str) -> bool {
     })
 }
 
+/// Hamlib's two models of the GRBLTRK, by serial port and by network; either may have a network
+/// Port box. Hamlib sends it `G0 X0 Y0` each time it opens it (`grbltrk.c`, 4.5.5 to 4.7.1), so a
+/// new rotctld turns the mast to 0/0. No other backend of 4.7.1 sends a move when it opens.
+const GRBLTRK: [u32; 2] = [2401, 2402];
+
 /// Restart the running integrated rotctld when its link to a network Port box is stuck
 /// ([`StuckLink`]). `streak` is asked for the daemon's address: in the app,
 /// `tempo_audio::rotator::controller_streak`.
@@ -29927,7 +29932,8 @@ fn network_port(port: &str) -> bool {
 /// Only Hamlib's own rotctld, and only one whose Port box is a network address: both read from the
 /// RUNNING daemon and the params it was started with, not from settings that may have been edited
 /// since. A serial port does not get stuck the way a TCP connection does, and the PstRotatorAz
-/// link is Nexus's own, holds no connection, and keeps its UDP target in the same Port box.
+/// link is Nexus's own, holds no connection, and keeps its UDP target in the same Port box. A
+/// [`GRBLTRK`] is left alone too: the restart itself would turn the mast, with nobody there.
 fn restart_if_stuck(
     owner: &mut RotctldOwner,
     st: &Settings,
@@ -29938,7 +29944,7 @@ fn restart_if_stuck(
     let (daemon, params) = owner.daemon.as_ref()?;
     let hamlib = matches!(daemon, RotDaemon::Hamlib(_));
     let (port, addr) = (params.1.clone(), format!("127.0.0.1:{}", params.3));
-    if !(hamlib && network_port(&port)) {
+    if !(hamlib && network_port(&port)) || GRBLTRK.contains(&params.0) {
         owner.stuck = StuckLink::new();
         return None;
     }
@@ -31146,6 +31152,42 @@ mod rotctld_supervisor_tests {
     }
 
     #[test]
+    fn a_grbltrk_on_the_network_is_never_restarted() {
+        if !rotctld_here() {
+            return;
+        }
+        // Hamlib sends it `G0 X0 Y0` each time it opens it: a restart would turn the mast to 0/0
+        // with nobody there. Neither form of the lost link may do that.
+        for model in [2401, 2402] {
+            for says in ["", "RPRT -6\n"] {
+                let tcp = three_reads_from_one_that_says(says);
+                let addr = format!("127.0.0.1:{tcp}");
+                assert_eq!(tempo_audio::rotator::controller_streak(&addr), Some(3));
+                let hamlib = tempo_audio::rigctld_proc::spawn_rotctld(1, "", 9600, daemon_port());
+                let mut owner = owner();
+                let params = (model, "192.168.1.50:4001".to_string(), 9600, tcp);
+                owner.daemon = Some((RotDaemon::Hamlib(hamlib.expect("rotctld")), params));
+                let none = |_: u32, _: &str, _: u32, _: u16| -> std::io::Result<RotDaemon> {
+                    panic!("model {model}, {says:?}: rotctld was started again")
+                };
+                let st = station(daemon_port(), model);
+                assert_eq!(rotctld_tick(&mut owner, &st, none), None);
+                let (left, _) = owner.daemon.as_mut().expect("the daemon is still there");
+                assert!(left.is_alive(), "model {model}, {says:?}: still running");
+            }
+        }
+        // Another rotator with the same Port box is restarted.
+        let tcp = daemon_port();
+        let rotctld = tempo_audio::rigctld_proc::spawn_rotctld(1, "", 9600, tcp).expect("rotctld");
+        assert!(restarted_for_a_stuck_link(
+            RotDaemon::Hamlib(rotctld),
+            603,
+            "192.168.1.50:4001",
+            tcp
+        ));
+    }
+
+    #[test]
     fn a_pstrotatoraz_link_is_never_restarted_for_io_errors() {
         if !rotctld_here() {
             return;
@@ -31404,14 +31446,20 @@ mod rotctld_supervisor_tests {
     /// A rotctld that takes every connection and hangs up on its command, as 4.7.1 does once its
     /// network link is gone, after three position reads from it. Its TCP port.
     fn hangs_up_on_three_reads() -> u16 {
+        three_reads_from_one_that_says("")
+    }
+
+    /// The same, with `says` first: `RPRT -6` is what Hamlib up to 4.6.5 answers there.
+    fn three_reads_from_one_that_says(says: &'static str) -> u16 {
         let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
         let port = l.local_addr().expect("its port").port();
         let addr = format!("127.0.0.1:{port}");
         tempo_audio::rotator::forget_controller(&addr);
         std::thread::spawn(move || {
-            use std::io::BufRead;
-            for s in l.incoming().take(6).flatten() {
-                let _ = std::io::BufReader::new(s).read_line(&mut String::new());
+            use std::io::{BufRead, Write};
+            for mut s in l.incoming().take(6).flatten() {
+                let _ = std::io::BufReader::new(&s).read_line(&mut String::new());
+                let _ = s.write_all(says.as_bytes());
             }
         });
         for _ in 0..3 {
