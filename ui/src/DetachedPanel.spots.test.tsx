@@ -173,6 +173,19 @@ describe('the Spots window', () => {
     expect(document.querySelector('.np-popout')).toBeNull()
   })
 
+  it('my country hidden in Band Activity with "Spots too" on: my own spot and the station being worked stay', async () => {
+    localStorage.setItem('nexus.decodes.countryExclude', '["us"]')
+    localStorage.setItem('nexus.decodes.countryExclude.spots', '1')
+    backend.spots = [...SPOTS, spot({ call: 'KD9TAW', freqMhz: 14.03 }), spot({ call: 'N4JAH', freqMhz: 14.033 })]
+    Object.assign(snapshot, { qso: { dxcall: 'N4JAH' } })
+    try {
+      render(<DetachedPanel panel="spots" />)
+      await waitFor(() => expect(callsIn(windowBoard()).sort()).toEqual(['JA1FT', 'KD9TAW', 'N4JAH']))
+    } finally {
+      Object.assign(snapshot, { qso: undefined })
+    }
+  })
+
   it("lists the station's spots, asked as it opens and again every 15 s", async () => {
     vi.useFakeTimers()
     render(<DetachedPanel panel="spots" />)

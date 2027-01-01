@@ -875,6 +875,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     spotMe: snap
       ? { section: snap.radio.operatingMode, keyboardMode: snap.radio.keyboardMode, sideband: snap.radio.sideband, tier: snap.link.tier }
       : undefined,
+    myCall: snap?.mycall ?? '',
+    workingCall: snap?.qso?.dxcall ?? snap?.fieldDay?.dxcall ?? null,
   }
 
   if (panel === 'spots') {

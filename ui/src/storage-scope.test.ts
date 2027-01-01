@@ -442,6 +442,8 @@ const SHARED = [
   'nexus.decodes.countryExclude.paused',
   // #680: hide a hidden country's stations even when they are new to you. Same ruling.
   'nexus.decodes.countryExclude.hideNeeded',
+  // "Spots too": the Spots board follows the list. One switch for every window, like the list.
+  'nexus.decodes.countryExclude.spots',
   'nexus.cw.tuneStep',
   'nexus.cwAssist',
   'nexus.dev.xray',
@@ -662,6 +664,8 @@ const SESSION_SCOPED = [
   'nexus.needed.hiddenBandRows',
   'nexus.ota.hiddenBandRows',
   'nexus.spots.hiddenBandRows',
+  // The same press for the rows in countries hidden in Band Activity ("Spots too").
+  'nexus.spots.hiddenCountryRows',
 ]
 
 describe('zero migration: the main window keeps the exact key strings already on disk', () => {

@@ -4022,6 +4022,9 @@ function App() {
     needAlerts: boardAlerts,
     // The Spot me in the board's head (SpotsSpotMe): the station's mode, which its comment names.
     spotMe: { section: snap.radio.operatingMode, keyboardMode: snap.radio.keyboardMode, sideband: snap.radio.sideband, tier, radev2: snap.freedvNative?.selected },
+    // Whose spots stay although their country is hidden ("Spots too"): mine, and the station being worked.
+    myCall: snap.mycall,
+    workingCall: snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null,
   }
   const neededBoard = {
     // Un-gated by MODE FEATURE — the board's own per-mode toggles decide what shows,
