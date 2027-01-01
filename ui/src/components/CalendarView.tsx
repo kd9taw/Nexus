@@ -50,6 +50,8 @@ const REACH = 60 * DAY
 /** The modes as an operator's log writes them: tokens, the same in every language. */
 const MODE: Record<string, string> = { CW: 'CW', PH: 'SSB', RTTY: 'RTTY', DIG: 'DIGI' }
 const modeWords = (modes: readonly string[]) => modes.map((m) => MODE[m] ?? m)
+/** The time standard's token, the same in every language. */
+const UTC = 'UTC'
 const nowUnix = () => Math.floor(Date.now() / 1000)
 
 const VIEW_KEY = 'nexus.calendar.view'
@@ -321,7 +323,7 @@ export function CalendarView({
               <button type="button" className="export-btn" aria-label={t('calendar.month.prev')} onClick={() => setMonth(monthStart(month, -1))}>
                 ‹
               </button>
-              <b aria-live="polite">{dayWords(month, { month: 'long', year: 'numeric' })} UTC</b>
+              <b aria-live="polite">{dayWords(month, { month: 'long', year: 'numeric' })} {UTC}</b>
               <button type="button" className="export-btn" aria-label={t('calendar.month.next')} onClick={() => setMonth(monthStart(month, 1))}>
                 ›
               </button>
