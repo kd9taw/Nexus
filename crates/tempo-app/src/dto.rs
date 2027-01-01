@@ -6078,6 +6078,9 @@ pub struct AppSnapshot {
     /// Chat CQ run state: "off" | "calling" | "paused" (the Tempo keep-calling loop).
     #[serde(default)]
     pub chat_cq: String,
+    /// Tempo still has something to send (`Engine::chat_busy`), its CQ run apart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_busy: bool,
     pub stations: Vec<Station>,
     pub conversations: Vec<Conversation>,
     pub active_peer: Option<String>,

@@ -62,6 +62,15 @@ log line takes `DX` in ARRL Field Day, and `DX`, `MX` (Mexico) and `YT` (Yukon) 
 Day; any other is refused. If their class has a letter the event does not know, the line says so
 under the boxes and still logs it.
 
+A visit to Tempo leaves the contest, because Tempo is a mode of its own. With Contest mode on, the
+contest comes back in S&P when you open CW, Phone, RTTY, PSK, JTTY, JS8, SSTV, Satellites or the
+Contest screen with its button at the side. SSTV and Satellites cut nothing off. While a CQ still
+runs in FT8, FT4 or Tempo, or Tempo still has something to send (the rest of a message, one held
+for a station not heard yet, a confirmation, or its beacon with TX on), the contest stays off there.
+Wait until it is out, or press Stop TX, and open the screen again. A message to one station stays
+until it is delivered, given up, or you delete its conversation. Once the contest is back Tempo
+sends nothing, not even the confirmation of a message that comes in.
+
 An SSTV contact you log on the Contest screen is a digital contact. Contacts on 12, 17, 30 and
 60 m do not count for Winter Field Day: Nexus does not warn you, and its points include them.
 

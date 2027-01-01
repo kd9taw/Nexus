@@ -7722,6 +7722,9 @@ export interface AppSnapshot {
   link: LinkState
   /** Chat CQ run state (Tempo keep-calling loop): 'off' | 'calling' | 'paused'. */
   chatCq?: 'off' | 'calling' | 'paused'
+  /** Tempo still has something to send, its CQ run apart: a message, a confirmation, or its beacon
+   * while TX is on. Absent when it has not, and from an older station. */
+  chatBusy?: boolean
   stations: Station[]
   conversations: Conversation[]
   activePeer: string | null

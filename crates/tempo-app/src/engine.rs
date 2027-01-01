@@ -27874,14 +27874,15 @@ Pick the one you operate from on the Contests page in Settings.",
             .is_some_and(|o| o.text.split_whitespace().any(|w| w == "73" || w == "RR73"))
     }
 
+    /// An ACK owed more than this many slots ago is stale — the sender has long since
+    /// moved on or purged the message (resend caps at ~8 attempts). Skipped, so ACKs
+    /// banked while TX was off don't all flush as a rude burst when TX comes on.
+    const ACK_TTL_SLOTS: u64 = 30;
+
     /// Send the delivery ACKs we owe: a 1-frame RR73 to each sender whose directed
     /// message we just fully received. Queued onto the chat broadcast path; the receiver
     /// (the original sender) sees it and marks the message delivered, ending the resend.
     fn send_pending_acks(&mut self, slot: u64) {
-        // An ACK owed more than this many slots ago is stale — the sender has long since
-        // moved on or purged the message (resend caps at ~8 attempts). Skip it so ACKs
-        // banked while TX was off don't all flush as a rude burst when TX comes on.
-        const ACK_TTL_SLOTS: u64 = 30;
         let mycall = self.settings.mycall.trim().to_uppercase();
         let owed = self.app.take_pending_acks();
         if mycall.is_empty() {
@@ -27894,7 +27895,7 @@ Pick the one you operate from on the Contests page in Settings.",
         // completion), so a lost RR73 is re-sent on the sender's next resend.
         let mut seen = std::collections::HashSet::new();
         for (peer, _id, incurred) in owed {
-            if slot.saturating_sub(incurred) > ACK_TTL_SLOTS {
+            if slot.saturating_sub(incurred) > Self::ACK_TTL_SLOTS {
                 continue; // stale — don't ack a conversation that's long over
             }
             if !seen.insert(peer.clone()) {
@@ -29860,6 +29861,21 @@ Pick the one you operate from on the Contests page in Settings.",
         } else {
             "calling"
         }
+    }
+
+    /// Tempo still has something to send, which leaving its mode would cut ([`Self::set_mode`] drops
+    /// both queues, and nothing but [`Mode::Chat`] sends the rest): frames queued, a directed message
+    /// not yet delivered (one held for a station not heard included), a confirmation owed, or the
+    /// presence beacon while TX is on. The CQ run has its own word ([`Self::chat_cq_state`]). JS8 on
+    /// this mode is not Tempo and keeps its own queue, which the switch would drop too: always true.
+    fn chat_busy(&self) -> bool {
+        matches!(self.mode, Mode::Chat)
+            && (self.app.tier() == Tier::Js8
+                || !self.tx_queue.is_empty()
+                || !self.broadcast_queue.is_empty()
+                || self.app.has_unsent()
+                || self.app.owes_ack(Self::ACK_TTL_SLOTS)
+                || (self.settings.beacon && self.tx_enabled))
     }
 
     #[track_caller]
@@ -40614,6 +40630,7 @@ contact yourself."
         // Reflect transmit-enable / tuning / watchdog and the DT-derived
         // time-sync health into the radio status the UI renders.
         s.chat_cq = self.chat_cq_state().to_string();
+        s.chat_busy = self.chat_busy();
         s.radio.tx_enabled = self.tx_enabled;
         s.radio.qso_recording = self.qso_recording;
         s.radio.tx_allowed = self.tx_allowed_but_for_freedv();

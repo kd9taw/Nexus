@@ -29,12 +29,14 @@ const SFD_START = Date.UTC(2027, 5, 26, 18) / 1000
 
 type Role = { spec: string; queue: string[]; dxcall: string | null }
 
-const { station, engine, setMode, setSettings, startRunning } = vi.hoisted(() => ({
+const { station, engine, snapNow, setMode, setSettings, startRunning } = vi.hoisted(() => ({
   station: { current: {} as Record<string, unknown> },
   /** The spec `set_mode` last entered, what the sequencer will send next, and the station being
    *  worked. `null` is what a launch restores: the contest's S&P while the master is on, Chat
    *  otherwise (`Engine::restore_field_day_if_enabled`). */
   engine: { current: null as Role | null },
+  /** What one test adds to the snapshot. */
+  snapNow: { current: {} as Partial<AppSnapshot> },
   setMode: vi.fn(),
   setSettings: vi.fn(),
   startRunning: vi.fn(),
@@ -77,6 +79,7 @@ const snapshot = (): AppSnapshot => {
       txLevel: 0.5,
       slot: 0,
     },
+    ...snapNow.current,
     aiCw: { enabled: false, status: '', text: '' },
     link: { tier: 'FT8', periodSecs: 15, snrDb: -8, dtSec: 0.1, freqHz: 1500, rv: 0, state: 'idle', quality: 1 },
     stations: [],
@@ -562,6 +565,88 @@ describe('opening CW or Phone with the mode on enters the contest, as the contes
     await settle()
     expect(engine.current).toEqual({ spec: 'fieldday-run', queue: ['CQ FD W9XYZ EN52'], dxcall: null })
     expect(setMode).not.toHaveBeenCalled()
+  })
+})
+
+// …AND SO DOES EVERY OTHER SCREEN WHOSE LOG LINE IS THE CONTEST'S, AFTER TEMPO. Tempo is a mode of its
+// own, so a visit there leaves the contest; a contact made next on any of these went to the everyday
+// log. SSTV and Satellites claim no section, so what was sending goes on behind them: there the
+// contest comes back from Tempo alone, with its CQ stopped and nothing of it left to send.
+describe('after Tempo, every screen with the contest line brings the contest back', () => {
+  const EVERY = ['RTTY', 'PSK', 'JTTY', 'JS8', 'SSTV', 'Satellites'] as const
+  const QUIET_ONLY = ['SSTV', 'Satellites'] as const
+  const press = async (name: string) => {
+    await settingsLanded()
+    pressNav(name)
+    await settle()
+  }
+  const sp = { spec: 'fieldday-sp', queue: [], dxcall: null }
+  beforeEach(() => {
+    localStorage.setItem(
+      'nexus.features.v1',
+      JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, jtty: true, js8: true, sstv: true, sats: true } }),
+    )
+    station.current = { ...station.current, fdActive: true }
+    snapNow.current = {}
+  })
+
+  it.each(EVERY)('%s: S&P, never calling CQ', async (name) => {
+    engine.current = entered('chat')
+    render(<App />)
+    await press(name)
+    await waitFor(() => expect(engine.current).toEqual(sp), WAIT)
+    expect(setMode.mock.calls.map((c) => c[0])).toEqual(['fieldday-sp'])
+  })
+
+  it.each(EVERY)('%s keeps a running station running, and no set_mode', async (name) => {
+    engine.current = entered('fieldday-run')
+    render(<App />)
+    await press(name)
+    expect(engine.current).toEqual({ spec: 'fieldday-run', queue: ['CQ FD W9XYZ EN52'], dxcall: null })
+    expect(setMode).not.toHaveBeenCalled()
+  })
+
+  it.each(EVERY)('CONTROL: %s with Contest mode off stays out of it', async (name) => {
+    station.current = { ...station.current, fdActive: false }
+    engine.current = entered('chat')
+    render(<App />)
+    await press(name)
+    expect(setMode).not.toHaveBeenCalled()
+  })
+
+  it.each(QUIET_ONLY)('%s leaves an FT8 CQ run that goes on behind it alone', async (name) => {
+    engine.current = entered('qso-run')
+    render(<App />)
+    await press(name)
+    expect(engine.current).toEqual(entered('qso-run'))
+    expect(setMode).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['SSTV', 'calling'],
+    ['Satellites', 'paused'],
+  ] as const)('%s leaves Tempo’s own CQ (%s) alone', async (name, chatCq) => {
+    engine.current = entered('chat')
+    snapNow.current = { chatCq }
+    render(<App />)
+    await press(name)
+    expect(setMode).not.toHaveBeenCalled()
+  })
+
+  // A broadcast half sent, a message waiting, a confirmation owed, the beacon (`Engine::chat_busy`).
+  it.each(QUIET_ONLY)('%s leaves what Tempo still has to send alone', async (name) => {
+    engine.current = entered('chat')
+    snapNow.current = { chatCq: 'off', chatBusy: true }
+    render(<App />)
+    await press(name)
+    expect(setMode).not.toHaveBeenCalled()
+  })
+  it('CONTROL: RTTY, which ends Tempo’s sending by itself, brings the contest back all the same', async () => {
+    engine.current = entered('chat')
+    snapNow.current = { chatCq: 'off', chatBusy: true }
+    render(<App />)
+    await press('RTTY')
+    await waitFor(() => expect(engine.current).toEqual(sp), WAIT)
   })
 })
 
