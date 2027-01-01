@@ -393,6 +393,7 @@ struct Panel {
     keyed_in: Vec<String>,
     /// SPLIT put on at the radio: it transmits on VFO B, 14.241 in USB.
     split: bool,
+    dial: u64,
     /// How long the radio takes to answer one question, in ms on the scene's clock: Hamlib asks an
     /// FTDX10 three for a mode, two for a dial, one after a key and one for a meter.
     answer: u64,
@@ -422,6 +423,7 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
         mode: "USB".into(),
         keyed_in: vec![],
         split: false,
+        dial: 14_236_000,
         answer: 0,
         meters: 0,
         odd: None,
@@ -439,7 +441,7 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
                 log.lock().unwrap().push(line.clone());
                 let word = line.split(' ').nth(1).unwrap_or_default();
                 let reply = match line.split(' ').next().unwrap_or_default() {
-                    "f" => "14236000\n".into(),
+                    "f" => format!("{}\n", radio.dial),
                     "m" => format!("{}\n2400\n", radio.mode),
                     "t" => "0\n".into(),
                     "s" if radio.split => "1\nVFOB\n".into(),
@@ -453,6 +455,8 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
                         radio.takes(asks * radio.answer);
                         if word_of == "M" {
                             radio.mode = word.into();
+                        } else if let Ok(hz) = word.parse::<f64>() {
+                            radio.dial = hz as u64;
                         }
                         "RPRT 0\n".into()
                     }
@@ -556,6 +560,54 @@ fn a_mode_picked_at_the_radio_is_taken_back_before_the_key() {
             assert!(!s.rig.keyed);
         }
     }
+}
+
+/// ⛔ A General on 3.800, where LSB would leave their segment: the radio's own word opens it at the
+/// next read of its mode, and holds it for a whole over, before which DATA is written as before every
+/// key. With the radio on LSB nothing keys, and a hand on it that Nexus has not read yet is taken back.
+#[test]
+fn at_an_edge_a_press_goes_by_the_mode_the_radio_reports() {
+    let (mut s, panel) = Scene::with_a_panel(true);
+    // The mode is read on every fourth poll, so three seconds apart.
+    let a_read = (4.0 * RIG_POLL_MS / 20.0) as usize + 10;
+    let refused = |s: &Scene| {
+        let shown = s.eng(|e| e.snapshot().freedv_native.unwrap());
+        shown.refusal == Some(tempo_app::freedv_native::FreedvTxRefusal::Licence)
+    };
+    s.eng(|e| {
+        e.set_license_class("general");
+        e.set_frequency(3.800, "80m", "USB");
+    });
+    s.tick();
+    assert!(refused(&s), "the radio has not answered since");
+    s.ticks(a_read);
+    assert_eq!(panel.lock().unwrap().dial, 3_800_000, "premise");
+    assert!(!refused(&s), "it is on USB");
+    for unread in [false, true] {
+        if unread {
+            panel.lock().unwrap().mode = "LSB".into();
+        }
+        s.eng(|e| e.set_ptt(true));
+        s.ticks(30);
+        assert!(s.rig.keyed, "unread {unread}");
+        s.ticks(120);
+        assert!(s.rig.keyed, "the whole over, unread {unread}");
+        s.release();
+        s.ticks(60);
+        assert!(!s.rig.keyed);
+        let keyed_in = std::mem::take(&mut panel.lock().unwrap().keyed_in);
+        assert_eq!(keyed_in, ["PKTUSB"], "unread {unread}");
+    }
+    panel.lock().unwrap().mode = "LSB".into();
+    s.ticks(a_read);
+    assert!(refused(&s), "the radio is on LSB");
+    s.eng(|e| e.set_ptt(true));
+    s.ticks(60);
+    assert!(!s.rig.keyed && panel.lock().unwrap().keyed_in.is_empty());
+    s.release();
+    panel.lock().unwrap().mode = "PKTUSB".into();
+    s.ticks(a_read);
+    assert!(!refused(&s), "and back");
 }
 
 /// Plain voice from the computer microphone: a mode picked at the radio stands, as it always did.

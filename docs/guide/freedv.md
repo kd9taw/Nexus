@@ -300,7 +300,7 @@ Below 10 MHz the two versions show different dials for the same place: 3.0 uses 
 |---|---|---|---|
 | 160 m | 1.867 | 1.870 LSB | Europe, Africa and the rest of Region 1: only if your country allows 160 m above 1.850 |
 | 80 m | 3.622, 3.640, 3.690, 3.694 | 3.625, 3.643, 3.693, 3.697 LSB | US: Extra class only |
-| 80 m | 3.800 | 3.803 LSB | **Not in Europe, Africa and the rest of Region 1: 80 m ends at 3.800 there, and this signal is above it, with 3.0 and with 2.4.** US: Advanced and Extra; with 2.4 also General |
+| 80 m | 3.800 | 3.803 LSB | **Not in Europe, Africa and the rest of Region 1: 80 m ends at 3.800 there, and this signal is above it, with 3.0 and with 2.4.** US: Advanced and Extra; General with 2.4, and with RADEV2 in Nexus |
 | 60 m | 5.4035 | 5.4035 USB | the US channel centered on 5405.0 kHz; above the worldwide 60 m band |
 | 60 m | 5.3685 | 5.3685 USB | not a US channel; above the worldwide 60 m band |
 | 40 m | 7.174 | 7.177 LSB | US: Advanced and Extra; Nexus refuses a General here |
@@ -328,6 +328,15 @@ on none of the 80 m channels. Phone for a General begins at 7.175 and at 3.800. 
 where in the sideband a program puts its audio, so it counts from the dial, and 7.174 is below the
 edge. On 3.800 it also counts the LSB side, which Phone normally uses there, and that reaches below
 the edge. On 80 m, tune a little higher, to 3.803 or above, with a station you have agreed it with.
+
+**RADEV2 in Nexus is checked on USB alone,** the side it is always sent on, so a General may use it from
+3.800 and from 7.175 up, 3.800 itself included. An Advanced gains the 3 kHz above 3.700 and 7.125, an
+Extra those above 3.600 and 7.125, and all three those above 1.800. For this your radio has to tell Nexus
+over CAT that it is on USB. Until it has, for up to about 3 seconds after each change of frequency in Nexus, and
+all the time with a radio that does not report its mode, Nexus checks LSB as well, as it does in USB. It
+also does so in a split and while the second receiver of a radio is selected. If the radio stands on
+LSB, Nexus checks that side, on every band: PTT is refused near the lower edge of your segment, and
+everywhere on 60 m, where the US allows only USB.
 
 **If you came from 2.4:** the first start of FreeDV 3.0 moves the frequencies you had saved in it
 below 10 MHz (except 60 m) down 3 kHz, once. A FreeDV frequency you starred in Nexus as LSB stays as

@@ -12,8 +12,10 @@
 //! what is really set. Any other pick of a mode ends it, and so does a tune to where the radio is
 //! put in FM. A change of band or radio does not.
 
-use super::{DialResidency, Engine, TxOwner};
-use crate::bandplan::{freedv_band_plan, freedv_channel_there, is_us_callsign, FreedvChannelThere};
+use super::{DialResidency, Engine, Readback, TxFreqVerdict, TxOwner};
+use crate::bandplan::{
+    freedv_band_plan, freedv_channel_there, is_us_callsign, phone_is_lsb, FreedvChannelThere,
+};
 use crate::freedv_native::{FreedvChannelDto, FreedvChannelLock, FreedvTxRefusal};
 use crate::privileges::phone_home;
 use crate::settings::{LicenseClass, OperatingMode};
@@ -167,10 +169,32 @@ impl Engine {
         om == OperatingMode::Phone && self.freedv_native.selected()
     }
 
-    /// The license covers an upper-sideband voice signal on `mhz`, by the transmit gate's own answer.
+    /// ⛔ The side of the dial the RADIO says it is on (`true`: below it), which the license check of
+    /// RADEV2 judges in place of the band's own ([`Engine::emission_allowed`]). RADEV2 is sent on USB
+    /// on every band, so below 10 MHz the band's own side is not where it goes out.
+    ///
+    /// Never Nexus's own word: a radio that stands on LSB sends below the dial, whatever it was told.
+    /// `None`, and the check is that of every other voice: outside RADEV2, while the radio has not
+    /// said its mode since Nexus last set it, where it names no single side, and where it may transmit
+    /// on another dial (a split, its other receiver), whose mode it does not say.
+    pub(super) fn radev2_side_read(&self) -> Option<bool> {
+        let said = self.freedv_transmits()
+            && self.rig_mode.is_some()
+            && matches!(self.tx_freq_verdict(), TxFreqVerdict::Simplex(_))
+            && self.other_dials().is_empty();
+        match self.readback_emission() {
+            Some(Readback::Side(lsb)) if said => Some(lsb),
+            _ => None,
+        }
+    }
+
+    /// The license covers an upper-sideband voice signal on `mhz`, as the transmit gate will judge it
+    /// with the radio on USB there ([`Engine::radev2_side_read`]). On a radio that never says its mode
+    /// the gate checks the band's own side too, and so does this.
     /// A Novice and a Technician are held to analog voice on 10 m.
     pub(super) fn radev2_licensed(&self, mhz: f64) -> bool {
-        self.emission_allowed(OperatingMode::Phone, mhz, "USB")
+        let lsb_too = self.gate_rig_mode.is_none() && phone_is_lsb(mhz);
+        (!lsb_too || self.phone_emission_allowed(mhz, "LSB"))
             && self.phone_emission_allowed(mhz, "USB")
             && !crate::privileges::cw_and_ssb_voice_only(self.settings.license_class, mhz)
     }

@@ -237,6 +237,9 @@ mod phone_usb_only_tests;
 /// A contest picked while Contest mode is on, switched on Save exactly as off-and-on switches it.
 #[cfg(test)]
 mod pick_switch_tests;
+/// RADEV2 is judged on the sideband it is sent on, by the radio's own word.
+#[cfg(test)]
+mod radev2_side_tests;
 /// Test CAT for a radio that is not the one in use: a read-only look through the radio monitor.
 pub mod radio_probe;
 mod radio_requests;
@@ -13963,10 +13966,13 @@ impl Engine {
             Some(sb) => sb,
             None => self.band_pick_default(band, om).map(|(_, sb)| sb)?,
         };
-        (self.emission_allowed(om, dial, &sideband)
+        let licensed = match self.radev2_in(om) {
+            true => self.radev2_licensed(dial),
+            false => self.emission_allowed(om, dial, &sideband),
+        };
+        (licensed
             && self.recall_fits_the_radio(band, om, dial)
-            && self.recall_fits_the_ft_window(band, om, dial)
-            && (!self.radev2_in(om) || self.radev2_licensed(dial)))
+            && self.recall_fits_the_ft_window(band, om, dial))
         .then_some((dial, sideband))
     }
 
@@ -38867,7 +38873,9 @@ contact yourself."
     /// sides of the carrier: USB at the very bottom of a General's 40 m segment stays refused,
     /// exactly as before, although its own passband is legal. That is the cost of this fix only
     /// ever refusing more than before; dropping the convention term for a pick is a separate
-    /// decision, not a defect. Digital pays the same cost: a data uplink whose commanded side is
+    /// decision, not a defect. It was made for RADEV2 alone (operator, 2027-01-01), and there on
+    /// the radio's word, not on the pick ([`Self::radev2_side_read`]).
+    /// Digital pays the same cost: a data uplink whose commanded side is
     /// legal stays refused where its stored side is not.
     ///
     /// ⭐ AND IN KEYBOARD AND RTTY, the other two sections that key a soundcard signal beside the
@@ -38992,7 +39000,11 @@ contact yourself."
                 // recall — both follow a band change, which drops the cockpit's pick — and the
                 // key-time gate judges the mode the rig is actually in on top of it
                 // (`emission_in_use_allowed`).
-                let lsb = crate::bandplan::phone_is_lsb(dial);
+                // ⛔ For RADEV2 it is the side the radio says it is on, not the convention's: below
+                // 10 MHz that is a side it is never sent on (`radev2_side_read`).
+                let lsb = self
+                    .radev2_side_read()
+                    .unwrap_or_else(|| crate::bandplan::phone_is_lsb(dial));
                 self.phone_emission_allowed(dial, if lsb { "LSB" } else { "USB" })
             }
             // CW: the carrier sits at the dial.

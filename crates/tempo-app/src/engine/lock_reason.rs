@@ -14,7 +14,8 @@
 //! screen keeps its general sentence.
 //!
 //! The gate judges more than the signal that goes out (below 10 MHz a USB over on the LSB side
-//! too). Where only that is past the edge, the reason says so ([`TxLockReason::also`]).
+//! too, but RADEV2 on the side the radio says it is on, [`Engine::radev2_side_read`]). Where only
+//! that is past the edge, the reason says so ([`TxLockReason::also`]).
 //!
 //! `None` too wherever another reason has its own words (a connection, a dial the radio has not
 //! confirmed, another receiver, a remembered XIT, 60 m's USB rule, 10 m's single-sideband rule, a
@@ -131,8 +132,12 @@ impl Engine {
                     Some(lsb) => vec![*lsb],
                     None => vec![true, false],
                 });
+                // RADEV2 goes out on the side the radio says, whatever it was told.
+                let read = self.radev2_side_read();
                 Judged {
-                    sent: sides.map(|lsb| side(lsb, voice)).collect(),
+                    sent: (read.into_iter().chain(sides))
+                        .map(|lsb| side(lsb, voice))
+                        .collect(),
                     checked: vec![side(phone_is_lsb(carrier), voice)],
                 }
             }

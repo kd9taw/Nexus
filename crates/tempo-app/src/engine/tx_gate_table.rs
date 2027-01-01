@@ -1320,7 +1320,8 @@ fn the_transmit_gate_judges_freedv_as_phone_on_the_upper_sideband() {
         ("general", 14.200, "20m", false),
         ("extra", 14.200, "20m", true),
         // Phone's gate asks for the band's own sideband too, below the dial on 40 m: at 7.177 that
-        // is outside a General's part, though the signal above the dial is not.
+        // is outside a General's part, though the signal above the dial is not. So it is while the
+        // radio, as here, has not said that it is on USB (`radev2_side_tests`).
         ("general", 7.177, "40m", false),
         ("general", 7.180, "40m", true),
         ("extra", 7.174, "40m", true),
