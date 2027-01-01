@@ -3328,9 +3328,19 @@ export function MapView({
         marks.push({ x: xy[0], y: xy[1], r: r + (rarityInk(s.gridRarity) ? (ringed ? 5.6 : 3.1) : ringed ? 3.5 : 0.5) * ms })
         ctx.beginPath()
         ctx.arc(xy[0], xy[1], r, 0, Math.PI * 2)
-        ctx.fillStyle = fill
+        // "Confirm" is gray, as heard and worked are, so its shape tells it: an open ring with a dark middle.
+        const open = byNeed && need === 'Confirm'
+        ctx.fillStyle = open ? MARKER_HALO : fill
         ctx.fill()
         haloStroke(fit.k)
+        if (open) {
+          const lw = Math.max(1.2, 1.6 * ms * fit.k)
+          ctx.beginPath()
+          ctx.arc(xy[0], xy[1], r - lw / 2, 0, Math.PI * 2)
+          ctx.strokeStyle = fill
+          ctx.lineWidth = lw
+          ctx.stroke()
+        }
         ctx.globalAlpha = layers.stations.opacity * ageF
         if (isHover && !ringed) {
           // Hover ring: "you're on it — click lands here".

@@ -17,7 +17,7 @@ vi.mock('../api', () => ({
   getPotaActivator: vi.fn(async () => ({ calls: [], parks: [] })),
 }))
 
-import { MapView, invalidateCssVarCache } from './MapView'
+import { MARKER_HALO, MapView, invalidateCssVarCache } from './MapView'
 import { needColor } from '../features/mapMarks'
 import { DEFAULT_LAYERS } from '../features/mapLayerTable'
 import type { MapSpot, NeedTag, PropagationSnapshot, Station } from '../types'
@@ -217,6 +217,8 @@ describe('a needed station’s call is written only where there is room, the str
   /** Every seventh of the crowd is needed, in turn for each reason. */
   const TAGS: NeedTag[] = ['NewBand', 'NewMode', 'NewEntity', 'NewZone', 'Confirm', 'NewIota']
   const MANY = Object.fromEntries(round(450).filter((_, i) => i % 7 === 0).map((s, i) => [s.call, TAGS[i % TAGS.length]]))
+  /** The need rings: the rings round a mark, not the one inside a "confirm". */
+  const needRings = (d: Drawn) => d.rings.filter((c) => TAGS.some((t) => needColor(t) === c.ink) && d.discs.some((o) => o.x === c.x && o.y === c.y && o.r < c.r))
   const calls = (d: Drawn) => d.words.filter((w) => /^(K|XE)\d/.test(w.text))
   /** The room a call takes: its letters, 12 px high. */
   const room = (w: Word) => ({ x0: w.x, x1: w.x + LETTER * w.text.length, y0: w.y - 6, y1: w.y + 6 })
@@ -228,11 +230,11 @@ describe('a needed station’s call is written only where there is room, the str
     expect(far.length).toBeGreaterThan(5)
     expect(far.length, 'CONTROL: there was not room for all').toBeLessThan(Object.keys(MANY).length)
     expect(far.flatMap((a, i) => far.slice(i + 1).filter((b) => clash(a, b)).map((b) => `${a.text} on ${b.text}`))).toEqual([])
-    const ringed = m.now().rings.filter((c) => TAGS.some((t) => needColor(t) === c.ink)).length
+    const ringed = needRings(m.now()).length
     expect(ringed).toBe(Object.keys(MANY).length)
     await m.zoomIn(8)
     const near = calls(m.now()).filter((w) => w.x > 0 && w.x < W && w.y > 0 && w.y < H).length
-    const inView = m.now().rings.filter((c) => TAGS.some((t) => needColor(t) === c.ink) && c.x > 0 && c.x < W && c.y > 0 && c.y < H).length
+    const inView = needRings(m.now()).filter((c) => c.x > 0 && c.x < W && c.y > 0 && c.y < H).length
     expect(near / inView).toBeGreaterThan(far.length / ringed)
   })
 
@@ -335,5 +337,38 @@ describe('stations that share one point (every station of a square stands on its
     const box = (w: Word) => ({ x0: w.x, x1: w.x + LETTER * w.text.length, y0: w.y - 4, y1: w.y + 4 })
     const on = words.flatMap((a, i) => words.slice(i + 1).filter((b) => ((p, q) => p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1)(box(a), box(b))).map((b) => `${a.text} on ${b.text}`))
     expect(on).toEqual([])
+  })
+})
+
+describe('"confirm" is gray, as heard and worked are: its shape tells it', () => {
+  const trio = (snr: number) => [at('K1CONF', 'EM48', { snr }), at('K1HRD', 'EN61', { snr }), at('K1WKD', 'EM59', { snr, worked: true })]
+  const needs: Record<string, NeedTag> = { K1CONF: 'Confirm' }
+  /** Each mark without its hue: how large its disc is, and whether a dark middle stands in a ring of another ink inside it. */
+  const shapes = (d: Drawn) =>
+    d.discs.filter((c) => c.alpha > 0 && [...PLAIN, INK['--text-faint'], MARKER_HALO, needColor('Confirm')].includes(c.ink) && Math.hypot(c.x - W / 2, c.y - H / 2) > 8)
+      .map((c) => ({ r: c.r, open: c.ink === MARKER_HALO && d.rings.some((o) => o.x === c.x && o.y === c.y && o.ink !== MARKER_HALO && o.r < c.r) }))
+
+  it('an open ring as large as it was filled, at every strength, and no other mark is open', async () => {
+    for (const [snr, r] of [[-10, 7.5], [-20, 6.5], [-30, 5.5]]) {
+      const d = (await map(trio(snr), { needs })).now()
+      expect(shapes(d).filter((s) => s.open)).toEqual([{ r, open: true }])
+      expect(shapes(d).filter((s) => !s.open)).toHaveLength(2)
+      // The ring inside it and the need ring round it, both in its own gray; nothing of it is filled with that gray.
+      const ink = needColor('Confirm')!
+      expect(d.discs.filter((c) => c.ink === ink)).toEqual([])
+      expect(d.rings.filter((c) => c.ink === ink).map((c) => c.r > r)).toEqual([false, true])
+      cleanup()
+    }
+  })
+
+  it('in a crowd too, and with the station selected', async () => {
+    const d = (await map([...round(450), at('K1CONF', 'EK09')], { needs, selectedCall: 'K1CONF' })).now()
+    expect(shapes(d).filter((s) => s.open).map((s) => s.r)).toEqual([2.8])
+  })
+
+  it('by signal it is filled, in its signal’s color, as every station is', async () => {
+    const m = await map(trio(-10), { needs })
+    await act(async () => void fireEvent.click(m.r.getByRole('button', { name: 'Signal' })))
+    expect(shapes(m.now())).toEqual([5, 5, 5].map((r) => ({ r, open: false })))
   })
 })
