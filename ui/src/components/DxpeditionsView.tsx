@@ -99,6 +99,17 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
     setAlarmLead(call, leadMin)
     setAlarms(alarmMap())
   }
+  // Changed in another window: drawn here too, or the next press on a star drawn off would take it away.
+  useEffect(() => {
+    if (observation) return
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key?.startsWith('nexus.dxped.')) return
+      setChased(chasingSet())
+      setAlarms(alarmMap())
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [observation])
 
   // The clock the rows count from: a minute is fine for "opens in 3 h 29 m".
   const [nowUnix, setNowUnix] = useState(() => Math.floor(Date.now() / 1000))
