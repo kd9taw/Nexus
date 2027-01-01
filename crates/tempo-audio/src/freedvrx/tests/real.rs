@@ -5,7 +5,7 @@
 //! may stand still for a second: what a station has to say is waited for, never a moment for it set.
 
 use super::*;
-use crate::freedv_proc::protocol::SPEECH_SAMPLES;
+use crate::freedv_proc::{protocol::SPEECH_SAMPLES, tests::unanswered};
 use crate::rxdsp::RxDsp;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -457,18 +457,16 @@ fn voice_after(meter: f32, over: &[f32], stands: std::ops::Range<usize>) -> (Vec
             heard.extend(s.heard());
             continue;
         }
-        rx.step(now, ZERO);
-        let asked = Instant::now();
-        while rx.station.asked_since.is_some() {
-            assert!(asked.elapsed() < PATIENCE, "no answer");
-            // More of it goes with the next step, which in Nexus is as long after this one.
-            let more = rx.waiting.len() >= PIECE;
-            std::thread::sleep(if more {
-                POLL
-            } else {
-                Duration::from_micros(200)
-            });
+        // The next step takes the answers. All of them have to be there: no clock waits for the program
+        // here, so one that is behind stays behind, and the speaker skips voice long after the loss, when
+        // it catches up a little.
+        for now in [now, now + POLL] {
             rx.step(now, ZERO);
+            let asked = Instant::now();
+            while unanswered(&rx.proc) > 0 {
+                assert!(asked.elapsed() < PATIENCE, "no answer");
+                std::thread::sleep(Duration::from_micros(200));
+            }
         }
         heard.extend(s.heard());
     }
