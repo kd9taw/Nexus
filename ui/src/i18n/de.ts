@@ -7644,6 +7644,7 @@ export const DE: PartialCatalog = {
   "settings.digital.stationPowerWithAmp.hint": "Für dieses Funkgerät. Die gemessene Leistung ist der höchste Wert Ihres letzten Durchgangs: Bei SSB schwankt sie mit Ihrer Stimme, und hinter einer Endstufe, die Nexus nicht lesen kann (etwa einer Icom IC-PW2), ist sie nur die Ansteuerleistung. Mit „Meine Stationsleistung“ loggen Verbindungen stattdessen die Stationsleistung oben; solange das Feld leer ist, die gemessene. Nur fürs Log: Leistung und Tastung bleiben unverändert.",
   "settings.digital.loggedPower.measured": "Gemessen",
   "settings.digital.loggedPower.station": "Meine Stationsleistung",
+  "settings.digital.loggedPower.noStation": "Bis Sie oben Ihre Stationsleistung eintragen, wird die gemessene Leistung geloggt.",
   "settings.digital.stationPower.label": "Stationsleistung (W)",
   "settings.digital.stationPower.hint": "Ihre Sendeleistung in Watt — wird bei jedem Kontakt als dessen Leistung geloggt (ADIF TX_PWR) und schaltet die Journey-Leistungen für Meilen pro Watt und QRP frei. Leer lassen, wenn unbekannt.",
   "settings.digital.units.label": "Einheiten",

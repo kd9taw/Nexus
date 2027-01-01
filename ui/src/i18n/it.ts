@@ -10816,6 +10816,7 @@ export const IT: PartialCatalog = {
   "settings.digital.stationPowerWithAmp.hint": "Per questa radio. La potenza misurata è la più alta del tuo ultimo passaggio: in SSB sale e scende con la voce, e dietro un amplificatore che Nexus non può leggere (un Icom IC-PW2, ad esempio) è solo il pilotaggio. Scegli La mia potenza di stazione e i collegamenti registrano invece la potenza della stazione qui sopra; finché quella casella è vuota registrano quella misurata. Solo per il log: potenza e manipolazione non cambiano.",
   "settings.digital.loggedPower.measured": "Misurata",
   "settings.digital.loggedPower.station": "La mia potenza di stazione",
+  "settings.digital.loggedPower.noStation": "Finché non inserisci qui sopra la potenza della tua stazione, viene registrata la potenza misurata.",
   "settings.digital.stationPower.label": "Potenza della stazione (W)",
   "settings.digital.stationPower.hint": "La tua potenza di trasmissione in watt: registrata su ogni collegamento come sua potenza (ADIF TX_PWR), e sblocca i traguardi Viaggio di miglia per watt e QRP. Lascia vuoto se non la conosci.",
   "settings.digital.units.label": "Unità",

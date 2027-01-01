@@ -816,6 +816,14 @@ export function SettingsRotatorAmpLimits({
                   <option value="measured">{t('settings.digital.loggedPower.measured')}</option>
                   <option value="station">{t('settings.digital.loggedPower.station')}</option>
                 </select>
+                {/* With no Station power the engine logs the measured figure (`log_power_now`). Its place is kept
+                    while it does not show, so picking an entry moves nothing on the page. */}
+                <span
+                  className="settings-hint"
+                  style={{ visibility: form.logStationPowerWithAmp && !((form.stationPowerW ?? 0) > 0) ? undefined : 'hidden' }}
+                >
+                  {t('settings.digital.loggedPower.noStation')}
+                </span>
                 <Help k="settings.digital.stationPowerWithAmp.hint" />
               </SettingsField>
             </div>

@@ -1062,7 +1062,8 @@ configures each one on its own radio, and the pane follows the radio you are on.
   where nothing was measured. **My Station power** logs the Station power every time. Pick it
   on SSB, where the measured figure goes up and down with your voice, and behind an amplifier
   Nexus can't read, where the radio measures only its drive. While Station power is blank, the
-  measured power is logged either way. It is kept for each radio and changes only the log.
+  measured power is logged either way; with **My Station power** picked, a line under the list
+  says so. It is kept for each radio and changes only the log.
 
 ---
 

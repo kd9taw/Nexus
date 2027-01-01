@@ -10333,6 +10333,7 @@ export const ZH: PartialCatalog = {
   "settings.digital.stationPowerWithAmp.hint": "针对这部电台。测得的功率是你上一次发射中的最高值：SSB 时它随话音起伏，而在 Nexus 无法读取的功放（例如 Icom IC-PW2）之后，它只是激励功率。选择“我的台站功率”后，通联改为记录上面的台站功率；该栏留空时仍记录测得的功率。仅影响日志：功率和键控不变。",
   "settings.digital.loggedPower.measured": "测得的功率",
   "settings.digital.loggedPower.station": "我的台站功率",
+  "settings.digital.loggedPower.noStation": "在上面填写台站功率之前，记录的是测得的功率。",
   "settings.digital.stationPower.label": "台站功率（W）",
   "settings.digital.stationPower.hint": "你的发射功率（瓦）— 会作为功率记录到每次联络（ADIF TX_PWR），并解锁“旅程”中的每瓦英里数与 QRP 成就。不知道可留空。",
   "settings.digital.units.label": "单位",

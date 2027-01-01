@@ -8905,6 +8905,7 @@ export const FR: PartialCatalog = {
   "settings.digital.stationPowerWithAmp.hint": "Pour cette radio. La puissance mesurée est la plus haute de votre dernier passage : en SSB elle varie avec votre voix, et derrière un amplificateur que Nexus ne peut pas lire (un Icom IC-PW2, par exemple) ce n'est que l'excitation. Choisissez Ma puissance de station et les contacts enregistrent la puissance de la station ci-dessus ; tant que cette case est vide, ils enregistrent la puissance mesurée. Journal seulement : la puissance et la manipulation ne changent pas.",
   "settings.digital.loggedPower.measured": "Mesurée",
   "settings.digital.loggedPower.station": "Ma puissance de station",
+  "settings.digital.loggedPower.noStation": "Tant que vous n'avez pas saisi la puissance de votre station ci-dessus, la puissance mesurée est enregistrée.",
   "settings.digital.stationPower.label": "Puissance de la station (W)",
   "settings.digital.units.auto": "Automatique (selon le système)",
   "settings.digital.units.hint": "Distances, température et vitesse du vent. Automatique suit la région de votre système d'exploitation. S'applique immédiatement partout dans l'application.",

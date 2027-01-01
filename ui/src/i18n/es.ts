@@ -8905,6 +8905,7 @@ export const ES: PartialCatalog = {
   "settings.digital.stationPowerWithAmp.hint": "Para este equipo. La potencia medida es la más alta de tu última transmisión: en SSB sube y baja con tu voz, y detrás de un amplificador que Nexus no puede leer (un Icom IC-PW2, por ejemplo) es solo la excitación. Elige Mi potencia de estación y los contactos registran la potencia de la estación de arriba; mientras esa casilla esté vacía, registran la medida. Solo afecta al registro: la potencia y la manipulación no cambian.",
   "settings.digital.loggedPower.measured": "Medida",
   "settings.digital.loggedPower.station": "Mi potencia de estación",
+  "settings.digital.loggedPower.noStation": "Hasta que escribas arriba la potencia de tu estación, se registra la potencia medida.",
   "settings.digital.stationPower.label": "Potencia de la estación (W)",
   "settings.digital.units.auto": "Automático (del sistema)",
   "settings.digital.units.hint": "Distancias, temperatura y velocidad del viento. Automático sigue la región de tu sistema operativo. Se aplica al instante en toda la aplicación.",

@@ -267,6 +267,26 @@ describe('ordinary settings', () => {
     expect(station.logStationPowerWithAmp).toBe(false)
   })
 
+  // The engine logs the measured figure while there is no Station power to log: the page says so, where the list is.
+  it('says that the measured power is logged while My Station power is picked and there is none', async () => {
+    openOn({ stationPowerW: null }, 'amplifier')
+    const pick = (await screen.findByRole('combobox', { name: 'Power logged with each contact' })) as HTMLSelectElement
+    // Drawn all the time, so its coming and going moves nothing on the page.
+    const line = screen.getByText('Until you enter your Station power above, the measured power is logged.')
+    const shown = () => getComputedStyle(line).visibility !== 'hidden'
+    expect(pick.nextElementSibling).toBe(line)
+    expect(shown()).toBe(false)
+    fireEvent.change(pick, { target: { value: 'station' } })
+    expect(shown()).toBe(true)
+    const watts = screen.getByLabelText('Station power (W)')
+    fireEvent.change(watts, { target: { value: '200' } })
+    expect(shown()).toBe(false)
+    fireEvent.change(watts, { target: { value: '0' } }) // which the engine takes for none
+    expect(shown()).toBe(true)
+    fireEvent.change(pick, { target: { value: 'measured' } })
+    expect(shown()).toBe(false)
+  })
+
   it('an antenna gain kept from the old RX box shows, says so, and becomes a typed gain only by typing', async () => {
     openOn({ antRxGainDbi: 6 })
     await openTab('antenna')

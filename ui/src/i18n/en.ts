@@ -10822,6 +10822,7 @@ export const EN = {
   'settings.digital.stationPowerWithAmp.hint': "For this radio. The measured power is the highest your last over showed, so on SSB it goes up and down with your voice, and behind an amplifier Nexus can't read (an Icom IC-PW2, say) it is only the radio's drive. Pick My Station power and contacts log the Station power above instead; while that box is blank they log the measured power. Logging only: your power and keying are unchanged.",
   'settings.digital.loggedPower.measured': 'Measured',
   'settings.digital.loggedPower.station': 'My Station power',
+  'settings.digital.loggedPower.noStation': 'Until you enter your Station power above, the measured power is logged.',
   'settings.digital.stationPower.label': 'Station power (W)',
   'settings.digital.stationPower.hint':
     'Your transmit power in watts — logged on every contact as its power (ADIF TX_PWR), and unlocks the Journey miles-per-watt & QRP feats. Leave blank if unknown.',

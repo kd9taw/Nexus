@@ -6909,6 +6909,7 @@ export const JA: PartialCatalog = {
   "settings.digital.stationPowerWithAmp.hint": "この無線機の設定です。測定値は直前の送信で最も高かった出力です。SSBでは声に合わせて上下し、Nexusが読めないアンプ（Icom IC-PW2など）の後ろではドライブ出力にすぎません。「自局の出力」を選ぶと、交信には上の局の出力が記録されます。その欄が空欄の間は測定値を記録します。ログのみの設定で、出力やキーイングは変わりません。",
   "settings.digital.loggedPower.measured": "測定値",
   "settings.digital.loggedPower.station": "自局の出力",
+  "settings.digital.loggedPower.noStation": "上の「局の出力」を入力するまでは、測定値が記録されます。",
   "settings.digital.stationPower.label": "局の出力 (W)",
   "settings.digital.stationPower.hint": "ワット単位の送信出力です。各交信の送信出力（ADIF TX_PWR）として記録され、Journeyのmiles-per-watt実績とQRP実績の解除にも使われます。不明な場合は空欄のままにしてください。",
   "settings.digital.units.label": "単位",
