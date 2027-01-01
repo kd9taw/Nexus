@@ -348,7 +348,10 @@ switch it on. The log line stands to their right.*
 - **■ TX OFF — CLICK TO ENABLE**: transmit is switched off (Stop TX, the TX watchdog or a logging program's halt turns it off). One click switches it back on; then hold to talk.
 - **PUSH TO TALK**: hold it to transmit.
 - **ON AIR — release to stop**: you are transmitting.
-- **🔒 TX LOCKED**: this frequency or mode is outside your license privileges, and nothing keys.
+- **🔒 TX LOCKED**: you may not transmit here, and nothing keys. Point at it, or press Space, for
+  the reason. With a US license class set it says whether it is the mode, the band or your class,
+  and the way out: an Extra on 7.1136 MHz reads "CW and digital only on this frequency. Phone
+  starts at 7.125."
 
 **Lock** makes PTT hands-free: click once to key, again to unkey.
 

@@ -1,7 +1,74 @@
-import type { AppSnapshot } from '../types'
+import type { AppSnapshot, TxLockReason } from '../types'
 import { t } from '../i18n'
 
-/** The words for a TX lock that is not about the dial shown. The satellite picked only sends
+/** 7.125, 14.150, 5.3515: kilohertz always, a fourth place only where it says something. */
+const mhzWords = (mhz: number) => mhz.toFixed(4).replace(/0$/, '')
+
+const MODE = { cw: 'txLock.mode.cw', digital: 'txLock.mode.digital', phone: 'txLock.mode.phone' } as const
+const CLASS = {
+  novice: 'setup.finish.license.novice',
+  technician: 'setup.finish.license.technician',
+  general: 'setup.finish.license.general',
+  advanced: 'setup.finish.license.advanced',
+  extra: 'setup.finish.license.extra',
+  open: 'setup.finish.license.open',
+} as const
+
+/** What is wrong: nothing to add where the way out says it (`pastAnEdge`). */
+function whyWords(r: TxLockReason, mode: string): string | undefined {
+  switch (r.why) {
+    case 'pastAnEdge':
+      return undefined
+    case 'outsideBands':
+      return t('txLock.why.outside')
+    case 'classTooLow': {
+      const said = { mode, needs: t(CLASS[r.needs ?? 'extra']), class: t(CLASS[r.class]) }
+      return r.needs === 'extra' ? t('txLock.why.classExtra', said) : t('txLock.why.class', said)
+    }
+    case 'wrongMode':
+      switch (r.here.join()) {
+        case 'cw': return t('txLock.why.cwOnly')
+        case 'cw,digital': return t('txLock.why.cwDigitalOnly')
+        case 'cw,phone': return t('txLock.why.cwPhoneOnly')
+        default: return t('txLock.why.notHere', { mode })
+      }
+  }
+}
+
+function wayWords(r: TxLockReason, mode: string): string {
+  const mhz = mhzWords(r.wayMhz ?? 0)
+  const own = { mode, mhz, class: t(CLASS[r.class]) }
+  switch (r.way) {
+    case 'startsAt': return r.why === 'classTooLow' ? t('txLock.way.startsAtFor', own) : t('txLock.way.startsAt', { mode, mhz })
+    case 'endsAt': return r.why === 'classTooLow' ? t('txLock.way.endsAtFor', own) : t('txLock.way.endsAt', { mode, mhz })
+    case 'tuneUp': return t('txLock.way.tuneUp', { mode, mhz })
+    case 'tuneDown': return t('txLock.way.tuneDown', { mode, mhz })
+    case 'sixtyMeters': return t('txLock.way.sixtyMeters')
+    case 'otherBand': return t('txLock.way.otherBand', { mode })
+    case 'pickABand': return t('txLock.way.pickABand')
+  }
+}
+
+/** The license lock in whole sentences: what is wrong and the way out (the engine's `txLockReason`), and first the
+ *  frequency where it is not the dial shown (split, XIT, a repeater's input). */
+function licenseLockWords(radio: AppSnapshot['radio'], r: TxLockReason): string {
+  const mode = t(MODE[r.mode])
+  const on = radio.txEmissionMhz
+  const elsewhere = on != null && Math.abs(on - radio.dialMhz) > 1e-6
+  return [
+    t('txLock.locked'),
+    elsewhere ? t('txLock.transmitsOn', { mhz: mhzWords(on) }) : undefined,
+    whyWords(r, mode),
+    wayWords(r, mode),
+  ]
+    .filter((s) => s !== undefined)
+    .map((s) => s.charAt(0).toUpperCase() + s.slice(1) + (s.endsWith('。') ? '' : ' '))
+    .join('')
+    .trim()
+}
+
+/** The words for every TX lock that has a reason to name; undefined where there is none, and the screen keeps its
+ *  general sentence. Last of them the license (`txLockReason`). Before it, the locks that are not about the dial shown. The satellite picked only sends
  *  (`txSatReceiveOnly`). After a B press the radio has not said that
  *  it transmits on VFO B (`txVfoBUnconfirmed`); or it has not confirmed VFO A (`txVfoAUnconfirmed`) or the split
  *  behind it (`txSplitUnconfirmed`), which may be with B never pressed. A radio on a memory channel does not say
@@ -9,8 +76,7 @@ import { t } from '../i18n'
  *  (`txSatUplinkMissing`), or was refused (`txSatUplinkRefused`). A radio left with XIT on may have lost it since (`txXitRemembered`).
  *  A Doppler method for the Moon steers the receiver alone (`moonSteer`).
  *  Else it is another dial than the one shown (`txOtherDial`):
- *  the radio may transmit on it while the operator listens on the other receiver. Undefined where
- *  that is not the reason. Never blames the licence for a dial the radio has not told Nexus. */
+ *  the radio may transmit on it while the operator listens on the other receiver. Never blames the licence for a dial the radio has not told Nexus. */
 export function txOtherDialWords(radio: AppSnapshot['radio']): string | undefined {
   if (radio.txSatReceiveOnly) return t('txLock.satReceiveOnly')
   if (radio.moonSteer && radio.moonSteer.method !== 'none') return t('txLock.moon')
@@ -22,7 +88,7 @@ export function txOtherDialWords(radio: AppSnapshot['radio']): string | undefine
   if (radio.txSatUplinkMissing) return t('txLock.satUplink')
   if (radio.txXitRemembered) return t('txLock.rememberedXit')
   const dial = radio.txOtherDial
-  if (!dial) return undefined
+  if (!dial) return radio.txLockReason ? licenseLockWords(radio, radio.txLockReason) : undefined
   if (dial.mhz == null) return t('txLock.mainUnread')
   return t('txLock.otherDial', { receiver: dial.receiver.toUpperCase(), mhz: dial.mhz.toFixed(4) })
 }

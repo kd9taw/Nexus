@@ -197,6 +197,10 @@ mod kept_files_tests;
 /// The cockpit's drive and RX gain survive a later Settings save, and a save of another radio.
 #[cfg(test)]
 mod live_level_tests;
+/// Why the license locks transmit: the mode, the band or the class. Words only, no gate.
+mod lock_reason;
+#[cfg(test)]
+mod lock_reason_tests;
 /// A contact another program logged: its stamps and its uploads, never the log funnel.
 mod log_intake;
 #[cfg(test)]
@@ -40654,6 +40658,7 @@ contact yourself."
         s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
         s.radio.tx_xit_remembered = !s.radio.tx_allowed && self.remembered_xit_refused();
         s.radio.data_mode_refusal = self.data_mode_refusal();
+        s.radio.tx_lock_reason = self.licence_lock_reason();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says
         // what is commanded on a kept FM channel.
         s.radio.fm_channel = self.fm_channel && self.settings.dial_mhz >= 29.0;

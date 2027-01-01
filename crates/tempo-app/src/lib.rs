@@ -419,6 +419,7 @@ impl AppState {
                 tx_sat_uplink_refused: false,
                 tx_xit_remembered: false,
                 data_mode_refusal: None,
+                tx_lock_reason: None,
                 fm_channel: false,
                 tuning: false,
                 tx_watchdog: false,

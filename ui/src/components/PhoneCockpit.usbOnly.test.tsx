@@ -193,6 +193,16 @@ describe('the lock names the rule when the mode is the whole reason', () => {
     expect(setPtt).not.toHaveBeenCalledWith(true)
   })
 
+  it('a lock with a reason says the reason, on the button and in the toast', () => {
+    const txLockReason = { why: 'wrongMode', mode: 'phone', here: ['cw', 'digital'], class: 'extra', needs: null, way: 'startsAt', wayMhz: 7.125 }
+    renderPhone({ dialMhz: 7.1136, band: '40m', txAllowed: false, txLockReason })
+    const why = 'TX locked. CW and digital only on this frequency. Phone starts at 7.125.'
+    expect(ptt().getAttribute('title')).toBe(why)
+    fireEvent.keyDown(window, { code: 'Space' })
+    expect(pushToast).toHaveBeenCalledWith(why, 'info', 3500)
+    expect(setPtt).not.toHaveBeenCalledWith(true)
+  })
+
   it("the connection's own refusal still comes first", () => {
     const why = 'This connection is receive and control only.'
     renderPhone({ txAllowed: false, txRefusal: why, phoneUsbOnly: true, phoneModeRefused: true })

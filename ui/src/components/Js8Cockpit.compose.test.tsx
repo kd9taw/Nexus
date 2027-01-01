@@ -242,6 +242,16 @@ describe('REPLY, SNR, INFO and STATUS', () => {
     expect(box().value).toBe('TNX W1AW HW CPY?')
   })
 
+  it('a send the license lock refuses says the reason', async () => {
+    const txLockReason = { why: 'wrongMode', mode: 'digital', here: ['cw', 'phone'], class: 'extra', needs: null, way: 'endsAt', wayMhz: 14.15 }
+    await renderCockpit({}, { snap: { ...snap, radio: { ...snap.radio, txAllowed: false, txLockReason } } as unknown as AppSnapshot })
+    type(toBox(), 'W1AW')
+    type(box(), 'TNX')
+    await click(q('.js8-reply'))
+    expect(js8Send).not.toHaveBeenCalled()
+    expect(toast.pushToast).toHaveBeenCalledWith(expect.stringContaining('CW and phone only on this frequency. Digital ends at 14.150.'), 'info', 3500)
+  })
+
   it('REPLY replaces every macro it can value and prunes the rest', async () => {
     await renderCockpit({ replyText: '<CALL> DE <MYCALL> <SNR> <TDELTA><FOO>' })
     type(toBox(), 'W1AW')

@@ -585,6 +585,15 @@ describe('right-click, Ctrl+Shift+F-key and Send once', () => {
     expect(pskSend).toHaveBeenCalledTimes(1)
   })
 
+  it('a lock with a reason says the reason', async () => {
+    const why = { why: 'wrongMode', mode: 'digital', here: ['cw', 'phone'], class: 'extra', needs: null, way: 'endsAt', wayMhz: 14.15 }
+    await renderCockpit({ snap: { ...snap, radio: { ...snap.radio, txAllowed: false, txLockReason: why } } as unknown as AppSnapshot })
+    press('F1')
+    await act(async () => {})
+    expect(pskSend).not.toHaveBeenCalled()
+    expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('CW and phone only on this frequency. Digital ends at 14.150.'), 'info', 3500)
+  })
+
   it('Send once is refused exactly where the key is — outside the licence, nothing reaches psk_send, and the draft stays', async () => {
     await renderCockpit({ snap: locked })
     press('F1')

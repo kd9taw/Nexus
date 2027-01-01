@@ -8738,6 +8738,30 @@ export const EN = {
   'txLock.moon': "TX locked — the radio's receiver is following the Moon, and this version steers the receiver only. Set Doppler to None in the Moon panel to transmit.",
   'txLock.satUplink': "TX locked — this satellite's uplink is not set on the radio, so you would transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set the uplink, let the satellite go, or tune away from it. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios.",
   'txLock.satUplinkRefused': "TX locked — the radio did not take this satellite's uplink, so you would transmit on the wrong frequency, usually its downlink. Let the satellite go, or tune away from it. SPLIT on only tries the uplink again. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios. If transmit stays locked then, read the CAT status.",
+  // The license lock, in whole sentences put one after another: 'TX locked.', what is wrong, the way out. `{{mode}}` is
+  // one of the three txLock.mode words and stands as the subject (with its article where the language has one); the
+  // first letter of a sentence is made a capital. `{{class}}` and `{{needs}}` are setup.finish.license.* names.
+  'txLock.locked': 'TX locked.',
+  'txLock.transmitsOn': 'You transmit on {{mhz}} MHz.',
+  'txLock.mode.cw': 'CW',
+  'txLock.mode.digital': 'digital',
+  'txLock.mode.phone': 'phone',
+  'txLock.why.cwOnly': 'CW only on this frequency.',
+  'txLock.why.cwDigitalOnly': 'CW and digital only on this frequency.',
+  'txLock.why.cwPhoneOnly': 'CW and phone only on this frequency.',
+  'txLock.why.notHere': '{{mode}} is not allowed on this frequency.',
+  'txLock.why.outside': 'This frequency is outside the US ham bands.',
+  'txLock.why.class': '{{mode}} on this frequency needs {{needs}} class or higher, and Settings has yours as {{class}}.',
+  'txLock.why.classExtra': '{{mode}} on this frequency needs {{needs}} class, and Settings has yours as {{class}}.',
+  'txLock.way.startsAt': '{{mode}} starts at {{mhz}}.',
+  'txLock.way.endsAt': '{{mode}} ends at {{mhz}}.',
+  'txLock.way.startsAtFor': 'For {{class}}, {{mode}} starts at {{mhz}}.',
+  'txLock.way.endsAtFor': 'For {{class}}, {{mode}} ends at {{mhz}}.',
+  'txLock.way.tuneUp': 'Your signal would reach below {{mhz}}, where {{mode}} starts. Tune up a little.',
+  'txLock.way.tuneDown': 'Your signal would reach above {{mhz}}, where {{mode}} ends. Tune down a little.',
+  'txLock.way.sixtyMeters': 'On 60 m, keep your whole signal on a channel or between 5.3515 and 5.3665.',
+  'txLock.way.otherBand': 'You have no {{mode}} segment on this band. Pick another band.',
+  'txLock.way.pickABand': 'Pick a band.',
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':

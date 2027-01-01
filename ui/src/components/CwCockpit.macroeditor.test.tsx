@@ -268,6 +268,15 @@ describe('Send once', () => {
     expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('may transmit on MAIN, 14.0100 MHz'), 'info', 3500)
   })
 
+  it('a lock with a reason says the reason', async () => {
+    const why = { why: 'classTooLow', mode: 'cw', here: [], class: 'general', needs: 'extra', way: 'startsAt', wayMhz: 14.025 }
+    await renderCockpit(snap({ txAllowed: false, txLockReason: why }))
+    press('F1')
+    await flush()
+    expect(sendCw()).not.toHaveBeenCalled()
+    expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('CW on this frequency needs Amateur Extra class'), 'info', 3500)
+  })
+
   it('is refused exactly where the key is — outside the licence nothing reaches send_cw, and the draft stays', async () => {
     await renderCockpit(snap({ txAllowed: false, txRefusal: 'Outside your privileges here' }))
     press('F1')
