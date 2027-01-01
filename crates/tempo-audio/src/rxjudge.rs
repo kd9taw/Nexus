@@ -80,8 +80,9 @@ impl RxJudge {
     /// loudest sample of any channel as the sound card delivered it, before the gain.
     pub fn hear(&mut self, samples: &[f32], raw_peak: f32, rate: u32) {
         self.gone_ms = 0;
-        self.raw_peak = self.raw_peak.max(raw_peak);
         for &s in samples {
+            // For every block these samples reach into, not only the first.
+            self.raw_peak = self.raw_peak.max(raw_peak);
             self.sum_sq += f64::from(s) * f64::from(s);
             self.peak = self.peak.max(s.abs());
             self.count += 1;
@@ -154,8 +155,10 @@ impl RxJudge {
         };
         RxLevelAdvice {
             state,
+            // The gain is to blame only where it adds something: at x1.0 it cannot go down.
             by_gain: matches!(state, RxLevelState::Clipping | RxLevelState::Loud)
-                && !often(|b| b.raw_peak > LOUD_PEAK_DB),
+                && !often(|b| b.raw_peak > LOUD_PEAK_DB)
+                && often(|b| b.peak > b.raw_peak + 1.0),
         }
     }
 }
@@ -282,6 +285,44 @@ mod tests {
         assert!(got.by_gain);
         // The radio itself too loud: the gain is not what to turn.
         assert!(!after(&noise(75.0, 4.0)).by_gain);
+    }
+
+    /// RX Gain at x1.0 has nothing to turn down, however loud the radio is, and however much audio the
+    /// sound card hands over at a time: 20 ms, or 170 ms, more than one block.
+    #[test]
+    fn with_rx_gain_at_its_lowest_it_is_never_the_gain() {
+        let tone = |db: f32| -> Vec<f32> {
+            let a = 10f32.powf((db + 3.01 - 90.309) / 20.0);
+            (0..8 * RATE).map(|i| a * (i as f32 * 0.7).sin()).collect()
+        };
+        let mut levels: Vec<(f32, Vec<f32>)> = vec![];
+        for db in [70.5, 71.0, 72.0, 73.0, 74.0, 75.0, 78.0, 84.0] {
+            levels.push((db, noise(db, 8.0)));
+        }
+        for db in [71.0, 74.0, 77.0, 80.0, 81.5, 83.0] {
+            levels.push((db, tone(db)));
+        }
+        for (db, audio) in levels {
+            for at_a_time in [240, 2048] {
+                let mut j = RxJudge::default();
+                for tick in audio.chunks(at_a_time) {
+                    j.hear(tick, peak(tick), RATE);
+                    let got = j.verdict();
+                    assert!(!got.by_gain, "{db} dB, {at_a_time} samples at a time");
+                }
+                assert!(matches!(j.verdict().state, Loud | Clipping), "{db} dB");
+            }
+        }
+        // The same levels made by the gain: 20 dB of it over a radio that is not loud.
+        for at_a_time in [240, 2048] {
+            let mut j = RxJudge::default();
+            for tick in noise(53.0, 8.0).chunks(at_a_time) {
+                let gained: Vec<f32> = tick.iter().map(|v| v * 10.0).collect();
+                j.hear(&gained, peak(tick), RATE);
+            }
+            let got = j.verdict();
+            assert_eq!((got.state, got.by_gain), (Loud, true));
+        }
     }
 
     #[test]
