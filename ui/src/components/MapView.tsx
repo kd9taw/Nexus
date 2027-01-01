@@ -47,7 +47,7 @@ import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from '.
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
 import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
-import { drawRarityRing, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
+import { drawRarityRing, markFit, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
@@ -2021,6 +2021,12 @@ export function MapView({
         mid && Number.isFinite(mid[0]) && Number.isFinite(mid[1]) ? { lat: mid[1], lon: mid[0] } : (myQth ?? me)
     }
     const path = geoPath(proj, ctx)
+    // A crowded map fits its stations' marks to their grid squares (features/mapMarks `markFit`); at street scale a
+    // station is its square. The street map is a Mercator: its scale at the middle of the view, not at the equator.
+    const degPx = pxPerDegree(proj) / (kind === 'street' ? Math.cos(((streetView?.center[1] ?? 0) * Math.PI) / 180) : 1)
+    const inFrame = ({ xy: [x, y] }: { xy: [number, number] }) => x >= 0 && y >= 0 && x <= w && y <= h
+    const onScreen = (layers.stations.visible ? placed.filter(inFrame).length : 0) + (layers.liveSpots.visible ? placedSpots.filter(inFrame).length : 0)
+    const fit = markFit(streetScale ? 0 : onScreen, degPx, ms)
     /** One label for an edge line (the aurora edge, the cap edge): at its point nearest the equator
      *  that is on screen, in the line's ink. */
     const edgeLabel = (lines: [number, number][][], text: string, ink: string) => {
@@ -3171,14 +3177,15 @@ export function MapView({
           drawSquare(sq, ink, spotAlpha, sp.call, isSel || isHover)
           continue
         }
-        marks.push({ x: p[0], y: p[1], r: (isSel ? 7 : rarityInk(sp.gridRarity) ? 6.1 : sp.heardMe ? 5 : 3.3) * ms })
+        const r = fit.r((sp.heardMe ? 3.5 : 2.8) * ms)
+        marks.push({ x: p[0], y: p[1], r: isSel ? 7 * ms : rarityInk(sp.gridRarity) ? 6.1 * ms : r + (sp.heardMe ? 1.5 : 0.5) * ms * fit.k })
         ctx.beginPath()
-        ctx.arc(p[0], p[1], (sp.heardMe ? 3.5 : 2.8) * ms, 0, Math.PI * 2)
+        ctx.arc(p[0], p[1], r, 0, Math.PI * 2)
         ctx.fillStyle = sp.heardMe ? GETTING_OUT : bandColor(sp.band)
         ctx.fill()
         // The contrast step that makes a band colour survive whatever it landed on. Drawn on
         // the SAME path as the fill, so the dot keeps its exact radius and hue.
-        haloStroke(1)
+        haloStroke(fit.k)
         // Hover ring: "you're on it — click lands here". Selection gets the
         // louder accent ring + label below.
         if (isHover && !isSel) {
@@ -3201,9 +3208,9 @@ export function MapView({
         }
         if (sp.heardMe) {
           ctx.beginPath()
-          ctx.arc(p[0], p[1], 4.5 * ms, 0, Math.PI * 2)
+          ctx.arc(p[0], p[1], r + ms * fit.k, 0, Math.PI * 2)
           ctx.strokeStyle = GETTING_OUT
-          ctx.lineWidth = 1 * ms
+          ctx.lineWidth = ms * fit.k
           ctx.stroke()
         }
         // Rarity ring: a station transmitting FROM a rare/water grid is a
@@ -3302,7 +3309,8 @@ export function MapView({
         const ageF = presenceFade(s.presence)
         const ringed = (byNeed && nc) || isSel
         // Needed stations are drawn larger so they pop out of the field.
-        const r = (byNeed && nc ? baseR + 2.5 : baseR) * ms
+        const r = byNeed && nc ? fit.r((baseR + 2.5) * ms, true) : fit.r(baseR * ms)
+        const gap = 2.5 * ms * Math.max(0.6, fit.k)
         const fill = byNeed ? (nc ?? (s.worked ? cssVar('--text-faint') : cssVar(v))) : cssVar(v)
         // In Need mode, dim worked-and-not-needed so the ones worth working pop.
         const dim = byNeed && s.worked && !nc ? 0.5 : 1
@@ -3318,12 +3326,12 @@ export function MapView({
         ctx.arc(xy[0], xy[1], r, 0, Math.PI * 2)
         ctx.fillStyle = fill
         ctx.fill()
-        haloStroke(1)
+        haloStroke(fit.k)
         ctx.globalAlpha = layers.stations.opacity * ageF
         if (isHover && !ringed) {
           // Hover ring: "you're on it — click lands here".
           ctx.beginPath()
-          ctx.arc(xy[0], xy[1], r + 2.5 * ms, 0, Math.PI * 2)
+          ctx.arc(xy[0], xy[1], r + gap, 0, Math.PI * 2)
           ctx.strokeStyle = cssVar('--text')
           ctx.lineWidth = 1.2 * ms
           ctx.stroke()
@@ -3331,13 +3339,13 @@ export function MapView({
         if (ringed) {
           // bright ring on the valuable / selected ones
           ctx.beginPath()
-          ctx.arc(xy[0], xy[1], r + 2.5 * ms, 0, Math.PI * 2)
+          ctx.arc(xy[0], xy[1], r + gap, 0, Math.PI * 2)
           ctx.strokeStyle = isSel ? cssVar('--accent') : fill
-          ctx.lineWidth = (isSel ? 2 : 1.25) * ms
+          ctx.lineWidth = (isSel ? 2 : 1.25) * ms * Math.max(0.7, fit.k)
           ctx.stroke()
           // callsign label
           ctx.fillStyle = isSel ? cssVar('--accent') : fill
-          haloText(s.call, xy[0] + r + 4 * ms, xy[1])
+          haloText(s.call, xy[0] + r + gap + 1.5 * ms, xy[1])
         }
         // Rarity ring — a second dashed halo (outside the need ring) for a
         // station in a rare/water-only grid, whatever the color-by mode.

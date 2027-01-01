@@ -47,3 +47,28 @@ export function needColor(tag: NeedTag | undefined): string | null {
 }
 /** The needs, the strongest first: which one a place with several shows. */
 export const NEED_ORDER: readonly NeedTag[] = ['NewEntity', 'NewIota', 'NewZone', 'NewBand', 'NewMode', 'Confirm']
+
+/** HOW LARGE A MARK IS ON A FLAT MAP. Every station of a grid square stands on its middle, so on a crowded map a mark wider
+ *  than its square lies over its neighbors', and a few hundred of them bury the country under them. A quiet map (up to
+ *  80 marks on screen) keeps every mark at its full size; from there to 400 they shrink until the largest fits the
+ *  square with its outline; zooming in gives the square room and the marks their size back. `degPx` is a degree on
+ *  screen, which is a square's height; `s` is the map's marker scale, already in every size given to `r`. */
+export interface MarkFit {
+  /** 0 on a quiet map, 1 on a crowded one. */
+  crowd: number
+  /** What a mark's outline and the gap of its ring are multiplied by. */
+  k: number
+  /** The radius of a mark whose full one is `full`; a needed station's keeps to its square too, but never under 2.8 px. */
+  r: (full: number, needed?: boolean) => number
+}
+export function markFit(onScreen: number, degPx: number, s: number): MarkFit {
+  const crowd = Math.max(0, Math.min(1, (onScreen - 80) / 320))
+  // 11: the largest plain mark (5 px) across, with its 1 px outline. Never under 0.4 of a small map's size, to be seen at all.
+  const share = Math.max(0.4 / s, Math.min(1, degPx / (11 * s)))
+  const k = 1 - crowd * (1 - share)
+  return {
+    crowd,
+    k,
+    r: (full, needed = false) => (needed ? full - crowd * (full - Math.max(2.8, Math.min(full * share, degPx / 2))) : Math.max(1.2, full * k)),
+  }
+}
