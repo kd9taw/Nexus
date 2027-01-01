@@ -707,6 +707,8 @@ describe("where this laptop's club link stands", () => {
     // Nothing is changed by the line itself.
     expect(contestIMoved).not.toHaveBeenCalled()
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Use 3O WI' })))
+    // The line stands until the next snapshot: the second click of a double click sends nothing more.
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Use 3O WI' })))
     expect(vi.mocked(contestIMoved).mock.calls).toEqual([[[['CLASS', '3O'], ['SECTION', 'WI']]]])
     expect(saved).toHaveBeenCalledTimes(1)
   })
@@ -720,6 +722,7 @@ describe("where this laptop's club link stands", () => {
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Use 3O WI' })))
     off()
     expect(said.join()).toContain('is not a fd_sections value')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Use 3O WI' }).disabled).toBe(false)
     expect(saved).not.toHaveBeenCalled()
   })
 
