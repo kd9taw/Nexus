@@ -59,7 +59,7 @@ const asked: string[] = []
 export async function haltTx(): Promise<any> { asked.push('stop'); return snapshot }
 export async function setTune(on: boolean): Promise<any> { asked.push('tune ' + on); return snapshot }
 export async function setPtt(on: boolean): Promise<any> { asked.push('ptt ' + on); return snapshot }
-// The desktop app's own window, for (i) alone: only there is the question about FreeDV stations asked.
+// The desktop app's own window, for (j) alone: only there is the question about FreeDV stations asked.
 export function isTauri(): boolean { return localStorage.getItem('probe.tauri') === '1' }
 let settingsNow: any = settingsFixture
 export async function getSettings(): Promise<any> { return settingsNow }
@@ -498,7 +498,7 @@ try {
     const quiet = await app.settle(c, ROWS)
     await c.evaluate(`localStorage.setItem('probe.freedv', ${JSON.stringify(JSON.stringify(native('call overdue')))})`)
     await sleep(700)
-    check((await app.settle(c, ROWS)).at !== quiet.at, 'control: a line too long for the status line is caught by (j)')
+    check((await app.settle(c, ROWS)).at !== quiet.at, 'control: a line too long for the status line is caught by (i)')
     await plant('.pane-title-long { flex: none !important; flex-wrap: nowrap !important; width: 9em !important }')
     check(/CUT/.test((await app.settle(c, PANE)).title), 'control: a title cut through is caught by (d)')
     await c.close()
