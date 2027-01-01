@@ -65,10 +65,12 @@ import { ALARM_CELL_VIEWS } from './features/alarmCellViews'
 import { keptFileMessage } from './features/keptFiles'
 import { intakeToast } from './features/logIntake'
 import { flexVoiceNeedsDax } from './features/flexDaxNote'
+import { FREEDV_ACTIONS } from './features/freedvActions'
 import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { useCrashReportNotice } from './useCrashReportNotice'
 import { usePlugInMessage } from './usePlugInMessage'
+import { useFreedvListAsk } from './useFreedvListAsk'
 import { isSetUp } from './features/usbDevices'
 import { ReportProblemDialog } from './components/ReportProblemDialog'
 import type { ReportSectionId } from './api'
@@ -3423,6 +3425,12 @@ function App() {
     if (saved) setSettings(await getSettings())
   }, [])
 
+  // Show, on the question about FreeDV stations (useFreedvListAsk). A failed save rejects, which keeps the question.
+  const showFreedvStations = useCallback(async () => {
+    await patchSettings(() => ({ freedvList: true }))
+    setSettings(await getSettings())
+  }, [])
+
   // The Open Spotting Network step's yes (shell/osnRule.ts): the ticked boxes' settings on, saved over the
   // settings as the backend holds them (the patch seam), then read back. Only its Continue with a box
   // ticked calls this; a failed save says so, and they stay off. Answers whether it was saved.
@@ -3819,8 +3827,9 @@ function App() {
     snap?.qso?.cqRunning === true ||
     contactOnAir(snap && { ...snap, qso: null, fieldDay: null }, entryCalls, lastModeScreenRef.current) != null
   const radioSetUp = settings != null && [settings, ...(settings.radios ?? [])].some(isSetUp)
+  const atStation = stationAnswered && launchQuiet && isTauri() && surfaceId() === 'main' && !drivesAnotherStation()
   const pluggedIn = usePlugInMessage({
-    ready: stationAnswered && launchQuiet && isTauri() && surfaceId() === 'main' && !drivesAnotherStation(),
+    ready: atStation,
     busy: txNow || contactNow,
     inSettings: showWizard || wizardSaving || effectiveView === 'settings',
     contest: fdActive || snap?.mode === 'fieldDay',
@@ -3831,6 +3840,15 @@ function App() {
       setWizardAsks(false)
       setShowWizard(true)
     },
+  })
+  // RADEV2 PICKED FOR THE FIRST TIME (useFreedvListAsk): one question, whether Spots shows the FreeDV list's stations.
+  // An unassisted entry takes no such spots, so it is not asked either.
+  useFreedvListAsk({
+    ready: atStation && effectiveView === 'phone',
+    picked: snap?.freedvNative?.selected === true,
+    on: settings?.freedvList === true,
+    busy: txNow || fdActive || snap?.mode === 'fieldDay' || settings?.unassistedMode === true,
+    onShow: showFreedvStations,
   })
   if (!snap) {
     return (
@@ -3984,7 +4002,7 @@ function App() {
     // and mode it is spotted on? If so, Hide worked leaves it alone.
     needAlerts: boardAlerts,
     // The Spot me in the board's head (SpotsSpotMe): the station's mode, which its comment names.
-    spotMe: { section: snap.radio.operatingMode, keyboardMode: snap.radio.keyboardMode, sideband: snap.radio.sideband, tier },
+    spotMe: { section: snap.radio.operatingMode, keyboardMode: snap.radio.keyboardMode, sideband: snap.radio.sideband, tier, radev2: snap.freedvNative?.selected },
   }
   const neededBoard = {
     // Un-gated by MODE FEATURE — the board's own per-mode toggles decide what shows,
@@ -4226,6 +4244,7 @@ function App() {
       pendingWork={pendingWork?.view === 'phone' ? pendingWork : null}
       // FreeDV's listeners are the station computer's own, and this is its window.
       freedvPane
+      freedvActions={FREEDV_ACTIONS}
       onConsumeWork={() => setPendingWork(null)}
       onSnap={setSnap}
       fieldDay={snap.fieldDay}

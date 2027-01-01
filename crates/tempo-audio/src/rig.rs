@@ -1575,6 +1575,38 @@ pub(crate) static DYING: AtomicBool = AtomicBool::new(false);
 /// How long after a CW stop the second one goes out ([`Rig::stop_cw_again`]).
 const CW_STOP_AGAIN: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// What a set's error carries when rigctld answered `RPRT -1` (Hamlib's EINVAL), in the error's own
+/// words.
+#[derive(Debug)]
+struct InvalidArgument(String);
+
+impl std::fmt::Display for InvalidArgument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for InvalidArgument {}
+
+/// Whether `e`, from [`Rig::send_morse`] on a Hamlib rigctld, is the `RPRT -1` Hamlib answers before
+/// it hands the word to the radio's keyer, most often because it reads the radio as not in CW: the
+/// word never left (`rig_send_morse`, Hamlib 4.7.1). ⛔ Not so of Nexus's own daemons, which answer
+/// `RPRT -1` for a lost acknowledgment too: there the word may be on the air.
+pub fn morse_refused_unsent(e: &std::io::Error) -> bool {
+    e.get_ref()
+        .is_some_and(|inner| inner.is::<InvalidArgument>())
+}
+
+/// Why Hamlib refused a CW word ([`Rig::why_morse_refused`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum MorseRefusal {
+    /// Hamlib reads one question's answer as another's, until it is started again.
+    OutOfStep,
+    /// The radio is in this mode, not in CW.
+    NotInCw(String),
+    Unknown,
+}
+
 /// The error of a key Stop TX, TX Off or a change of radio overtook ([`Rig::set_stop_tx`]), with
 /// which: refused before any line moved.
 #[derive(Debug)]
@@ -5012,6 +5044,23 @@ impl Rig {
         self.cw_stop_again = None;
         self.cat(&morse_line(text))
     }
+    /// Why Hamlib refused a CW word with [`morse_refused_unsent`]. Asks the keyer speed, which
+    /// Hamlib never answers from memory: a number means it still reads the radio's own answers, so
+    /// the mode it names is the radio's. Refused (`RPRT -9`, `-8`), it is reading one question's
+    /// answer as another's. Hamlib cannot tell a late answer about another level (`14 xx`) from the
+    /// speed's, so the signal strength (`15 02`) is asked for first and its answer thrown away: one
+    /// that comes late then is no such level. On a PTT's deadline, not a slow link's read window.
+    pub fn why_morse_refused(&mut self) -> MorseRefusal {
+        let _ = self.command_with_deadline("l STRENGTH\n", Some(PTT_DEADLINE_MS));
+        match self.command_with_deadline("l KEYSPD\n", Some(PTT_DEADLINE_MS)) {
+            Ok(reply) if matches!(rprt_code(&reply), Some(-9 | -8)) => MorseRefusal::OutOfStep,
+            Ok(reply) if rprt_code(&reply).is_none() => match self.read_mode_passband().0 {
+                Some(mode) if !mode.starts_with("CW") => MorseRefusal::NotInCw(mode),
+                _ => MorseRefusal::Unknown,
+            },
+            _ => MorseRefusal::Unknown,
+        }
+    }
     /// Abort CW in progress. Newer Hamlib exposes `\stop_morse`; older builds vary by
     /// manufacturer (the WinKeyer path has a reliable Clear-Buffer abort instead).
     /// A stop: written behind any answer a late key still owes, never held back by it
@@ -5079,9 +5128,12 @@ impl Rig {
             // The rig did not answer: the link, as for a dial or a mode, never a refusal.
             Err(rprt_error(line.trim(), reply))
         } else {
-            Err(std::io::Error::other(format!(
-                "rigctld error for {line:?}: {reply:?}"
-            )))
+            let words = format!("rigctld error for {line:?}: {reply:?}");
+            Err(if rprt_code(reply) == Some(-1) {
+                std::io::Error::other(InvalidArgument(words))
+            } else {
+                std::io::Error::other(words)
+            })
         }
     }
 }

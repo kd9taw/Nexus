@@ -76,7 +76,8 @@ and a split stay as they are. Three cases differ. On a repeater, an APRS channel
 that Nexus tuned for you, it brings back your own frequency on that band. If you gave the band
 to another of your radios, it switches to that radio. And while the radio does not answer over
 CAT, or you have none, it sets the band like any other button. The band menu does the same, and
-so do both on CW.
+so do both on CW. While **RADEV2** is the mode, both go to that mode's own channels, and the band
+menu lists them under each band ([RADEV2](freedv.md#radev2-in-nexus)).
 
 **Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
 band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on
@@ -281,7 +282,7 @@ Left to right:
 - **ATU** appears where the radio reports a built-in tuner.
 - **Stop TX** stops whatever is going out. **Esc** does the same.
 - The state word says whether transmit is off, the rig is receiving, or it is **TRANSMITTING**.
-- **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up, 1 kHz a press, from where it is now. During a satellite pass whose uplink Nexus steers, **−** and **+** change nothing and say why; **SPLIT** still turns the split off, which locks transmit, and on again, which sets the [satellite's uplink](satellites.md). With two radios, a radio you left in a split set in Nexus comes back with split off: Nexus turns it off at the radio and does not transmit until the radio has taken it. If the radio reports it is transmitting, Nexus waits for it to stop, and the TX strip says **SPLIT on/off if radio idle**: if the radio is not really transmitting, turn **SPLIT** on and off to end the wait. A split you set at the radio's own panel is left on, with two exceptions. Where split was set in Nexus on that radio and Nexus has not read it off since, Nexus takes the split for its own and turns it off, also when you changed it at the panel. And when you change from a radio that is in a split set in Nexus, Nexus turns split off on the radio you change **to** as well. With "Follow the radio's split" off, Nexus does not know of a split you set at the panel: you transmit on that split while your license privileges are checked on the dial. **VOX** is here too where the radio reports it.
+- **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up, 1 kHz a press, from where it is now. A mode you pick while split is on goes to your transmit side (VFO B) as well; if the radio does not take it, the CAT status says to set VFO B by hand, and through OmniRig you always set it at the radio. Turned off while you transmit, the split goes off when you stop, and in a CW message after its last word. During a satellite pass whose uplink Nexus steers, **−** and **+** change nothing and say why; **SPLIT** still turns the split off, which locks transmit, and on again, which sets the [satellite's uplink](satellites.md). With two radios, a radio you left in a split set in Nexus comes back with split off: Nexus turns it off at the radio and does not transmit until the radio has taken it. If the radio reports it is transmitting, Nexus waits for it to stop, and the TX strip says **SPLIT on/off if radio idle**: if the radio is not really transmitting, turn **SPLIT** on and off to end the wait. A split you set at the radio's own panel is left on, with two exceptions. Where split was set in Nexus on that radio and Nexus has not read it off since, Nexus takes the split for its own and turns it off, also when you changed it at the panel. And when you change from a radio that is in a split set in Nexus, Nexus turns split off on the radio you change **to** as well. With "Follow the radio's split" off, Nexus does not know of a split you set at the panel: you transmit on that split while your license privileges are checked on the dial. **VOX** is here too where the radio reports it.
 - **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place. **⊘shift/tone not set** means the radio does not have the FM shift and tone on the screen: the frequency before it is where the radio transmits, with the shift and tone it already had, or a dash where Nexus does not know the shift it has.
 - **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colors follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
 
@@ -306,7 +307,8 @@ heads the first column only while your radio streams its own scope (CI-V or a Fl
 - **Recent contacts** lists what you have just logged, each call with its country's flag where there is room for one.
 
 **⊞ Panels** ticks the others in: **Needed** (the [Needed](needed-dx.md) board, opening on
-the phone needs), **Stats**, **FreeDV**, **TX Meters, large** and **Dashboard rail**.
+the phone needs), **Stats**, **FreeDV** (it reads **RADEV2** while that is the mode), **TX Meters,
+large** and **Dashboard rail**.
 **Rig Scope Controls** is ticked already. The menu also holds a tick for each part of the
 head: Scope, TX Meters, Receiver (Filter · DSP and the Receive levels), Transmitter (the
 Transmit levels), Band Activity (the markers on the dials), S / PO meter, Meters, VFO B and
@@ -314,8 +316,9 @@ Contact. A line under an entry says
 what you would want to know before you tick: that your radio is not streaming its own
 scope, say, or that the TX meters read only on transmit. **Undo last change** and
 **Reset layout** are at the foot of the menu. A panel's own **✕** hides it, and the tick in ⊞
-Panels brings it back. Each panel keeps its own filters, apart from the Spots and Needed
-screens'.
+Panels brings it back. While RADEV2 is the mode and its panel is not on your board, the line
+**RADEV2 panel is hidden** stands beside ⊞ Panels, and its **Show** button adds the panel. Each
+panel keeps its own filters, apart from the Spots and Needed screens'.
 
 ![The ⊞ Panels menu on the Phone screen.](../img/manual/phone-panels-menu.webp)
 
@@ -324,6 +327,9 @@ screens'.
 The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
 heard; click a call to put it in the log line. It is switched on in
 [Settings ▸ Other programs ▸ Contacts other programs log](settings-reference.md#contacts-other-programs-log).
+While **RADEV2** is the mode, the panel is RADEV2's own: Nexus receives and sends this digital voice itself,
+without the FreeDV program. You talk with PTT and the computer microphone; see
+[RADEV2 in Nexus](freedv.md#radev2-in-nexus).
 
 To move, resize or swap panels, or to add a Conditions panel such as the Clock or Space
 weather, use **⠿ Arrange**. The first change makes a board of your own; the factory board
@@ -388,8 +394,9 @@ dock are the same as in Full, and every other panel is one ⊞ Panels tick away.
    - hold the **Space bar** (with Lock off; it works unless you are typing in a field). Space never works
      a row in a list on this screen; **Enter** does,
    - or let the rig's own method key it (CAT, serial RTS/DTR or VOX), set in [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat).
-4. Talk on the rig's microphone, or on this computer's if you turned on **Use this computer's
-   microphone** in [Settings ▸ Radio ▸ Computer microphone (Phone)](settings-reference.md#computer-microphone-phone).
+4. Talk on the rig's microphone, or on this computer's: always in RADEV2, and in the other modes if you
+   turned on **Use this computer's microphone** in
+   [Settings ▸ Radio ▸ Computer microphone (Phone)](settings-reference.md#computer-microphone-phone).
    The button reads **ON AIR — release to stop**, the strip reads **TRANSMITTING** and the meters move.
 5. Let go to listen. For hands-free operating, tick **Lock** first.
 
@@ -535,6 +542,8 @@ say so first. Leaving the Phone screen does the same thing, for the same reason.
 
 1. Click **● REC** in the tuning row. It starts streaming the rig's receive audio to a timestamped WAV in the recordings folder.
 2. Click it again to stop.
+
+With RADEV2 on, REC records the decoded voice instead ([RADEV2 in Nexus](freedv.md#radev2-in-nexus)).
 
 The file is written with crash-safe headers, and a recording you forget stops itself after
 2 hours, so a long ragchew or a dropped session never leaves you with a corrupt file.

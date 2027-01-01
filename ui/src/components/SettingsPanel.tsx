@@ -6028,52 +6028,50 @@ export function SettingsPanel({
                 {setAtStation('pcMic')}
                 <span className="settings-hint">{t('settings.audio.pcMic.hint')}</span>
               </div>
-              {/* From a computer driving the station all three are the station's, shown read-only
-                  whatever the switch says. */}
-              {(form.pcMic || stationOnly('pcMic')) && (
-                <>
-                  <label className="settings-field">
-                    <span className="settings-label">{t('settings.audio.pcMic.device.label')}</span>
-                    <select disabled={locked('pcMicDevice')} data-setting="pcMicDevice"
-                      className="settings-input"
-                      value={form.pcMicDevice ?? ''}
-                      onChange={(e) => update('pcMicDevice', e.target.value)}
-                    >
-                      <option value="">{t('settings.audio.pcMic.device.none')}</option>
-                      {pcMicOptions.map((d) => (
-                        <option key={d} value={d}>
-                          {audioLabel(d, 'input')}
-                        </option>
-                      ))}
-                    </select>
-                    {setAtStation('pcMicDevice')}
-                    <span className="settings-hint">{t('settings.audio.pcMic.device.hint')}</span>
-                    {/* Nexus keys a Front/Mic radio on its microphone input: the radio must be set
-                        to transmit the USB/rear audio this microphone arrives on (engine/pc_mic.rs). */}
-                    <span className="settings-hint">{t('settings.audio.pcMic.radioInput')}</span>
-                  </label>
-                  <label className="settings-field">
-                    <span className="settings-label">
-                      {t('settings.audio.pcMic.gain.label')}{' '}
-                      <span className="settings-value">
-                        {t('settings.audio.pcMic.gain.value', { db: Math.round(form.pcMicGainDb ?? 0) })}
-                      </span>
-                    </span>
-                    <input disabled={locked('pcMicGainDb')} data-setting="pcMicGainDb"
-                      className="settings-slider"
-                      type="range"
-                      min="-20"
-                      max="20"
-                      step="1"
-                      value={String(Math.round(form.pcMicGainDb ?? 0))}
-                      onChange={(e) => updateNum('pcMicGainDb', Number(e.target.value))}
-                      aria-label={t('settings.audio.pcMic.gain.label')}
-                    />
-                    {setAtStation('pcMicGainDb')}
-                    <span className="settings-hint">{t('settings.audio.pcMic.gain.hint')}</span>
-                  </label>
-                </>
-              )}
+              {/* With the switch off too: RADEV2 takes this microphone whatever it says, and its panel leads here. */}
+              <label className="settings-field">
+                <span className="settings-label">{t('settings.audio.pcMic.device.label')}</span>
+                <select disabled={locked('pcMicDevice')} data-setting="pcMicDevice"
+                  className="settings-input"
+                  value={form.pcMicDevice ?? ''}
+                  onChange={(e) => update('pcMicDevice', e.target.value)}
+                >
+                  <option value="">{t('settings.audio.pcMic.device.none')}</option>
+                  {pcMicOptions.map((d) => (
+                    <option key={d} value={d}>
+                      {audioLabel(d, 'input')}
+                    </option>
+                  ))}
+                </select>
+                {setAtStation('pcMicDevice')}
+                <span className="settings-hint">{t('settings.audio.pcMic.device.hint')}</span>
+                {/* Nexus keys a Front/Mic radio on its microphone input: the radio must be set
+                    to transmit the USB/rear audio this microphone arrives on (engine/pc_mic.rs). In USB
+                    and LSB, so with the switch on; from a computer driving the station whatever it says. */}
+                {(form.pcMic || stationOnly('pcMic')) && (
+                  <span className="settings-hint">{t('settings.audio.pcMic.radioInput')}</span>
+                )}
+              </label>
+              <label className="settings-field">
+                <span className="settings-label">
+                  {t('settings.audio.pcMic.gain.label')}{' '}
+                  <span className="settings-value">
+                    {t('settings.audio.pcMic.gain.value', { db: Math.round(form.pcMicGainDb ?? 0) })}
+                  </span>
+                </span>
+                <input disabled={locked('pcMicGainDb')} data-setting="pcMicGainDb"
+                  className="settings-slider"
+                  type="range"
+                  min="-20"
+                  max="20"
+                  step="1"
+                  value={String(Math.round(form.pcMicGainDb ?? 0))}
+                  onChange={(e) => updateNum('pcMicGainDb', Number(e.target.value))}
+                  aria-label={t('settings.audio.pcMic.gain.label')}
+                />
+                {setAtStation('pcMicGainDb')}
+                <span className="settings-hint">{t('settings.audio.pcMic.gain.hint')}</span>
+              </label>
             </div>
           </SettingsSection>
 
@@ -7533,6 +7531,7 @@ export function SettingsPanel({
               fold={fold}
               cards={cards}
               update={update}
+              updateBool={updateBool}
               audioLabel={audioLabel}
             />
           )}

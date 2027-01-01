@@ -46,6 +46,7 @@ const RETUNE_CALLS: [string, () => Promise<unknown>][] = [
   ['js8_qsy_to_centre', () => api.js8QsyToCentre()],
   ['pick_band', () => api.pickBand('40m', 'cw')],
   ['repeater_tune', () => api.repeaterTune(146.94, 'minus', 600_000, 100)],
+  ['select_freedv', () => api.selectFreedv(true)],
   ['set_area', () => api.setArea('dx')],
   ['set_frequency', () => api.setFrequency(14.2501, '20m', 'USB')],
   ['set_mode', () => api.setMode('qso-monitor')],

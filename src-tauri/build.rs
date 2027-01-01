@@ -1,6 +1,8 @@
 // Tauri build script. Runs `tauri-build` codegen, which reads tauri.conf.json,
 // embeds the frontend assets / dev config, and generates the context consumed
 // by `tauri::generate_context!()` in src/lib.rs.
+mod freedv_gate;
+
 fn main() {
     // The official installer build can bake in the project's ClubLog API key via
     // the CLUBLOG_API_KEY env var (read by `option_env!` in src/lib.rs). Cargo does
@@ -103,6 +105,22 @@ fn main() {
             println!(
                 "cargo:warning=bundled Hamlib incomplete — this build has no CAT for non-Icom rigs"
             );
+        }
+    }
+
+    // The program that decodes RADEV2, the same way: see freedv_gate.rs.
+    println!("cargo:rerun-if-changed=resources/freedv");
+    println!("cargo:rerun-if-env-changed=NEXUS_ALLOW_MISSING_FREEDV");
+    let target = |what: &str| std::env::var(format!("CARGO_CFG_TARGET_{what}")).unwrap_or_default();
+    if let Some((platform, file)) = freedv_gate::package(&target("OS"), &target("ARCH")) {
+        let staged = std::path::Path::new("resources/freedv").join(file);
+        let bytes = std::fs::metadata(staged).ok().map(|m| m.len());
+        if let Some(problem) = freedv_gate::problem(platform, file, bytes).filter(|_| radio) {
+            let release = std::env::var("PROFILE").as_deref() == Ok("release");
+            if release && std::env::var("NEXUS_ALLOW_MISSING_FREEDV").is_err() {
+                panic!("{problem}");
+            }
+            println!("cargo:warning=FreeDV's program is not staged — in this build the RADEV2 button is gray");
         }
     }
 

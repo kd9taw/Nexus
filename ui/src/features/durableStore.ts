@@ -97,6 +97,9 @@ export const DURABLE_KEYS: readonly string[] = [
   // localStorage (`nexus.boards.place`), like every other per-window choice. It stays on the computer the
   // operator sits at: a board is how THIS screen is arranged, not the station's data (not a `STATION_KEYS` entry).
   'nexus.boards.library',
+  // That the operator answered whether to show FreeDV stations (useFreedvListAsk): a question about a connection to
+  // an outside server, so a reinstall does not put it again. Asked at the station only.
+  'nexus.freedv.listAsked',
 ]
 
 /** The MAIN window's pane layout is durable; a detached panel's is not.

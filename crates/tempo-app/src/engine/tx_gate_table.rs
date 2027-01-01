@@ -1309,6 +1309,58 @@ fn the_transmit_gate_decides_every_row_exactly_as_it_did_before_the_receiver_mod
     assert!(moved.is_empty(), "the gate moved:\n{}", moved.join("\n"));
 }
 
+/// ⛔ FREEDV'S ROWS: digital voice in DATA on the upper sideband of every band, judged as Phone's voice
+/// on that sideband, and refused where a class may send single-sideband voice only. What the licence
+/// says, what a press does, and the word the radio is commanded, for each.
+#[test]
+fn the_transmit_gate_judges_freedv_as_phone_on_the_upper_sideband() {
+    let rows = [
+        ("general", 14.236, "20m", true),
+        // In the Extra and Advanced part.
+        ("general", 14.200, "20m", false),
+        ("extra", 14.200, "20m", true),
+        // Phone's gate asks for the band's own sideband too, below the dial on 40 m: at 7.177 that
+        // is outside a General's part, though the signal above the dial is not.
+        ("general", 7.177, "40m", false),
+        ("general", 7.180, "40m", true),
+        ("extra", 7.174, "40m", true),
+        ("general", 7.299, "40m", false),
+        // The channel at 5405 kHz, by its dial.
+        ("general", 5.4035, "60m", true),
+        ("technician", 5.4035, "60m", false),
+        // CW and single-sideband voice only for these two classes up to 28.5 MHz.
+        ("technician", 28.330, "10m", false),
+        ("novice", 28.330, "10m", false),
+        ("general", 28.330, "10m", true),
+        ("technician", 28.720, "10m", false),
+        ("technician", 50.200, "6m", true),
+        ("open", 28.330, "10m", true),
+    ];
+    let mut wrong = String::new();
+    for (class, mhz, band, allowed) in rows {
+        let mut e = station(3073, class, "phone", mhz, band, "USB");
+        e.settings.pc_mic_device = "Desk Microphone".into();
+        e.settings.audio_in = "Radio Codec".into();
+        e.set_tx_enabled(true);
+        e.freedv_link().provide(true);
+        e.build_freedv_transmit_for_test();
+        e.select_freedv(true);
+        e.freedv_link().show(crate::freedv_native::FreedvNativeDto {
+            helper: crate::freedv_native::FreedvHelper::Ready,
+            ..Default::default()
+        });
+        let word = e.rig_mode_effective();
+        let refusal = e.snapshot().freedv_native.unwrap().refusal;
+        e.set_ptt(true);
+        let armed = e.freedv_over().is_some();
+        let said = refusal == Some(crate::freedv_native::FreedvTxRefusal::Licence);
+        if (armed, said, word.as_str()) != (allowed, !allowed, "PKTUSB") {
+            wrong += &format!("{class} {mhz}: armed {armed}, {refusal:?}, {word}\n");
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
 /// ⚠️ THE CONTROL FOR THE TABLE ABOVE: the rows must disagree with EACH OTHER, or the table
 /// could pass on a gate that answers the same thing everywhere. Both answers of the gate, and
 /// more than one segment and emission, must appear.

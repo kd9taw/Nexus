@@ -437,7 +437,14 @@ leaving you guessing:
   by what the radio actually answered. Many Hamlib backends serve frequency, mode
   and PTT but not keying; the quoted answer is how you tell a refusal (`RPRT -11`,
   the backend has no keying command) from a reply that never arrived. Move to
-  WinKeyer or Soundcard.
+  WinKeyer or Soundcard. "The radio's answers came late" means the link to the radio
+  held an answer up for more than a second, as a radio shared over a network can: the
+  rest of the message is dropped, Nexus connects CAT again, and you send it again
+  after a few seconds. If you work split, look whether **SPLIT** is still on first: it
+  can go off when the radio is still transmitting while CAT is connected again, for
+  example because you went on with the paddle. If it keeps happening with an Icom, turn on **Native Icom CI-V
+  (early access)** (Settings ▸ Radio ▸ More radio settings ▸ Advanced). "The radio is in
+  USB, not in CW" means just that: set the radio to CW.
 - **Serial** — the operating system's own error on the port, verbatim, with the
   reminder that CAT or another program may be holding it.
 - **Soundcard** — "the rig didn't accept PTT". Audio-routing faults cannot be

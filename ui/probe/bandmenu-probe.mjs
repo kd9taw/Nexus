@@ -28,6 +28,11 @@
 //      text (at the floor with the button low, and at 1092×614, 910×512 and 780×438), a GRID OF PRESSES over the whole list:
 //      each is on a band, which it picks, or closes the list and picks nothing; never does one leave it open. And the
 //      list still scrolls by wheel, finger, arrow key, End, Home and typing.
+//   7. RADEV2'S CHANNELS (the screen "Phone, RADEV2": Phone with that mode, as its station answers it). They stand under
+//      their bands, so the list is the longest there is; every check above is held with them, and at the floor with the
+//      large text as well. The ticked channel is in sight as the list opens, also on the last one of the list
+//      (28.720); every row's words are whole, in every language; and a real press on a locked row closes the list and asks
+//      for nothing, while one on a free channel is one tune.
 // APRS has no band menu (its channel list is the system's own select): held to drawing none, so one added later is
 // added here.
 //
@@ -45,11 +50,12 @@ import { BELOW_FLOOR, FHD, FLOOR, FLOOR_125, FLOOR_150, QHD } from './sizes.mjs'
 const GAP = 4
 const EDGE = 8
 /** [name, route]. `popout` is FT's own window. */
-const SCREENS = [['FT', 'operate'], ['Tempo', 'chat'], ['RTTY', 'rtty'], ['PSK', 'psk'], ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['JS8', 'js8'], ['Phone', 'phone'], ['CW', 'cw'], ['Logbook', 'logbook'], ['FT window', 'popout']]
+const RADEV2 = 'phone-radev2'
+const SCREENS = [['FT', 'operate'], ['Tempo', 'chat'], ['RTTY', 'rtty'], ['PSK', 'psk'], ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['JS8', 'js8'], ['Phone', 'phone'], ['Phone, RADEV2', RADEV2], ['CW', 'cw'], ['Logbook', 'logbook'], ['FT window', 'popout']]
 const ONLY = process.env.BANDMENU_ONLY?.split(',') ?? null
 const RUN = SCREENS.filter(([, r]) => !ONLY || ONLY.includes(r))
 /** The screens the grid of presses runs on, and its step down the list. */
-const GRID_SCREENS = ['operate', 'sstv', 'phone']
+const GRID_SCREENS = ['operate', 'sstv', 'phone', RADEV2]
 const GRID_PX = Number(process.env.BANDMENU_GRID ?? 48)
 const SHOTS = process.env.BANDMENU_SHOTS
 const PIN = { 'nexus-ui-scale-mode': '100' }
@@ -63,6 +69,9 @@ const CASES = [
   [FLOOR, LARGE, 'de'], [FLOOR, LARGE, 'ru'], [FHD, LARGE, 'de'], [FHD, LARGE, 'ru'],
   [FLOOR, PIN, 'en', 'low', LAST_BAND], [FLOOR, PIN, 'en', 'foot'], [BELOW_FLOOR, PIN, 'en', 'foot', LAST_BAND],
 ]
+/** On RADEV2's last channel, and the radio's own text sizes beside the cases' normal and larger. */
+const ON_2872 = { 'probe.radio': JSON.stringify({ dialMhz: 28.72, band: '10m' }) }
+const RADEV2_CASES = [...['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant'].map((lang) => [FLOOR, { ...PIN, 'nexus-text-size': 'large' }, lang, '', ON_2872]), [FLOOR, PIN, 'en', '', ON_2872]]
 const GRID_CASES = ['de', 'ru'].flatMap((lang) => [[FLOOR, LARGE, lang, 'low'], [FLOOR_125, LARGE, lang], [FLOOR_150, LARGE, lang], [BELOW_FLOOR, LARGE, lang]])
 
 // The band plan as the app ships FT8's, so the list is as long as an operator's; the stops counted; a snapshot
@@ -71,6 +80,7 @@ const STUB = `
 const __PLAN = ([['160m', 1.84, 'HF'], ['80m', 3.573, 'HF'], ['60m', 5.3715, 'HF'], ['40m', 7.074, 'HF'], ['30m', 10.136, 'HF'], ['20m', 14.074, 'HF'], ['17m', 18.1, 'HF'], ['15m', 21.074, 'HF'], ['12m', 24.915, 'HF'], ['10m', 28.074, 'HF'], ['6m', 50.313, 'VHF'], ['4m', 70.154, 'VHF'], ['2m', 144.174, 'VHF'], ['70cm', 432.065, 'UHF'], ['33cm', 902.065, 'UHF'], ['23cm', 1296.174, 'UHF']] as [string, number, string][])
   .map(([band, dialMhz, group]) => ({ band, label: band.replace(/(c?m)$/, ' $1') + ' · FT8', dialMhz, mode: 'USB', group, note: '' }))
 ${['getBandPlan', 'getLicensedBandPlan'].map((n) => `export async function ${n}(): Promise<any> { return __PLAN }`).join('\n')}
+Object.defineProperty(snapshot, 'freedvNative', { get: () => { const made = localStorage.getItem('probe.freedv'); return made ? JSON.parse(made) : undefined }, enumerable: true })
 const __stops: Record<string, number> = {}
 ;(globalThis as any).__stops = () => ({ ...__stops })
 const __stop = (n: string, r: any) => { __stops[n] = (__stops[n] ?? 0) + 1; return r }
@@ -100,10 +110,17 @@ const MENU = `(() => {
     rows: m.querySelectorAll('[role="menuitemradio"]').length, side: m.getAttribute('data-side'), over: m.hasAttribute('data-over-stops'),
     moved: (m.style.translate || '') + (m.parentElement.style.translate || ''), pointer: !!document.querySelector('.ui-menu-pointer'),
     scrolls: m.scrollHeight - m.clientHeight, whole: m.scrollHeight + m.offsetHeight - m.clientHeight, focused: m.contains(document.activeElement),
-    ticked: (() => { const c = m.querySelector('[aria-checked="true"]')?.getBoundingClientRect(); return c ? { t: c.top, b: c.bottom } : null })(), onStop: !!sb && mb.l < sb.r && mb.r > sb.l && mb.t < sb.b && mb.b > sb.t }
+    ticked: (() => { const c = [...m.querySelectorAll('[aria-checked="true"]')].at(-1)?.getBoundingClientRect(); return c ? { t: c.top, b: c.bottom } : null })(), onStop: !!sb && mb.l < sb.r && mb.r > sb.l && mb.t < sb.b && mb.b > sb.t }
 })()`
 /** Whether the last row can be scrolled into the menu's own box. */
 const LAST = `(() => { const m = document.querySelector('[role="menu"].band-menu'); const was = m.scrollTop; m.scrollTop = m.scrollHeight; const r = [...m.querySelectorAll('[role="menuitemradio"]')].at(-1).getBoundingClientRect(), q = m.getBoundingClientRect(); m.scrollTop = was; return r.top >= q.top - 0.5 && r.bottom <= q.bottom + 0.5 })()`
+/** RADEV2's rows of the open list: how many, how many locked, the ones whose words are cut, run together or pass the list's edge. */
+const CHANNELS = `(() => { const m = document.querySelector('[role="menu"].band-menu'), all = [...m.querySelectorAll('.band-menu-channel')], q = m.getBoundingClientRect()
+  const box = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect() }
+  const bad = all.filter((r) => { const own = r.getBoundingClientRect(), [a, b] = [...r.children].map(box); return own.right > q.right + 0.5 || a.right > own.right || (b && (b.left < a.right + 4 || b.right > own.right + 0.5 || b.height > a.height * 1.8)) }).map((r) => r.textContent)
+  return { n: all.length, locked: all.filter((r) => r.hasAttribute('data-disabled')).length, bad, ticked: [...m.querySelectorAll('[aria-checked="true"]')].at(-1)?.querySelector('.band-menu-label').textContent } })()`
+/** The middle of the first channel row in sight, locked or free. */
+const CHANNEL_AT = (locked) => `(() => { const m = document.querySelector('[role="menu"].band-menu'), q = m.getBoundingClientRect(); for (const r of m.querySelectorAll('.band-menu-channel')) { if (r.hasAttribute('data-disabled') !== ${locked} || r.getAttribute('aria-checked') === 'true') continue; r.scrollIntoView({ block: 'nearest' }); const b = r.getBoundingClientRect(); if (b.top >= q.top && b.bottom <= q.bottom) return [b.left + b.width / 2, b.top + b.height / 2] } return null })()`
 /** Every scrolled box of the page but the menu, as words: opening the menu must leave them as they were. */
 const SCROLLED = `[document.scrollingElement, ...document.querySelectorAll('body *')].filter((e) => (e.scrollTop || e.scrollLeft) && !e.closest('[role="menu"]')).map((e) => e.className + ' ' + e.scrollTop + ',' + e.scrollLeft).join('; ')`
 /** A point of the menu on no row (its first heading, or the gap at its left edge). */
@@ -147,6 +164,8 @@ let code = 0, ran = 0, covering = 0, scrolled = 0, strips = 0, pressed = 0, grid
 const red = (msg) => { console.error(`bandmenu-probe: RED ${msg}`); code = code || 1 }
 const escSaid = []
 const app = await startApp('bandmenu', { stub: STUB })
+const kit = await app.server.ssrLoadModule('/src/components/freedvNative.testkit.ts')
+const freedv = () => ({ 'probe.freedv': JSON.stringify({ ...kit.idleFreedv(Math.floor(Date.now() / 1000)), refusal: 'notYet' }) })
 const click = async (p, [x, y]) => { for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }) }
 const esc = async (p) => { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(400) }
 const closed = (p) => p.evaluate(`document.querySelector('[role="menu"]') == null`)
@@ -239,9 +258,9 @@ async function scrollWays(p, tag) {
 }
 
 async function one([name, route], [size, scale, lang, plant, radio], pressGrid = false) {
-  const tag = `${name} at ${size.name}${scale === LARGE ? ', larger text' : ''}${lang === 'en' ? '' : `, ${lang}`}${plant ? `, its button ${plant === 'low' ? 'low' : 'at the foot'}` : ''}${radio ? ', on 23 cm' : ''}`
+  const tag = `${name} at ${size.name}${scale === LARGE ? ', larger text' : ''}${lang === 'en' ? '' : `, ${lang}`}${plant ? `, its button ${plant === 'low' ? 'low' : 'at the foot'}` : ''}${radio === ON_2872 ? ', on 28.720' : radio ? ', on 23 cm' : ''}`
   const seen = { 'nexus.features.wizardSeen': '1', 'nexus.shell.movedSeen': '1', 'nexus.shell.osnSeen': '1', 'nexus.shell.lookSeen': '1', 'nexus.shell.welcomeSeen': '1' }
-  const p = await app.openPage(route === 'popout' ? 'operate' : route, size, { ...seen, ...scale, ...radio, 'nexus.locale': lang })
+  const p = await app.openPage(route === 'popout' ? 'operate' : route === RADEV2 ? 'phone' : route, size, { ...seen, ...scale, ...radio, ...(route === RADEV2 && freedv()), 'nexus.locale': lang })
   const shot = async (file) => { if (SHOTS) await writeFile(join(SHOTS, `${file}.png`), Buffer.from((await p.call('Page.captureScreenshot', { format: 'png' })).data, 'base64')) }
   try {
     if (route === 'popout') await p.call('Page.navigate', { url: `${app.origin}/?panel=operate` })
@@ -268,6 +287,21 @@ async function one([name, route], [size, scale, lang, plant, radio], pressGrid =
       const bar = await p.evaluate(BAR)
       if (bar.now > 0.5) red(`${tag}: the list draws a scroll bar of ${bar.now} px`)
       if (bar.old > 0.5) red(`${tag}: an engine without scrollbar-width would draw a scroll bar of ${bar.old} px`)
+    }
+    if (route === RADEV2 && m) {
+      const c = await p.evaluate(CHANNELS)
+      if (c.n !== kit.channelsOf('General').length || !c.locked) red(`${tag}: ${c.n} channels, ${c.locked} locked`)
+      if (c.bad.length) red(`${tag}: cut or run together: ${c.bad.join(' | ')}`)
+      if (radio === ON_2872 && (c.ticked !== '28.720' || !(m.scrolls > 1))) red(`${tag}: ${c.ticked} is the last ticked row of a list that scrolls ${m.scrolls} px, so 28.720 was not measured`)
+      if (!pressGrid) {
+        for (const locked of [true, false]) {
+          const at = await p.evaluate(CHANNEL_AT(locked))
+          if (!at) { red(`${tag}: no ${locked ? 'locked' : 'free'} channel is in sight to press`); continue }
+          const did = await stopsOf(p, async () => { await click(p, at); await sleep(300) })
+          if (!(await closed(p)) || did !== (locked ? 'none' : 'setFrequency ×1')) red(`${tag}: a press on a ${locked ? 'locked' : 'free'} channel made the calls ${did} and left the list ${(await closed(p)) ? 'closed' : 'open'}`)
+          await openMenu(p)
+        }
+      }
     }
     if (m?.scrolls > 1 && !pressGrid) {
       strips += 1
@@ -321,6 +355,7 @@ async function one([name, route], [size, scale, lang, plant, radio], pressGrid =
 
 const jobs = [
   ...RUN.flatMap((s) => CASES.filter((c) => !(c[3] && s[1] === 'logbook')).map((c) => () => one(s, c))),
+  ...RUN.filter(([, r]) => r === RADEV2).flatMap((s) => RADEV2_CASES.map((c) => () => one(s, c))),
   ...RUN.filter(([, r]) => GRID_SCREENS.includes(r)).flatMap((s) => GRID_CASES.map((c) => () => one(s, c, true))),
 ]
 try {

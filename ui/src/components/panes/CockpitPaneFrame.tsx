@@ -69,6 +69,7 @@ export function paneRoleStyle({
 
 export function CockpitPaneFrame({
   title,
+  titleMore,
   paneId,
   children,
   fit,
@@ -86,6 +87,9 @@ export function CockpitPaneFrame({
 }: {
   /** Head label. Also the accessible name of the frame (a landmark per pane). */
   title: string
+  /** More of the name, after the title and a "·": drawn whole where the head has room for it, else not at all. The
+   *  title itself always stays, and the frame's accessible name always carries both. */
+  titleMore?: string
   /** Optional stable id for tests / pop-out slugs. A data attribute, NOT a class: it is
    *  not a styling hook (see above). */
   paneId?: string
@@ -165,7 +169,7 @@ export function CockpitPaneFrame({
       ref={paneRef}
       data-pane={paneId}
       data-fit={fit ?? 'fill'}
-      aria-label={title}
+      aria-label={titleMore ? `${title} · ${titleMore}` : title}
       // Inline, not a class: a per-pane styling hook is what this component refuses to
       // have, and an inline placement cannot be outranked or forked in either sheet.
       style={paneRoleStyle({ fit, stretch, weight, share, split, floor, lowFloor })}
@@ -175,7 +179,14 @@ export function CockpitPaneFrame({
           the cockpit's vocabulary, as every pane ⊞ Arrange moves has — and the drag still checks the id
           against the cockpit's ArrangeSpec, so the mark alone moves nothing. */}
       <header className="pane-head" data-pane-grip={onRemove && paneId ? paneId : undefined}>
-        <span className="pane-title">{title}</span>
+        {titleMore ? (
+          <span className="pane-title pane-title-long">
+            <span>{title}</span>
+            <span className="pane-title-more">{`· ${titleMore}`}</span>
+          </span>
+        ) : (
+          <span className="pane-title">{title}</span>
+        )}
         <div className="cockpit-pane-acts">
           {actions}
           {onPopOut && (

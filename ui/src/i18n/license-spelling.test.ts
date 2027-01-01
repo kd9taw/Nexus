@@ -8,7 +8,7 @@
 //
 // Not read, because no operator does: code comments, names in code (`outsideLicence`,
 // 'settings.home.safety.licence'), test code, and the words of others
-// (licenses/, and the name of a file in another project that NOTICE gives).
+// (licenses/, and what NOTICE gives of other projects: the name of a file, and three quotations).
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +20,7 @@ import { JA } from './ja'
 import { RU } from './ru'
 import { ZH } from './zh'
 import { ZH_HANT } from './zh-hant'
+import { lineOf, rustMessages } from './rustMessages.testkit'
 
 /** The British spelling as a word or the start of one; `outsideLicence` is a name, not a word. */
 const BRITISH = /\b(?:un|re)?licenc[ei]/i
@@ -35,33 +36,6 @@ const files = (dir: string, ext: string): string[] =>
 
 const inLines = (name: string, text: string) =>
   text.split('\n').flatMap((l, i) => (BRITISH.test(l) ? [`${name}:${i + 1}: ${l.trim()}`] : []))
-
-/** Rust's comments, literals and what the test needs to skip an item: the attribute, braces, `;`. */
-const RUST =
-  /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\bb?r(#*)"[\s\S]*?"\1|"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\\n]|\\(?:x..|u\{[^}]*\}|.))'|#\[cfg\((?:test|all\(test\b[^\]]*)\)\]|[{};]/g
-
-/** The string literals of `src` outside comments and outside every item under `#[cfg(test)]`. */
-function rustMessages(src: string): { at: number; text: string }[] {
-  const out: { at: number; text: string }[] = []
-  let depth = 0
-  /** The depth a `#[cfg(test)]` item stands at while it is being skipped, else null. */
-  let skipping: number | null = null
-  for (const m of src.matchAll(RUST)) {
-    const tok = m[0]
-    if (tok === '{') depth++
-    else if (tok === '}') {
-      depth--
-      if (skipping === depth) skipping = null
-    } else if (tok === ';') {
-      if (skipping === depth) skipping = null
-    } else if (tok.startsWith('#[')) skipping ??= depth
-    else if (skipping === null && /^b?r?#*"/.test(tok))
-      out.push({ at: m.index, text: tok })
-  }
-  return out
-}
-
-const lineOf = (src: string, at: number) => src.slice(0, at).split('\n').length
 
 /** Messages that keep the old spelling, each with its reason. */
 const RUST_LEFT: { file: string; text: string; why: string }[] = [
@@ -131,8 +105,15 @@ describe('"license" is spelled the American way', () => {
   it('in the CHANGELOG, the release notes and NOTICE', () => {
     const notes = files('docs', '.md').filter((f) => f.startsWith('docs/RELEASE_NOTES-'))
     expect(notes.length).toBeGreaterThan(20)
-    // One project names its license file `LICENCE`, and NOTICE gives a file's name as it is.
-    const text = (f: string) => (f === 'NOTICE' ? read(f).replace('`LICENCE`', '') : read(f))
+    // One project names its license file `LICENCE`, and NOTICE gives a file's name as it is. So it
+    // does with what the FreeDV project wrote, which it quotes.
+    const theirs = [
+      '`LICENCE`',
+      '"radae is under the BSD 2-Clause licence."',
+      `"where a file has none, it's under rade_c's licence, as its`,
+      'the BSD 3-Clause licence, in `COPYING` in its source',
+    ]
+    const text = (f: string) => (f === 'NOTICE' ? theirs.reduce((t, q) => t.replace(q, ''), read(f)) : read(f))
     expect([...notes, 'CHANGELOG.md', 'NOTICE'].flatMap((f) => inLines(f, text(f)))).toEqual([])
   })
 

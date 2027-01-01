@@ -232,6 +232,7 @@ const MIGRATED = [
   // The FreeDV list's switch and its spots' words, born migrated.
   'components/SettingsFreedvList.tsx',
   'features/freedvList.ts',
+  'useFreedvListAsk.ts',
   'components/SettingsSearch.tsx',
   // The help behind the "?", the services' lines and the search in the help: born catalogued.
   'components/SettingsHelp.tsx',
@@ -526,6 +527,9 @@ const MIGRATED = [
   // The Phone FreeDV pane (2026-10-14) — born migrated: calls, mode names, SNRs, frequencies and the
   // address are tokens.
   'components/FreedvPane.tsx',
+  // …and FreeDV inside Nexus (born migrated, the same tokens).
+  'components/FreedvNativePane.tsx',
+  'features/radev2Channels.ts',
   'components/SpotDialog.tsx',
   'components/ParkStateReview.tsx',
   // Check confirmations (2026-10-07) — born migrated: LoTW, calls, bands, modes and credit codes

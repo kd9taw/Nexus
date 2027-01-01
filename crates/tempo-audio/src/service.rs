@@ -36,9 +36,11 @@ use tempo_core::tempo_fast;
 use tempo_core::timing::{now_unix_ms, SlotClock};
 
 use crate::backend::AudioBackend;
+use crate::capture_resample::CaptureResampler;
 use crate::device::CpalBackend;
 use crate::fake_it_split::{FakeItSplit, LinkChange};
 use crate::frames::RxRing;
+use crate::freedv_proc::{FreedvProc, NotSent};
 use crate::level_hold::LevelHold;
 use crate::rig::tuning::{
     hamlib_mode_width, newcat_split_tx_write, passband_for, retune_passband, same_named_band,
@@ -5423,6 +5425,15 @@ const ON_THE_AIR_AFTER_CW: (AudioErrorKind, &str) = (
 const CW_RADIO_SILENT: &str = "The radio did not answer, so the CW message was dropped. Send it \
                                again once the radio answers.";
 
+/// …and for one Hamlib refused because the radio's answers came late ([`RadioLoop::cat_out_of_step`]),
+/// where Nexus started that rigctld, and where another program did.
+const CW_ANSWERS_LATE: &str = "The radio's answers came late, so the rest of the CW message was \
+                               dropped. Nexus is connecting CAT again: send it again in a few \
+                               seconds.";
+const CW_ANSWERS_LATE_SHARED: &str =
+    "The radio's answers came late, so the rest of the CW message was dropped. The rigctld Nexus \
+     uses was started by another program: restart it there, then send the message again.";
+
 /// How long a key waits for a radio that does not answer ([`RadioLoop::settle_smeter_reader`])
 /// before it is dropped and transmit halted. Long enough for a radio that stops for a few seconds;
 /// short enough that one switched back on later never transmits on a press long forgotten.
@@ -6135,6 +6146,25 @@ struct AfterTune {
 /// The band and the mode a power belongs to.
 type PowerPlace = (Option<&'static str>, String);
 
+/// The longest a press in FreeDV may wait for its key on the mode it wrote.
+const FREEDV_MODE_STANDS_MS: f64 = 1_000.0;
+
+/// ⛔ The longest wait on the radio, from the key, that is not counted as the modem's silence
+/// ([`Engine::freedv_key_waited`]): PTT's hold at a key without an amplifier TX delay.
+const FREEDV_KEY_WAIT_MS: f64 =
+    (PC_MIC.lead_in_ms + PC_MIC.ahead_ms) as f64 + crate::slot::TX_TAIL_MS;
+
+/// An over of ours that FreeDV's program carries ([`RadioLoop::freedv_over`]).
+struct FreedvOver {
+    /// The press it is for (`Engine::freedv_over`), and the program ([`FreedvProc::carries`]).
+    press: u64,
+    program: u32,
+    /// The program has been told of its end.
+    ended: bool,
+    /// From the modem's rate to the transmit route's.
+    to_route: CaptureResampler,
+}
+
 struct RadioLoop {
     cur_tier: Tier,
     /// The slot period the clock + capture ring were BUILT for. Tracked alongside
@@ -6335,13 +6365,13 @@ struct RadioLoop {
     split_on_sub: bool,
     /// The mode the operator's own split last put on VFO B, and the connection it went out on
     /// ([`Rig::connection_drops`]); `None` once anything may have changed VFO B's mode since:
-    /// VFO A's mode changing (an FT session's `PKTUSB`, a sideband change), split going off, a
-    /// reconnection. A press that finds this standing sends no `X`
+    /// VFO A's mode changing (VFO B is then owed the new one), split going off, a reconnection. A
+    /// press that finds this standing sends no `X`
     /// ([`Self::write_operator_split_mode`]).
     operator_split_mode: Option<(String, u64)>,
-    /// A [`Self::write_operator_split_mode`] the press could not send because the transmitter
-    /// was keyed: the mode VFO A was in then. Sent on the first unkeyed tick while the split
-    /// stands and VFO A's mode is unchanged; dropped with the split, a mode change or a new rig.
+    /// The mode VFO B is owed: that of a press that found the transmitter keyed
+    /// ([`Self::write_operator_split_mode`]), or VFO A's new one after a mode change in Nexus. Sent
+    /// on the first unkeyed tick while the split stands; dropped with the split or a new rig.
     operator_split_mode_owed: Option<String>,
     /// Consecutive failed `set_mode` attempts for the current target mode. Bounds the
     /// retune retry so a rig that flatly rejects a mode (e.g. no DATA/PKT submode)
@@ -6669,6 +6699,8 @@ struct RadioLoop {
     pc_mic_keyed: bool,
     /// When that over's audio already queued runs out (loop ms).
     pc_mic_busy_until: f64,
+    /// When the key of that over went out (loop ms).
+    pc_mic_key_ms: f64,
     /// The last PTT hold ran out ([`Self::tx_until_ms`]) with no new one taken since. An over found
     /// unkeyed behind it was not stopped by anyone: this words its end, and decides nothing.
     hold_ran_out: bool,
@@ -7274,6 +7306,10 @@ struct RadioLoop {
     /// Failed breaker re-probes since the breaker tripped — the sustained-silence count that
     /// earns a daemon rebuild (see [`CAT_DEAD_PROBES_BEFORE_REBUILD`]).
     cat_dead_probes: u32,
+    /// The rigctld Nexus started reads one question's answer as another's
+    /// ([`crate::rig::MorseRefusal::OutOfStep`]) and does not find its way back by itself: it is
+    /// started again as after silence, once nothing is keyed ([`Self::cat_rebuild_due`]).
+    cat_out_of_step: bool,
     /// Why the breaker is open: true when the rig did not ANSWER (a link fault — off, unplugged,
     /// dead handle), false when it answered wrongly. Only the former holds the steady-path
     /// pushes back: a dead link would eat the tick's whole budget on every set, and the reads
@@ -7457,6 +7493,12 @@ struct RadioLoop {
     scope_rate_logged: Option<(std::time::Instant, tempo_app::dto::ScopeRate)>,
     /// The wait-free tee the rx-dsp thread drains. Republished on every audio (re)open.
     rx_tap: Arc<crate::rxtap::RxTap>,
+    /// FreeDV's receiver, made on the first tick. It runs nothing until FreeDV is Phone's mode.
+    freedv: Option<crate::freedvrx::FreedvRx>,
+    /// The over of ours that FreeDV's program carries ([`Self::freedv_over`]).
+    freedv_over: Option<FreedvOver>,
+    /// When a press in FreeDV last wrote the radio's mode (loop clock).
+    freedv_mode_at: f64,
     /// The live meter bus. The rx-dsp thread writes the RX level; THIS loop writes the CAT
     /// S-meter at every place it observes/clears the engine mirror, so the lock-free reader
     /// (`get_meters`) and the snapshot can never disagree.
@@ -7867,6 +7909,7 @@ impl RadioLoop {
             program_over_keyed: false,
             pc_mic_keyed: false,
             pc_mic_busy_until: 0.0,
+            pc_mic_key_ms: 0.0,
             hold_ran_out: false,
             pc_mic_open: None,
             program_over_busy_until: 0.0,
@@ -8049,6 +8092,7 @@ impl RadioLoop {
             cat_retry_at: 0.0,
             cat_retry_ms: CAT_RETRY_BASE_MS,
             cat_dead_probes: 0,
+            cat_out_of_step: false,
             cat_down_link_fault: false,
             cat_rebuild_at: 0.0,
             cat_outage_halted: false,
@@ -8109,6 +8153,9 @@ impl RadioLoop {
             scope_rate_shown: false,
             scope_rate_logged: None,
             rx_tap: cfg.rx_tap.clone(),
+            freedv: None,
+            freedv_over: None,
+            freedv_mode_at: 0.0,
             meter_feed: cfg.meter_feed.clone(),
             level_supported: [None; N_LEVELS],
             level_misses: [0; N_LEVELS],
@@ -8157,6 +8204,29 @@ impl RadioLoop {
     /// Nexus's own CI-V, OmniRig, Flex, Icom network and TCI daemons are not Hamlib's driver.
     fn cat_is_hamlib(&self) -> bool {
         matches!(self.rigctld_proc, None | Some(CatDaemon::Spawned(_)))
+    }
+
+    /// The CW screen's line for a word Hamlib refused with `e` before the radio's keyer got it
+    /// ([`crate::rig::morse_refused_unsent`]). A rigctld of Nexus's own that lost its place among the
+    /// radio's answers is started again ([`Self::cat_out_of_step`]).
+    fn why_hamlib_refused_cw(&mut self, rig: &mut Rig, e: &std::io::Error) -> String {
+        use crate::rig::MorseRefusal::*;
+        self.cw_busy_until = 0.0;
+        match rig.why_morse_refused() {
+            OutOfStep if self.rigctld_proc.is_some() => {
+                self.cat_out_of_step = true;
+                CW_ANSWERS_LATE.to_string()
+            }
+            OutOfStep => CW_ANSWERS_LATE_SHARED.to_string(),
+            NotInCw(mode) => format!(
+                "The radio is in {mode}, not in CW, so the rest of the CW message was dropped. Set \
+                 the radio to CW and send it again."
+            ),
+            Unknown => format!(
+                "The radio did not take this CW, so the rest of the message was dropped. Send it \
+                 again. ({e})"
+            ),
+        }
     }
 
     /// ⚠️ THE RIG IS TRANSMITTING AND NEXUS DID NOT ASK — the whole answer, from
@@ -8703,16 +8773,22 @@ impl RadioLoop {
     /// after being absent (the overnight case — rebuild at once), or sustained silence past
     /// [`CAT_DEAD_PROBES_BEFORE_REBUILD`] failed re-probes (or no daemon at all to probe with),
     /// rate-limited by [`CAT_REBUILD_BACKOFF_MS`]. Never while the port is known absent —
-    /// there is nothing to open yet.
+    /// there is nothing to open yet. A rigctld of Nexus's own that lost its place among the radio's
+    /// answers ([`Self::cat_out_of_step`]) needs no tripped breaker: it is replaced at once.
     ///
     /// ⛔ NEVER DURING A KEY OF NEXUS'S OWN. `operator_keyed` is what the RADIO reports, and a
     /// tripped breaker stops reading it, so it does not see an over, a tune, a mic PTT or a CW word
     /// that CAT is not carrying: the radio's VOX or a serial line can be keying them over a silent
     /// link. The retry waits for the end of it. Returning before the port watch leaves a port's
     /// return unconsumed, to fire on the tick after.
+    ///
+    /// ⛔ OUT OF STEP, ONLY A KEY THE RADIO REPORTS (`rig_keyed`) IS WAITED FOR, not one guessed from
+    /// the frequency: that guess ends on a clean "PTT off", which a Hamlib out of step may not give
+    /// for many seconds. The guess stands, and goes on holding dial and split writes back from a
+    /// radio that may be sending, until the new link reads the radio.
     fn cat_rebuild_due(&mut self, want: &Transport, now: f64, rig_has_control: bool) -> bool {
-        if self.cat_ok != Some(false)
-            || self.operator_keyed()
+        if (self.cat_ok != Some(false) && !self.cat_out_of_step)
+            || (self.operator_keyed() && (self.rig_keyed || !self.cat_out_of_step))
             || self.cat_hold_active
             || self.tx_until_ms.is_some()
             || self.tuning_keyed
@@ -8720,6 +8796,9 @@ impl RadioLoop {
             || now < self.cw_keying_until
         {
             return false;
+        }
+        if self.cat_out_of_step {
+            return true;
         }
         let port_returned = if !want.is_network()
             && !want.is_icom_lan()
@@ -9672,7 +9751,7 @@ impl RadioLoop {
     /// being the source, or the sound card is rebuilt with another monitor, the monitor plays the
     /// sound card again.
     fn feed_flex_monitor<B: AudioBackend>(&mut self, backend: &B, dax: Option<&[f32]>) {
-        let feed = dax.and_then(|_| backend.monitor_feed());
+        let feed = dax.and_then(|_| self.radio_monitor(backend));
         if let Some((held, _)) = &self.flex_monitor {
             if !feed.as_ref().is_some_and(|f| f.is(held)) {
                 held.set_active(false);
@@ -9693,6 +9772,102 @@ impl RadioLoop {
         if held.open() && !samples.is_empty() {
             held.push(&resampler.process(samples));
         }
+    }
+
+    /// The headphone monitor's second way in, for the radio's own sound; `None` while it is FreeDV's.
+    fn radio_monitor<B: AudioBackend>(&self, backend: &B) -> Option<crate::monitor::MonitorFeed> {
+        let freedv = self.freedv.as_ref().is_some_and(|f| f.has_speaker());
+        backend.monitor_feed().filter(|_| !freedv)
+    }
+
+    /// FreeDV's receiver: its thread runs while FreeDV is Phone's mode, and has the headphones while it
+    /// decodes, once the Flex or the TCI session has let go of them.
+    fn reconcile_freedv<B: AudioBackend>(&mut self, engine: &Arc<Mutex<Engine>>, backend: &B) {
+        let audio = self.rx_tap.freedv_audio();
+        let freedv = self.freedv.get_or_insert_with(|| {
+            let link = engine_lock(engine).freedv_link();
+            link.provide(crate::freedv_proc::in_this_build());
+            crate::freedvrx::FreedvRx::new(link, audio)
+        });
+        let free =
+            self.flex_monitor.is_none() && self.tci_rx.as_ref().is_none_or(|t| t.monitor.is_none());
+        let feed = freedv.has_speaker().then(|| backend.monitor_feed());
+        freedv.tick(feed.flatten(), free);
+    }
+
+    /// The operator's voice through FreeDV's modem (`tempo_app::engine::freedv_tx`), once a tick,
+    /// before the engine decides about the over: what the modem has made of it, to the over; what the
+    /// microphone brought, to the modem. Nothing here keys, and nothing here waits: it moves samples
+    /// between the engine and two queues. A program that is gone, or takes no more, ends the over.
+    fn freedv_over(&mut self, eng: &mut Engine, now: Instant) {
+        let program = self.freedv.as_ref().and_then(|f| f.program());
+        let press = eng.freedv_over();
+        if let Some(over) = self.freedv_over.take_if(|o| Some(o.press) != press) {
+            // That one has ended: the modem's goes too, and nobody hears what it still says. Until it
+            // has, there is no other, and no reception.
+            let behind = program.as_ref().is_some_and(|p| {
+                !over.ended && p.carries(over.program) && p.tx_end() == Err(NotSent::Behind)
+            });
+            self.freedv_over = behind.then_some(over);
+        }
+        if press.is_none() {
+            return;
+        }
+        if self.freedv_voice(eng, program.as_deref(), now).is_none() {
+            eng.freedv_modem_failed();
+        }
+    }
+
+    /// [`Self::freedv_over`] for the over there is. `None`: the program does not carry it.
+    fn freedv_voice(
+        &mut self,
+        eng: &mut Engine,
+        program: Option<&FreedvProc>,
+        now: Instant,
+    ) -> Option<()> {
+        let (press, program) = (eng.freedv_over()?, program?);
+        if let Some(over) = &mut self.freedv_over {
+            if over.press != press || !program.carries(over.program) {
+                return None;
+            }
+            for answer in program.take_to_send() {
+                let audio: Vec<f32> = answer
+                    .audio
+                    .iter()
+                    .map(|s| f32::from(*s) / 32_768.0)
+                    .collect();
+                let mut air = over.to_route.process(&audio);
+                if answer.last {
+                    // What the filter still holds of the signal's end.
+                    air.extend(over.to_route.process(&[0.0; 80]));
+                }
+                eng.push_freedv_air(air, answer.last, now);
+            }
+        }
+        let speech = eng.freedv_speech()?;
+        for piece in &speech.pieces {
+            if self.freedv_over.is_none() {
+                self.freedv_over = Some(FreedvOver {
+                    press,
+                    program: program.tx_begin(&speech.call).ok()?,
+                    ended: false,
+                    to_route: CaptureResampler::full_band(
+                        crate::freedvrx::RADIO_RATE,
+                        PC_MIC.rate_hz,
+                    ),
+                });
+            }
+            program.tx_speech(piece).ok()?;
+        }
+        if let Some(over) = self
+            .freedv_over
+            .as_mut()
+            .filter(|o| speech.ended && !o.ended)
+        {
+            program.tx_end().ok()?;
+            over.ended = true;
+        }
+        Some(())
     }
 
     /// The Flex's native audio leaves the headphones with its client, wherever the client goes (a
@@ -9738,16 +9913,24 @@ impl RadioLoop {
                 .current()
                 .is_some_and(|s| Arc::ptr_eq(&s.ring, ring))
         };
-        let monitor = backend.monitor_feed();
+        let monitor = self.radio_monitor(backend);
         let same_monitor = |held: &Option<crate::monitor::MonitorFeed>| match (held, &monitor) {
             (Some(a), Some(b)) => a.is(b),
             (None, None) => true,
             _ => false,
         };
-        if let (Some(rx), Some(d)) = (&self.tci_rx, want) {
-            if is_receive_of(d, &rx.receive) && on_the_tap(&rx.ring) && same_monitor(&rx.monitor) {
+        if let (Some(rx), Some(d)) = (&mut self.tci_rx, want) {
+            if is_receive_of(d, &rx.receive) && on_the_tap(&rx.ring) {
                 if let Some(r) = d.receive() {
                     r.set_gain(self.applied.rx_gain);
+                    // Only the speaker changes hands, to FreeDV or back: the decoders hear on.
+                    if !same_monitor(&rx.monitor) {
+                        r.set_monitor(monitor.clone());
+                        if let Some(m) = &rx.monitor {
+                            m.set_active(false);
+                        }
+                        rx.monitor = monitor;
+                    }
                 }
                 // The headphones are the source's every tick, as the Flex's are: a source that
                 // left and switched the monitor off on its way does not leave them on the card.
@@ -14190,7 +14373,7 @@ impl RadioLoop {
     }
 
     /// Put VFO B in VFO A's mode `md` after the operator's own split press (a cockpit's SPLIT
-    /// and +/-, a spot's "UP 5"), with the width left alone (`-1`).
+    /// and +/-, a spot's "UP 5"), or a mode picked while it stands, with the width left alone (`-1`).
     ///
     /// ⭐ THE PRESS SET VFO B'S FREQUENCY AND NEVER ITS MODE, so the radio transmitted in whatever
     /// mode VFO B was left in: DATA-U after an FT8 session with Split Operation = Rig (whose
@@ -14218,13 +14401,17 @@ impl RadioLoop {
     /// turning split off and swapping VFOs, mid-over, onto VFO A, where the licence check did not
     /// judge it; the Icom `26 01` reaches the selected VFO's partner while VFO B transmits. A
     /// keyed press OWES it ([`Self::operator_split_mode_owed`]), sent on the first unkeyed tick.
+    ///
+    /// ⛔ ONE MISSED ANSWER IS TRIED AGAIN HERE, not on the next tick: a key asked for meanwhile goes
+    /// out in this one, in the old sideband. Missed twice, the answer is the line for the operator,
+    /// and nothing more is sent until another mode, or a press on the split.
     fn write_operator_split_mode(
         &mut self,
         engine: &Mutex<Engine>,
         rig: &mut Rig,
         md: &str,
         now: f64,
-    ) {
+    ) -> Option<String> {
         self.operator_split_mode_owed = None;
         let (wanted, cw_sending) = {
             let eng = engine_lock(engine);
@@ -14240,7 +14427,7 @@ impl RadioLoop {
         };
         if !wanted {
             self.operator_split_mode = None;
-            return;
+            return None;
         }
         // CW counts as keyed while words are still queued, and for the radio's hang time after the
         // last one (`CW_HANG_MS`): on the CAT keyer and the WinKeyer `cw_keying_until` is the
@@ -14254,7 +14441,7 @@ impl RadioLoop {
             || (self.cw_keying_until > 0.0 && now < self.cw_keying_until + CW_HANG_MS);
         if keyed && !md.trim().is_empty() {
             self.operator_split_mode_owed = Some(md.to_string());
-            return;
+            return None;
         }
         let drops = rig.connection_drops();
         if md.trim().is_empty()
@@ -14263,17 +14450,28 @@ impl RadioLoop {
                 .as_ref()
                 .is_some_and(|(m, d)| m == md && *d == drops)
         {
-            return;
+            return None;
         }
-        match rig.set_split_mode_where_available(md, -1) {
-            Ok(true) => self.operator_split_mode = Some((md.to_string(), drops)),
+        let told = rig
+            .set_split_mode_where_available(md, -1)
+            .or_else(|_| rig.set_split_mode_where_available(md, -1));
+        match told {
+            Ok(true) => self.operator_split_mode = Some((md.to_string(), rig.connection_drops())),
             // No `X` on this link (OmniRig, TCI): nothing to remember, nothing to say.
             Ok(false) => {}
-            Err(e) => crate::civ::diag::note(&format!(
-                "split: the radio did not take {md} for VFO B ({e}); it transmits in the mode \
-                 VFO B was in"
-            )),
+            Err(e) => {
+                crate::civ::diag::note(&format!(
+                    "split: the radio did not take {md} for VFO B ({e}); it transmits in the mode \
+                     VFO B was in"
+                ));
+                // On no connection: the next mode is followed, and a press on the split asks again.
+                self.operator_split_mode = Some((md.to_string(), u64::MAX));
+                return Some(format!(
+                    "the TX mode was not set — put VFO B in {md} by hand"
+                ));
+            }
         }
+        None
     }
 
     /// Note that an over engaged Rig split, on `dial`: the band it was turned on for.
@@ -15162,6 +15360,7 @@ impl RadioLoop {
         self.forget_data_judgement();
         self.last_dial = 0; // != any real dial → force the retune to command the restored freq
         self.last_mode = String::new(); // force the mode re-assert
+        self.cat_out_of_step = false; // that was the old radio's rigctld
         self.rig_asserted = false; // belt-and-braces: the retune re-asserts + re-latches same tick
         self.mode_fail_count = 0;
         self.mode_giveup = None;
@@ -15546,6 +15745,7 @@ impl RadioLoop {
         );
         // The headphone monitor plays what the decoders hear: the DAX audio, while it is the source.
         self.feed_flex_monitor(&*backend, dax_is_the_source.then_some(captured.as_slice()));
+        self.reconcile_freedv(engine, &*backend);
         // ⚠️ RX FLOOR. Taking DAX audio means IGNORING the sound card, so a DAX source that never
         // streams (wrong IP, firewall, DAX off on the radio, slice never bound) — or one that
         // streamed and then STOPPED (a WAN drop, a radio reboot, SmartSDR restarted) — leaves the
@@ -15890,8 +16090,11 @@ impl RadioLoop {
                 // ⭐ ON AN OMNIRIG RADIO A SPLIT CHANGE WAITS FOR THE KEY TO GO UP (operator decision):
                 // every one, whoever asked, a satellite's uplink steps included. OmniRig may drop one
                 // written now and say it was done. Only the last one asked for is sent, on the first
-                // tick after. A CW message is one transmission, the gaps between its words included.
-                self.split_waits_for_cw = self.applied.is_omnirig()
+                // tick after. A CW message is one transmission, the gaps between its words included:
+                // for SPLIT pressed off (and a satellite's uplink, below) on every radio. Without it
+                // the change held back the next word, and went out in the gap that made.
+                self.split_waits_for_cw = (self.applied.is_omnirig()
+                    || (rig.has_control() && eng.split_change_waits_for_a_key_up()))
                     && eng.cw_sending()
                     && now < self.cw_keying_until + CW_WORD_GAP_MS;
                 // …AND ON ANY RADIO A SPLIT THAT NEEDS VFO A SELECTED AHEAD OF IT: no select goes
@@ -15908,10 +16111,10 @@ impl RadioLoop {
                     || (rig.has_control()
                         && !self.may_move_the_vfo(&eng, now)
                         && eng.split_change_needs_vfo_a(own_civ.is_some()))
-                    // …and the end of a satellite's uplink, and a bird's first one.
+                    // …and the end of a satellite's uplink, SPLIT pressed off, and a bird's first uplink.
                     || (rig.has_control()
                         && (rig.keyed || !self.may_move_the_vfo(&eng, now))
-                        && eng.sat_split_waits_for_a_key_up());
+                        && eng.split_change_waits_for_a_key_up());
                 eng.hold_split_changes(hold_split);
                 self.hold_split = hold_split;
                 self.split_write_pending = eng.split_request_pending();
@@ -16451,7 +16654,7 @@ impl RadioLoop {
                 let (ok, detail, refused) = (probe.ok, probe.detail, probe.refused);
                 self.cat_open_refusal = refused.then(|| detail.clone());
                 let detail = if suspect_rebuild && !daemon_died && !linkless {
-                    format!("the CAT link stayed silent — the port was reopened. {detail}")
+                    format!("the CAT link stayed silent or answered late — the port was reopened. {detail}")
                         .trim_end()
                         .to_string()
                 } else {
@@ -16706,6 +16909,7 @@ impl RadioLoop {
                     }
                 }
                 self.cat_dead_probes = 0;
+                self.cat_out_of_step = false;
                 if !only_silence {
                     self.cat_rebuild_backoff_ms = CAT_REBUILD_BACKOFF_MS;
                 }
@@ -20560,21 +20764,14 @@ impl RadioLoop {
             // Apply a pending SPLIT request (after the dial/mode retune so the TX
             // VFO programs against the fresh dial). Pile-up spots ("UP 2") set it;
             // any plain QSY clears it back to simplex.
-            // VFO A's mode moved on (an FT session, a sideband change): VFO B's may have too, and
-            // a mode owed from a keyed press is no longer the one wanted.
-            if self
-                .operator_split_mode
-                .as_ref()
-                .is_some_and(|(m, _)| *m != md)
-            {
+            // ⭐ VFO A'S MODE MOVED ON UNDER THE SPLIT: VFO B IS OWED THE NEW ONE. Only a press in
+            // Nexus gets here (a mode button, another screen, a picture): the radio's own knob ends
+            // the split, and its mode key is not followed. Left as it was, VFO B transmitted in the
+            // old sideband. WSJT-X sets both VFOs too (`HamlibTransceiver::do_mode`).
+            let on_b = self.operator_split_mode.as_ref().map(|(m, _)| m);
+            if (on_b.or(self.operator_split_mode_owed.as_ref())).is_some_and(|m| *m != md) {
                 self.operator_split_mode = None;
-            }
-            if self
-                .operator_split_mode_owed
-                .as_ref()
-                .is_some_and(|m| *m != md)
-            {
-                self.operator_split_mode_owed = None;
+                self.operator_split_mode_owed = Some(md.clone());
             }
             // The split off a refused split still owes, at a quiet point ([`Self::settle_refused_split`]).
             // A split asked for this tick decides instead.
@@ -20593,10 +20790,15 @@ impl RadioLoop {
             if can_retune && split_req.is_none() {
                 split_req = self.ask_for_the_uplink_again(engine, rig, now);
             }
-            // A mode a keyed press owes VFO B goes out on the first unkeyed tick. A split press this
-            // tick does its own write below; the split going off drops it there.
-            if can_retune && split_req.is_none() && self.operator_split_mode_owed.is_some() {
-                self.write_operator_split_mode(engine, rig, &md, now);
+            // A mode owed to VFO B goes out on the first unkeyed tick, once VFO A has it. A split
+            // press this tick does its own write below; the split going off drops it there.
+            if can_retune
+                && split_req.is_none()
+                && self.operator_split_mode_owed.is_some()
+                && self.last_mode == md
+            {
+                let missed = self.write_operator_split_mode(engine, rig, &md, now);
+                retune_note = missed.or(retune_note);
             }
             if can_retune {
                 // Asked for before the radio was changed, in this tick's dial or mode write: it goes
@@ -20787,9 +20989,12 @@ impl RadioLoop {
                                     // after an FT8 Rig split's `X PKTUSB` (the FTDX10 reports:
                                     // CW "split disables break-in", Phone split stuck in DATA-U).
                                     // [`Self::operator_split_mode`] says when, and who serves it.
-                                    if set.is_ok() && tx_vfo == "VFOB" && rig.has_control() {
-                                        self.write_operator_split_mode(engine, rig, &md, now);
-                                    }
+                                    let missed =
+                                        if set.is_ok() && tx_vfo == "VFOB" && rig.has_control() {
+                                            self.write_operator_split_mode(engine, rig, &md, now)
+                                        } else {
+                                            None
+                                        };
                                     let ok = set.is_ok();
                                     retune_note = Some(if ok {
                                         self.split_on_sub = tx_vfo == "Sub";
@@ -20815,7 +21020,9 @@ impl RadioLoop {
                                                 }
                                             }
                                         }
-                                        format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
+                                        missed.unwrap_or_else(|| {
+                                            format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
+                                        })
                                     } else {
                                         // The desired state must not outlive the rejection —
                                         // a SPLIT badge claiming a split the rig isn't
@@ -21647,6 +21854,13 @@ impl RadioLoop {
                             .and(self.rigctld_proc.as_ref().and_then(CatDaemon::flex))
                             .and_then(|d| d.key_refused_since(asked))
                             .map(|(why, _)| why);
+                        // ⛔ A word Hamlib refused before the radio's keyer got it ends its message
+                        // too, and is never sent again by itself: where Hamlib is one answer behind
+                        // it refuses every word after it as well, until it is started again.
+                        let refused = cw_err
+                            .as_ref()
+                            .filter(|e| self.cat_is_hamlib() && crate::rig::morse_refused_unsent(e))
+                            .map(|e| self.why_hamlib_refused_cw(rig, e));
                         // ⛔ Overtaken by Stop TX or TX Off, which drop the rest of the message
                         // themselves: nothing went out, so nothing is waited for, and nothing is said.
                         if kept == Some(KeptBack::LetGo)
@@ -21663,7 +21877,7 @@ impl RadioLoop {
                             self.cw_busy_until = 0.0;
                         } else {
                             let mut eng = engine_lock(engine);
-                            if let Some(why) = unsendable.or(silent).or(flex_why) {
+                            if let Some(why) = unsendable.or(silent).or(flex_why).or(refused) {
                                 tempo_core::applog::info(
                                     "tx",
                                     &format!("CW not keyed: {why} (dropped)"),
@@ -22930,6 +23144,11 @@ impl RadioLoop {
             // which streams it to a WAV (the header brought up to date ~1×/s, so an abnormal exit
             // still leaves a readable file) and closes the file on stop. What waits for the disk
             // is bounded, so a multi-hour QSO is too.
+            // In RADEV2 the operator hears the decoded voice, and that is what is written then.
+            let decoded = self
+                .freedv
+                .as_ref()
+                .and_then(|f| f.for_rec(qso_rec, captured.len()));
             match (qso_rec, self.qso_recording) {
                 (true, None) => {
                     if let Some(p) = qso_path {
@@ -22938,10 +23157,11 @@ impl RadioLoop {
                     }
                 }
                 (true, Some(id)) => {
-                    // Always the shared RX tap: the QSO recording is the
+                    // Otherwise always the shared RX tap: the QSO recording is the
                     // CONTACT, never the operator's mic (which may be live
                     // for a simultaneous voice-message recording).
-                    self.recordings.audio(id, &captured);
+                    self.recordings
+                        .audio(id, decoded.as_deref().unwrap_or(&captured));
                     // Safety auto-stop for a forgotten recording (mirrors the tune-carrier
                     // cap): the (false, Some) arm next pass finalizes the file.
                     if let Some(start) = self.qso_started_ms {
@@ -23518,6 +23738,11 @@ impl RadioLoop {
                     Some(Err(_)) => eng.pc_mic_device_failed(true),
                     None => {}
                 }
+                self.freedv_over(&mut eng, mono);
+                // ⛔ A radio that took longer over the key gets no allowance.
+                if now < self.pc_mic_key_ms + FREEDV_KEY_WAIT_MS {
+                    eng.freedv_key_waited(mono);
+                }
                 let queued = (self.pc_mic_busy_until - now).max(0.0);
                 // The sound card gets the audio already here well ahead: a meter read below waits
                 // for the radio, and the card must not run dry behind it (`MicMode::reach_ms`). A
@@ -23575,6 +23800,9 @@ impl RadioLoop {
                         let _ = eng.take_pc_mic_abort();
                     }
                     MicTick::Key => {
+                        // FreeDV's mode was written at the press; again for one that waited.
+                        self.mode_adopted_unwritten |= self.freedv_over.is_some()
+                            && now - self.freedv_mode_at > FREEDV_MODE_STANDS_MS;
                         self.ensure_commanded(rig); // read-only launch: assert before key
                         self.publish_tx_intent_now(); // before keying — the fail-safe must know
 
@@ -23610,10 +23838,16 @@ impl RadioLoop {
                         } else {
                             self.pc_mic_keyed = true;
                             self.pc_mic_busy_until = now;
+                            self.pc_mic_key_ms = sent;
                             // The hold runs from the moment the key went out (as the Remote
                             // microphone's). An amplifier TX delay is a longer lead-in, counted
                             // from the radio's answer (`keyed_at`): PTT is held across it.
-                            let amp = engine_lock(engine).pc_mic_keyed_at(Instant::now());
+                            #[cfg(not(test))]
+                            let answered = Instant::now();
+                            // A test's radio answers on the test's own clock.
+                            #[cfg(test)]
+                            let answered = self.mono_now(now);
+                            let amp = engine_lock(engine).pc_mic_keyed_at(answered);
                             let until = match amp {
                                 None => sent + (PC_MIC.lead_in_ms + PC_MIC.ahead_ms) as f64,
                                 Some(lead) => {
@@ -23642,9 +23876,9 @@ impl RadioLoop {
             // Only now, with anything this tick stopped already unkeyed, the device: closed when no
             // over wants it (or it died, or a new over replaced the one it was opened for), and
             // opened for an armed over, which keys on nothing until a later tick's audio.
-            let want = engine_lock(engine)
-                .pc_mic_source()
-                .map(|w| (w.device, w.gen));
+            let source = engine_lock(engine).pc_mic_source();
+            let rate_hz = source.as_ref().map_or(PC_MIC.rate_hz, |w| w.rate_hz);
+            let want = source.map(|w| (w.device, w.gen));
             let died = matches!(captured, Some(Err(_)));
             // ⛔ Never while this loop still holds the rig keyed for an over. A stop that landed
             // DURING this tick (the release or Stop TX while `key_over` waited on the radio's
@@ -23654,7 +23888,7 @@ impl RadioLoop {
             // (`died` ended the over on this tick, so `pc_mic_keyed` is already false with it.)
             let keyed_here = self.pc_mic_keyed && !died;
             if !keyed_here && self.pc_mic_open.is_some() && (died || want != self.pc_mic_open) {
-                let _ = backend.set_pc_mic(None);
+                let _ = backend.set_pc_mic(None, rate_hz);
                 self.pc_mic_open = None;
             }
             if let Some((device, gen)) = want.filter(|_| !keyed_here && self.pc_mic_open.is_none())
@@ -23688,7 +23922,19 @@ impl RadioLoop {
                     );
                     engine_lock(engine).pc_mic_refused(tempo_app::dto::PcMicCause::TxAudio);
                 } else {
-                    match backend.set_pc_mic(Some(&device)) {
+                    // ⛔ FreeDV's audio goes out in DATA, whatever mode the radio was put in by hand:
+                    // in USB the radio may send its own microphone. Phone does not watch for that
+                    // hand, so every press writes the mode, and owes it to the key where it could
+                    // not. Here and not at the key: an over does not outlive a wait for a slow radio
+                    // there, and the voice that came in meanwhile would stand before the end signal.
+                    if engine_lock(engine).freedv_over().is_some() {
+                        self.mode_adopted_unwritten = true;
+                        if !rig.keyed && !self.cat_key_waits {
+                            self.ensure_commanded(rig);
+                            self.freedv_mode_at = now_in_tick(now, tick_started);
+                        }
+                    }
+                    match backend.set_pc_mic(Some(&device), rate_hz) {
                         Ok(()) => self.pc_mic_open = Some((device, gen)),
                         Err(e) => {
                             tempo_core::applog::warn(
@@ -25273,6 +25519,7 @@ impl RadioLoop {
         self.aprs_on_air &= self.tx_until_ms.is_some();
         eng.set_aprs_on_air(self.aprs_on_air);
         eng.feed_rx_audio(&captured);
+        eng.freedv_tick();
         // JTTY's PSK Reporter spots join the batch the flush below sends ([`jtty_psk_reports`]).
         station
             .psk_spots
@@ -31372,6 +31619,7 @@ mod tests {
     mod contour;
     mod cut_sites;
     mod cw_cat_text;
+    mod cw_out_of_step;
     mod cw_shared_port;
     mod cw_speed_match;
     mod cw_stop;
@@ -31382,6 +31630,9 @@ mod tests {
     mod failed_unkey;
     mod filter_width;
     mod flex_audio;
+    mod freedv_keys;
+    mod freedv_rec;
+    mod freedv_tx;
     #[cfg(feature = "serial")]
     mod fsk_port_log;
     mod ft2_deep_late;
@@ -31441,6 +31692,7 @@ mod tests {
     mod smeter_reader;
     mod smeter_reader_keys;
     mod smeter_reader_roads;
+    mod split_mode_follows;
     mod split_on_a_memory_channel;
     mod split_overs;
     mod stale_audio;

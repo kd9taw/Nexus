@@ -20,6 +20,10 @@
 //!    It runs over this tree, which must give nothing, and over scratch copies of the same files,
 //!    one way of turning the switch on planted in each, which it must name: the same function at
 //!    another root, so a guard that read nothing could not pass.
+//!
+//!    **RADEV2's transmitter is held IN, the other way round** (`freedv-transmit`, whose switch is the
+//!    engine's: `tempo_app::engine::freedv_tx`). Every shipped build asks for `radio`, `radio` turns
+//!    it on, and [`left_out`] names each place that would leave it out.
 //! 2. **A build without the feature has none of the switch**: no class, so both ends would refuse
 //!    the command; no handler; client mode refuses it with nothing run; and the banner's status
 //!    names no switch, so the screen draws none.
@@ -40,6 +44,7 @@ const OPTION: &str = "--bench-road-switch)";
 /// on the client core's switch and nothing else, and the client core's, which enables nothing.
 const MANIFEST: &str = "src-tauri/Cargo.toml";
 const CORE: &str = "crates/tempo-client/Cargo.toml";
+const APP: &str = "crates/tempo-app/Cargo.toml";
 const DECLARATIONS: [(&str, &str); 2] = [
     (
         MANIFEST,
@@ -280,8 +285,8 @@ fn the_release_never_turns_the_road_switch_on() {
         ),
         (
             MANIFEST,
-            "\"tempo-audio/ai-cw\"]",
-            "\"tempo-audio/ai-cw\", \"bench-road-switch\"]",
+            "\"freedv-transmit\"]",
+            "\"freedv-transmit\", \"bench-road-switch\"]",
             "names bench-road-switch",
         ),
         (
@@ -351,6 +356,161 @@ fn the_release_never_turns_the_road_switch_on() {
         );
         std::fs::remove_dir_all(&root).unwrap();
     }
+}
+
+/// The app builds a file runs, each as its line and the features it asks for: `cargo tauri build` and
+/// `cargo tauri bundle`, a command going on over a line's end taken whole, a script's variable read
+/// from each place where the file sets it.
+fn app_builds(text: &str) -> Vec<(String, String)> {
+    let text = text.replace("\\\n", " ");
+    let mut builds = Vec::new();
+    for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        for command in ["cargo tauri build", "cargo tauri bundle"] {
+            let Some((_, options)) = line.split_once(command) else {
+                continue;
+            };
+            // Named in a sentence, between quotes, it is no command.
+            if options.starts_with(['\'', '"', '`']) {
+                continue;
+            }
+            let asked = options.split_once("--features").map_or("", |(_, list)| {
+                list.trim_start_matches(['=', ' '])
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+            });
+            let asked = asked.trim_matches('"');
+            let features = match asked.strip_prefix('$') {
+                None => asked.to_string(),
+                Some(name) => text
+                    .split(&format!("{name}="))
+                    .skip(1)
+                    .filter_map(|set| set.split_whitespace().next())
+                    .map(|set| set.trim_matches(['"', ';']))
+                    .collect::<Vec<_>>()
+                    .join(","),
+            };
+            builds.push((line.trim().to_string(), features));
+        }
+    }
+    builds
+}
+
+/// What would leave RADEV2's transmitter out of a shipped build made from the tree at `root`: one line
+/// for each place, naming its file. `files`: what the release builds from, as [`refusals`] read it.
+/// `built` gets every file with an app build in it.
+fn left_out(root: &Path, files: &[String], built: &mut Vec<String>) -> Vec<String> {
+    let mut found = Vec::new();
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_default();
+    for (manifest, declaration) in [
+        (
+            MANIFEST,
+            "freedv-transmit = [\"tempo-app/freedv-transmit\"]",
+        ),
+        (APP, "freedv-transmit = []"),
+    ] {
+        let times = read(manifest).lines().filter(|l| *l == declaration).count();
+        if times != 1 {
+            found.push(format!("{manifest}: {declaration:?} {times} times"));
+        }
+    }
+    let manifest = read(MANIFEST);
+    let radio = manifest.lines().find(|l| l.starts_with("radio = ["));
+    if !radio.is_some_and(|l| {
+        l.split('#')
+            .next()
+            .unwrap_or_default()
+            .contains("\"freedv-transmit\"")
+    }) {
+        found.push(format!("{MANIFEST}: radio does not turn it on"));
+    }
+    // The workflows, the scripts and the Dockerfile; a test of the scripts holds commands to plant.
+    let runs =
+        |file: &str| file.ends_with(".yml") || file.ends_with(".sh") || file.contains("Dockerfile");
+    for file in files.iter().filter(|file| runs(file)) {
+        for (line, features) in app_builds(&read(file)) {
+            built.push(file.clone());
+            if !features.split(',').any(|feature| feature == "radio") {
+                found.push(format!("{file}: without radio: {line}"));
+            }
+        }
+    }
+    found
+}
+
+/// ⛔ Every shipped build can transmit RADEV2: over this tree none is made without it, and every place
+/// that builds the app was seen. CONTROL: in a scratch copy each way of leaving it out is named, at its
+/// file, and nothing else is.
+#[test]
+fn every_shipped_build_can_transmit_radev2() {
+    const RELEASE: &str = ".github/workflows/release.yml";
+    const LINUX: &str = "scripts/build-linux.sh";
+    let mut files = Vec::new();
+    refusals(&repository(), &mut files);
+    let mut built = Vec::new();
+    assert_eq!(
+        left_out(&repository(), &files, &mut built),
+        Vec::<String>::new()
+    );
+    for (file, times) in [(RELEASE, 2), (LINUX, 1), (CROSS, 1)] {
+        let seen = built.iter().filter(|b| *b == file).count();
+        assert_eq!(seen, times, "the app builds in {file}: {built:?}");
+    }
+
+    let planted = [
+        (MANIFEST, ", \"freedv-transmit\"]", "]"),
+        (
+            MANIFEST,
+            "freedv-transmit = [\"tempo-app/freedv-transmit\"]",
+            "freedv-transmit = []",
+        ),
+        (APP, "freedv-transmit = []", "radev2-transmit = []"),
+        (
+            RELEASE,
+            "--features radio,custom-protocol --no-bundle",
+            "--features custom-protocol --no-bundle",
+        ),
+        (
+            RELEASE,
+            "--features radio,custom-protocol --bundles",
+            "--bundles",
+        ),
+        (
+            LINUX,
+            "--features radio,custom-protocol",
+            "--features custom-protocol",
+        ),
+        (
+            CROSS,
+            "FEATURES=radio,custom-protocol",
+            "FEATURES=custom-protocol",
+        ),
+    ];
+    for (n, (file, from, to)) in planted.into_iter().enumerate() {
+        let root = scratch_copy(&format!("radev2-{n}"), &files);
+        let path = root.join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from), "{file} no longer has {from:?}");
+        std::fs::write(&path, text.replacen(from, to, 1)).unwrap();
+        let found = left_out(&root, &files, &mut Vec::new());
+        assert!(
+            found.len() == 1 && found[0].starts_with(&format!("{file}:")),
+            "planted in {file} ({to:?}): {found:?}"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+/// ⛔ And a build with `radio`, as every shipped one is, does: with RADEV2 picked, PTT goes through its
+/// modem. CONTROL: not in another mode.
+#[cfg(feature = "radio")]
+#[test]
+fn this_build_transmits_radev2() {
+    let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN52", 0);
+    e.set_operating_mode("phone", false);
+    assert!(!e.freedv_transmits());
+    e.select_freedv(true);
+    assert!(e.freedv_transmits());
 }
 
 /// ★ A build without the feature has none of the switch: the command has no class, so both ends

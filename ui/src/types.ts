@@ -6565,6 +6565,8 @@ export interface Settings {
   /** List the calls FreeDV hears (its callsign broadcast) in the Phone FreeDV pane. OFF by
    *  default: it joins FreeDV's group, so Windows may ask once about the network. */
   freedvHeard?: boolean
+  /** Bring the operator's voice to RADEV2's level before it is sent. ON by default. */
+  radev2MicLevel?: boolean
   /** UDP port of FreeDV's callsign broadcast (FreeDV's default 7177). */
   freedvHeardPort?: number
   /** The rig's serial HANDSHAKE as the operator DECLARES it (`cat_serial_handshake`):
@@ -7879,6 +7881,85 @@ export interface AppSnapshot {
    *  logged, the last refusal and the calls it heard. Absent while neither listener is wanted,
    *  from the Remote, and from an older station. */
   freedv?: FreedvState
+  /** FreeDV inside Nexus itself, a mode of the Phone screen. Absent from a station that has no such
+   *  mode: the Phone screen then draws no FreeDV button, pane or mark. */
+  freedvNative?: FreedvNative
+}
+
+/** FreeDV as a mode of the Phone screen (features/freedvNative reads it). Received values are smoothed by the
+ *  station; every `…Unix` is this station's own clock, in seconds. */
+export interface FreedvNative {
+  /** FreeDV is Phone's mode now. */
+  selected: boolean
+  /** The FreeDV program Nexus runs: `notAnswering` = it runs, but no status came for 1 s while it was given audio;
+   *  `gaveUp` = it did not come back after 3 tries, and the radio's plain sound is in the speaker again; `absent` = not in this build. */
+  helper: 'off' | 'starting' | 'ready' | 'notAnswering' | 'restarting' | 'gaveUp' | 'absent'
+  /** While `restarting`: seconds to the next try, and which try it is (1 to 3). */
+  retryInSecs: number | null
+  attempt: number | null
+  /** The last thing the program said before it stopped. */
+  lastWords: string | null
+  /** It hears and sends callsigns. */
+  callsigns: boolean
+  inSync: boolean
+  /** Signal to noise in 3 kHz, in dB; null out of sync. */
+  snrDb: number | null
+  /** Where the signal's middle is against 1500 Hz: positive = the signal is high. Null out of sync. */
+  offsetHz: number | null
+  /** A signal is there but too far off to lock: 1 above, -1 below, 0 none. */
+  mistuned: -1 | 0 | 1
+  /** In sync for 15 s without a break and without a call: a signal tuned right brings its call sooner, one tuned
+   *  about 100 Hz off never does, and its voice is garbled. */
+  callOverdue: boolean
+  /** When the other station's over last ended, and whose it was. */
+  overEndedUnix: number | null
+  overEndedCall: string | null
+  squelchOpen: boolean
+  /** null = the squelch is off. */
+  squelchDb: number | null
+  /** The speaker plays the undecoded band. */
+  hearBand: boolean
+  /** The call heard in the over being received, and whether it was heard twice without doubt. */
+  liveCall: string | null
+  liveCallSure: boolean
+  /** The calls heard this session, newest first. */
+  heard: FreedvNativeHeard[]
+  /** Times in the last minute the computer did not keep up. */
+  gapsLastMinute: number
+  speakerOn: boolean
+  micOk: boolean
+  txState: 'idle' | 'armed' | 'onAir' | 'tail'
+  overStartUnix: number | null
+  /** This over has carried the operator's call. */
+  callSent: boolean
+  /** When an over ended before it had carried the call. */
+  shortOverUnix: number | null
+  /** The loudest the microphone brings now, in dB of full scale, before anything is done to it. Null: it is not open;
+   *  Nexus opens it for an over only. */
+  micDb: number | null
+  /** What the microphone of this over, or of the last one, was like. Null: not known yet. */
+  micWord: 'quiet' | 'good' | 'loud' | null
+  /** Nexus brings the voice to its level (`Settings.radev2MicLevel`). */
+  micLeveled: boolean
+  /** Why a press of PTT is refused in FreeDV now. `notYet`: this way of keying never sends it. */
+  refusal: 'notYet' | 'licence' | 'txOff' | 'noCall' | 'notRunning' | 'noMic' | null
+  /** The channels of FreeDV's list on every band, while this is the mode. `locked`: why it cannot be picked; `check`:
+   *  some countries do not allow it, and Nexus does not know whether the station's does. */
+  channels: { band: string; mhz: number; locked: 'license' | 'country' | null; check: boolean }[]
+}
+
+/** One call FreeDV inside Nexus heard this session. */
+export interface FreedvNativeHeard {
+  call: string
+  /** The best signal it was heard at. */
+  snrDb: number
+  lastUnix: number
+  /** How often it was heard in one over without doubt, at least 1: noise can look like a call, once. */
+  times: number
+  /** So far it was only heard with the program's own doubt about the call: it counts as heard once, however often,
+   *  until it is heard again without that mark. */
+  uncertain: boolean
+  frequencyHz: number | null
 }
 
 /** What the screens show of FreeDV's app beside Nexus (`FreedvDto`). */

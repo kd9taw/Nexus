@@ -335,6 +335,41 @@ fn a_missing_or_receive_microphone_is_refused_and_said() {
     );
 }
 
+/// Settings offers the microphone with the switch off, for RADEV2. Choosing one there is no choice
+/// for the plain modes: PTT keys the radio as it did with none chosen.
+#[test]
+fn a_microphone_chosen_with_the_switch_off_changes_nothing_in_usb_lsb_fm_and_am() {
+    let pressed = |mic: &str, (mhz, band, mode): (f64, &str, &str)| {
+        let mut e = station();
+        e.settings.pc_mic = false;
+        e.settings.pc_mic_device = mic.into();
+        e.settings.pc_mic_gain_db = if mic.is_empty() { 0.0 } else { 6.0 };
+        e.set_license_class("extra");
+        e.set_frequency(mhz, band, mode);
+        e.request_sideband_override(Some(mode));
+        let before = e.rig_mode_effective();
+        e.set_ptt(true);
+        assert!(
+            e.manual_ptt(),
+            "{mode}: PTT keys the radio's own microphone"
+        );
+        assert!(!e.pc_mic_armed(), "{mode}: no computer-microphone over");
+        assert_eq!(e.pc_mic_source(), None, "{mode}: it is never opened");
+        assert_eq!(e.poll_pc_mic(Instant::now(), TICK, 1), MicTick::Idle);
+        (before, e.rig_mode_effective(), lane(&e))
+    };
+    for at in [
+        (14.250, "20m", "USB"),
+        (7.200, "40m", "LSB"),
+        (146.520, "2m", "FM"),
+        (14.286, "20m", "AM"),
+    ] {
+        let chosen = pressed(MIC_DEVICE, at);
+        assert_eq!(chosen, pressed("", at), "{}", at.2);
+        assert_eq!(chosen.0, at.2, "premise: the radio is in it");
+    }
+}
+
 #[test]
 fn it_is_per_radio() {
     let mut e = station();

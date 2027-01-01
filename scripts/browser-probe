@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|globeglow|openwedges|logmove|bandmenu|decodetext|moonpanel|cardheight|started|aprsgroups|updatebanner|cardplace1|cardplace2|cardclose|wxcards|stripalarm|screenpopout|about|contestbox
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|globeglow|openwedges|logmove|bandmenu|decodetext|freedvscreen|moonpanel|cardheight|started|aprsgroups|updatebanner|cardplace1|cardplace2|cardclose|wxcards|stripalarm|screenpopout|about|contestbox
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -257,6 +257,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         moves; each overlay closes its own way and Stop TX is back on top and
                         stops once; at 700×800 (xs) up to 5120×1440, with Stop TX lifted through
                         the dialog and a box planted over it after the close as the controls;
+                        a double click on a question's answer presses nothing under it, by mouse
+                        and touch, while Stop TX, a new click and the keys work at once;
                         and the prompt to log's and the log strip's
                         IOTA box filled from a spot under a very long group name at 1366×768 and
                         1920×1080 at 65 % and 175 %, the name whole covering nothing, no sideways
@@ -699,6 +701,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         a problem, and with the pointer on a menu's item; with Lock on it presses once and keys
                         nothing. A planted press must be caught (control) (ui/probe/spaceptt-probe.mjs; it builds
                         nothing)
+  --desktop freedvscreen RADEV2 as a mode of the Phone screen, on a made-up answer of the station's: a press
+                        on its mode button and PTT, Stop TX, Tune, the transmit strip, the dock and the scope keep
+                        their boxes at five windows and every text size; six mode buttons inside their group; no
+                        label of the pane cut in nine languages and every state; Stop TX topmost; the question
+                        about FreeDV stations that follows the press over no transmit control (PROBE_SET=ask runs that
+                        part alone). A taller dock, six buttons in one line and a cut label must be caught (controls)
+                        (ui/probe/freedvscreen-probe.mjs; it builds nothing)
   --desktop started     a contact started and not logged, on Phone and CW in the real app at 1366×768 and 1920×1080,
                         in English, German and Russian at every text size and in every theme: Start, the folded Form
                         key and the tabs are marked until it is logged, the marks move nothing, Stop TX and PTT keep
@@ -791,8 +800,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         edge, inside the window, scrolling to the ticked band where it is too long (above
                         its button, with all the height there, where two rows do not fit below); one Esc
                         closes it and stops, and Stop TX is there again; a press on a heading closes it;
-                        no scroll bar, and no press anywhere on the list leaves it open
-                        (ui/probe/bandmenu-probe.mjs)
+                        no scroll bar, and no press anywhere on the list leaves it open; the same with
+                        RADEV2's channels under Phone's bands, whole in every language, the locked ones
+                        dead (ui/probe/bandmenu-probe.mjs)
   --desktop settings    Settings in the real app: every registry section, picked from the panel's
                         search, lands in view on its tab; every screen's gear names where it goes
                         and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the
@@ -886,7 +896,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills globeglow openwedges aprsgroups reportcard ftdial logmove bandmenu screenpopout decodetext moonpanel cardheight about cardclose contestbox)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills globeglow openwedges aprsgroups reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen moonpanel cardheight about cardclose contestbox)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (18), and ci.yml's matrix is 0..17; scripts/gates.test.mjs
@@ -1042,9 +1052,12 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # cardclose (2026-12-30) joined list 12, the lightest (1775 s), at one local run's time (about two minutes).
 # contestbox (2026-12-31) joined list 3, at one local run's time (under a minute).
 # cqdxmenu (list 12) opens the Countries menu in nine languages as well since 2026-12-30: about 25 s in one local run, from 15 s.
+# freedvscreen (2026-12-30) joined list 12, among the lightest (1775 s), at one local run's time (about five minutes).
 # aprsgroups joined list 8, among the lightest (1781 s), at one local run's time (about six minutes).
 # globeglow (2026-12-30) joined list 10, among the lightest, at one local run's time under load (about four minutes). The marks
 # (2026-12-31) add about two and a half minutes (70 s at each of two scales).
+# 2026-12-31: aprsgroups moved from list 8 (2160 s in one CI run) to 17 (1613 s), globeglow from 10 (1999 s) to 16 (1601 s),
+# and freedvscreen from 12 (1971 s) to 13 (1611 s).
 DESKTOP_SHARDS=(
   "settings journeys profiles freeboard tempotall"
   "radioframestage sstvlayout contestpick globefills contestlog"
@@ -1054,16 +1067,16 @@ DESKTOP_SHARDS=(
   "stopvisible1 txmeterspane owntag decodetext besttimes clublog"
   "toastcorner waterfalls updatebanner hiddenfeeds headheight spaceptt"
   "menustop2 reportcard wfpopout about activation satblur"
-  "boardedit firstrun opchip rosterdbl reportdialog voicenote aprsgroups"
+  "boardedit firstrun opchip rosterdbl reportdialog voicenote"
   "shell1 satstop logbook rttyfit seamdrag mail"
-  "boardeditwide topbar guided logwaiting radiosetup rotor globeglow"
+  "boardeditwide topbar guided logwaiting radiosetup rotor"
   "shell2 ftdock radioframematrix overflow recallcard journeygrid"
   "bandmenu radioframestagecw header moonpanel potastay cqdxmenu cardclose"
-  "boardsafety simplestop started wxcards freestage callcard"
+  "boardsafety simplestop started wxcards freestage callcard freedvscreen"
   "overlaystop cardplace1 cardplace2 space txmeters jtty"
   "ftline digishell stopabove boardedit4k awardsstate radioswitch"
-  "stripfit radioframe stripalarm spotrev perf contestsetup"
-  "alarmcell mapkeys areamenu laptopfit needchip spots"
+  "stripfit radioframe stripalarm spotrev perf contestsetup globeglow"
+  "alarmcell mapkeys areamenu laptopfit needchip spots aprsgroups"
 )
 
 SCENARIO='stream'
@@ -1252,6 +1265,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = mapkeys ] && exec node "$ROOT/ui/probe/mapkeys-probe.mjs"
   [ "$DESKTOP" = wxcards ] && exec node "$ROOT/ui/probe/wxcards-probe.mjs"
   [ "$DESKTOP" = spaceptt ] && exec node "$ROOT/ui/probe/spaceptt-probe.mjs"
+  [ "$DESKTOP" = freedvscreen ] && exec node "$ROOT/ui/probe/freedvscreen-probe.mjs"
   [ "$DESKTOP" = potastay ] && exec node "$ROOT/ui/probe/potastay-probe.mjs"
   [ "$DESKTOP" = started ] && exec node "$ROOT/ui/probe/started-probe.mjs"
   [ "$DESKTOP" = spotrev ] && exec node "$ROOT/ui/probe/spotrev-probe.mjs"

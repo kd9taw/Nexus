@@ -52,7 +52,7 @@ impl AudioBackend for Card {
     fn flush_output(&mut self) -> usize {
         self.tx.flush(None, &self.ring, true)
     }
-    fn set_pc_mic(&mut self, device: Option<&str>) -> Result<(), String> {
+    fn set_pc_mic(&mut self, device: Option<&str>, _rate_hz: u32) -> Result<(), String> {
         self.mic.clear();
         self.mic_open = device.is_some();
         Ok(())

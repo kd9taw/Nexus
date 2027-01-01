@@ -32,6 +32,7 @@ pub mod fd_scoreboard;
 pub mod fdbridge;
 pub mod fdevent;
 pub mod freedv;
+pub mod freedv_native;
 pub mod held_contacts;
 pub mod keyboard;
 pub mod log_intake;
@@ -1175,6 +1176,7 @@ impl AppState {
             contest_tx_now: None,
             tx_on_air: None,
             freedv: None,
+            freedv_native: None,
         }
     }
 

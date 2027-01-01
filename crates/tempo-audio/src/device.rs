@@ -1939,11 +1939,20 @@ pub(crate) struct PcMicStream {
     device: String,
 }
 
+/// The filter from the microphone's rate to the over's. FreeDV's modem carries a voice to 8 kHz;
+/// plain voice has the one that ends at 4.5 kHz.
+fn mic_resampler(rate: u32, rate_hz: u32) -> CaptureResampler {
+    match rate_hz {
+        tempo_app::engine::freedv_tx::SPEECH_RATE => CaptureResampler::full_band(rate, rate_hz),
+        _ => CaptureResampler::new(rate, rate_hz),
+    }
+}
+
 impl PcMicStream {
     /// Open the named input device. The caller MUST already hold [`AUDIO_HOST_LOCK`]. Never the
     /// system default: a missing named device is an `Err`, because on a radio station the default
     /// input is often the radio's own receive audio, and putting that on the air is no microphone.
-    pub(crate) fn open(name: &str) -> Result<Self, String> {
+    pub(crate) fn open(name: &str, rate_hz: u32) -> Result<Self, String> {
         let host = cpal::default_host();
         let dev = pick_device(host.input_devices().ok(), Some(name), None)
             .ok_or_else(|| format!("microphone {name:?} not found"))?;
@@ -1978,13 +1987,13 @@ impl PcMicStream {
         Ok(Self {
             _stream: stream,
             ring,
-            resampler: CaptureResampler::new(rate, MODEM_RATE),
+            resampler: mic_resampler(rate, rate_hz),
             dead,
             device: name.to_string(),
         })
     }
 
-    /// What the microphone delivered since the last call, at 12 kHz mono, or `Err` once the OS
+    /// What the microphone delivered since the last call, mono at the rate asked for, or `Err` once the OS
     /// has killed the stream.
     pub(crate) fn drain(&mut self) -> Result<Vec<f32>, String> {
         let dead = self.dead.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -2901,7 +2910,7 @@ impl AudioBackend for CpalBackend {
 
     /// Open (`Some(name)`) or close (`None`) the computer's microphone, under [`AUDIO_HOST_LOCK`]
     /// like every cpal entry point. A second open on the same device is a no-op.
-    fn set_pc_mic(&mut self, device: Option<&str>) -> Result<(), String> {
+    fn set_pc_mic(&mut self, device: Option<&str>, rate_hz: u32) -> Result<(), String> {
         match device.map(str::trim).filter(|d| !d.is_empty()) {
             None => {
                 if self.pc_mic.is_some() {
@@ -2911,12 +2920,13 @@ impl AudioBackend for CpalBackend {
                 Ok(())
             }
             Some(name) => {
-                if self.pc_mic.as_ref().is_some_and(|m| m.device == name) {
+                let same = |m: &PcMicStream| m.device == name && m.resampler.out_rate() == rate_hz;
+                if self.pc_mic.as_ref().is_some_and(same) {
                     return Ok(());
                 }
                 let _guard = AUDIO_HOST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
                 self.pc_mic = None;
-                self.pc_mic = Some(PcMicStream::open(name)?);
+                self.pc_mic = Some(PcMicStream::open(name, rate_hz)?);
                 Ok(())
             }
         }
@@ -3026,6 +3036,54 @@ mod capture_drain_tests {
             let want = CaptureResampler::new(rate, MODEM_RATE).process(&sent);
             assert!(got == want, "{rate} Hz: {} of {}", got.len(), want.len());
         }
+    }
+}
+
+#[cfg(test)]
+mod mic_filter_tests {
+    use super::{mic_resampler, CaptureResampler, MODEM_RATE};
+    use tempo_app::engine::freedv_tx::SPEECH_RATE;
+
+    /// Half a second of a tone.
+    fn tone(hz: f32, rate: u32) -> Vec<f32> {
+        let w = std::f32::consts::TAU * hz / rate as f32;
+        (0..rate / 2).map(|n| (w * n as f32).sin()).collect()
+    }
+
+    /// What the microphone's filter leaves of a tone, in dB.
+    fn left(hz: f32, rate: u32, rate_hz: u32) -> f32 {
+        let power = |x: &[f32]| x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32;
+        let sent = tone(hz, rate);
+        let got = mic_resampler(rate, rate_hz).process(&sent);
+        10.0 * (power(&got) / power(&sent)).log10()
+    }
+
+    /// The S and the F of a voice, at 5 to 7 kHz, reach FreeDV's modem, which carries them.
+    #[test]
+    fn freedv_hears_the_whole_voice() {
+        for rate in [44_100, 48_000, 96_000] {
+            for hz in [300.0, 1_000.0, 4_000.0, 5_000.0, 6_000.0] {
+                let db = left(hz, rate, SPEECH_RATE);
+                assert!(db.abs() < 2.0, "{hz} Hz from {rate}: {db} dB");
+            }
+            // What 16 kHz cannot hold does not come back as another tone.
+            let db = left(10_000.0, rate, SPEECH_RATE);
+            assert!(db < -40.0, "10 kHz from {rate}: {db} dB");
+        }
+    }
+
+    /// Plain voice goes through the filter it always had, to the last bit: nothing of 6 kHz.
+    #[test]
+    fn plain_voice_keeps_its_filter() {
+        for rate in [8_000, MODEM_RATE, 16_000, 44_100, 48_000, 96_000] {
+            let mut voice = tone(700.0, rate);
+            let high = tone(3_700.0, rate);
+            voice.iter_mut().zip(high).for_each(|(v, h)| *v += h);
+            let want = CaptureResampler::new(rate, MODEM_RATE).process(&voice);
+            let got = mic_resampler(rate, MODEM_RATE).process(&voice);
+            assert!(!got.is_empty() && got == want, "{rate} Hz");
+        }
+        assert!(left(6_000.0, 48_000, MODEM_RATE) < -40.0);
     }
 }
 

@@ -51,6 +51,14 @@ licenses/ui/THIRD-PARTY.txt               -text
 # proves its thing is worse than a red one.
 crates/tempo-audio/tests/fixtures/rigctld/** -text
 
+# rade_c, freedv-backend's callsign files and Opus as their projects published them, and the patch
+# that must match rade_c line for line. crates/freedv-sys checks every one of these files against upstream's hashes.
+vendor/rade_c/**                           -text
+vendor/rade_c-v2-only.patch                -text
+vendor/freedv-backend/**                   -text
+vendor/opus-1.6.1.tar.gz                   binary
+licenses/freedv/*.txt                      -text
+
 # Binary assets: never eol-translated, never diffed as text.
 *.png     binary
 *.webp    binary

@@ -181,14 +181,14 @@ pub trait AudioBackend {
     /// (`tempo_app::engine::pc_mic`): a second input stream on the named device, open only while
     /// its over is armed or keyed, never the system default. Never touches the main capture/TX
     /// streams. `Err` = it would not open. Default: a backend with no real device has no
-    /// microphone to open.
-    fn set_pc_mic(&mut self, device: Option<&str>) -> Result<(), String> {
+    /// microphone to open. Its audio comes at `rate_hz`.
+    fn set_pc_mic(&mut self, device: Option<&str>, _rate_hz: u32) -> Result<(), String> {
         match device {
             Some(_) => Err("no microphone input on this audio route".to_string()),
             None => Ok(()),
         }
     }
-    /// 12 kHz mono samples from the computer's microphone since the last call (empty when none is
+    /// Mono samples from the computer's microphone since the last call (empty when none is
     /// open), or `Err` once the OS has killed its stream: the over it feeds must end now.
     fn pc_mic_capture(&mut self) -> Result<Vec<f32>, String> {
         Ok(Vec::new())
@@ -253,6 +253,8 @@ pub struct MockBackend {
     pub pc_mic_calls: Vec<Option<String>>,
     /// Whether the mock computer microphone is open.
     pub pc_mic_open: bool,
+    /// The rate the last `set_pc_mic` asked for.
+    pub pc_mic_rate: u32,
     /// When true, `set_pc_mic(Some(_))` returns `Err` (it would not open).
     pub pc_mic_fail: bool,
     /// Scripted death: while set, `pc_mic_capture()` answers `Err` with it (the device went away).
@@ -398,8 +400,9 @@ impl AudioBackend for MockBackend {
     fn set_monitor_tx_mute(&mut self, muted: bool) {
         self.monitor_tx_muted = muted;
     }
-    fn set_pc_mic(&mut self, device: Option<&str>) -> Result<(), String> {
+    fn set_pc_mic(&mut self, device: Option<&str>, rate_hz: u32) -> Result<(), String> {
         self.pc_mic_calls.push(device.map(str::to_string));
+        self.pc_mic_rate = rate_hz;
         match device {
             Some(_) if self.pc_mic_fail => Err("mock microphone failed to open".to_string()),
             Some(_) => {

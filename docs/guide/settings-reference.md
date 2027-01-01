@@ -572,7 +572,8 @@ while another radio is picked.
   under its sound cards.
 - **RX Gain** — "Boost a quiet interface until RX Level reads around 30 dB — the
   meter responds as you release the slider. Leave at ×1.0 unless the meter reads
-  low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much."
+  low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much.
+  The same level is right for RADEV2."
 - **Transmit audio source (CAT PTT)** — appears on CAT PTT for a radio whose
   Hamlib driver can key either of its audio inputs (the Kenwood TS-480, TS-590S,
   TS-590SG, TS-890S and TS-990S, the Yaesu FTDX-5000, the ELAD FDM-DUO and a few
@@ -781,6 +782,10 @@ computer. They are not the radio's own sound, which is under [Audio](#audio).
 
 The microphone Nexus sends on Phone when you talk through this computer instead of the
 radio's own microphone. Chosen for each radio.
+
+RADEV2 always sends this microphone. USB, LSB, FM and AM send it only while **Use this
+computer's microphone** is on. You can choose the microphone and set its gain with that switch
+off, and choosing one does not turn it on.
 
 #### Receive audio on this computer
 
@@ -1340,6 +1345,11 @@ signal lives here, not with the radio.
   rig's RX audio, so you'd record the band, not your voice. Pick your actual mic
   here." If it can't open, recording falls back to the input device — never
   silent.
+
+- **RADEV2: automatic microphone level** — on by default. Nexus raises a quiet voice and holds back a
+  loud one before RADEV2 sends it. Off, your voice is sent as loud as the microphone brings it. Short
+  peaks are held back either way. It changes nothing in SSB, FM, AM or the voice keyer. See
+  [FreeDV](freedv.md).
 
 Mic gain and voice-keyer message recording are in the Phone cockpit, not here.
 

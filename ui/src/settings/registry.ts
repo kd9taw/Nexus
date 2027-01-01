@@ -324,7 +324,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     label: 'Computer microphone (Phone)',
     tab: 'radio',
     parent: 'computer-sound',
-    keywords: ['mic', 'microphone', 'pc mic', 'headset', 'voice', 'mic gain'],
+    keywords: ['mic', 'microphone', 'pc mic', 'headset', 'voice', 'mic gain', 'radev2 microphone', 'freedv microphone'],
   },
   {
     id: 'headphone-monitor',

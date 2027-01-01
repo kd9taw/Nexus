@@ -245,6 +245,7 @@ export const SETTING_PLACES: Record<keyof Settings, Place | 'yours' | 'kept'> = 
   audioOut: 'yours',
   txCardModels: 'yours',
   voiceMicDevice: at('phone', 'settings.phone.voiceMic.label'),
+  radev2MicLevel: at('phone', 'settings.phone.radev2Level.label'),
   txLevel: at('audio', 'settings.audio.txPower.label'),
   rxGain: at('audio', 'settings.audio.rxGain.label'),
   monitorEnabled: at('headphone-monitor', 'settings.headphoneMonitor.enable.label'),
@@ -519,7 +520,7 @@ export const NOT_FROM_THE_LIST: ReadonlySet<keyof Settings> = new Set<keyof Sett
   'contestEsmCw', 'contestEsmRtty', 'contestEsmPhone', 'contestEsmCallOnce', 'issSstvAutoArm', 'sstvTxFskId', 'ampTxDelayMs', 'ampFollowBand',
   'js8HbNetworking', 'js8HbAnywhere', 'js8HbAck', 'js8HbIntervalMin', 'js8CqIntervalMin', 'js8HbQsoPause', 'js8HbAckRateLimit', 'js8AvoidAllcall',
   'js8Autoreply', 'js8AutoreplyConfirmation', 'js8Relay', 'js8SendAtOnce', 'js8HoldPtt', 'js8TxOffsetWhileSending', 'js8TxDelayMs', 'js8BandHop',
-  'aprsIsEnabled', 'aprsIsUplink', 'aprsIsMessages', 'js8SpotAprs', 'js8AprsRelay', 'pskreporter', 'osn', 'freedvHeard',
+  'aprsIsEnabled', 'aprsIsUplink', 'aprsIsMessages', 'js8SpotAprs', 'js8AprsRelay', 'pskreporter', 'osn', 'freedvHeard', 'radev2MicLevel',
   'lotwAutoUpload', 'lotwAutoUploadHours', 'qrzLogbookUpload', 'qrzAutoSync', 'qrzSyncHours', 'clublogUpload', 'eqslUpload', 'hrdlogUpload', 'wrlUpload', 'cloudlogUpload',
   'callookLookup',
   // Set in the station by a command of their own, not by saving the settings.

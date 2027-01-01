@@ -102,6 +102,9 @@ mod data_folder_location;
 /// The contest rules file: its signature, the startup and daily check, and putting a newer one in
 /// use without a restart.
 mod fd_rules_feed;
+#[cfg(test)]
+#[path = "../freedv_gate.rs"]
+mod freedv_gate; // build.rs uses it; here for its tests
 mod freedv_list;
 /// Band map frequency markers: a dial and a call to come back to, per contest session, local only.
 mod freq_markers;
@@ -38310,6 +38313,47 @@ fn set_sideband_override(
     Ok(eng.snapshot())
 }
 
+/// FreeDV inside Nexus as Phone's mode, or off. It keys nothing.
+#[tauri::command(async)]
+fn select_freedv(
+    state: State<'_, SharedEngine>,
+    on: bool,
+    seen_receiver: Option<String>,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    let seen = eng.retune_from_a_screen(seen_receiver.as_deref());
+    eng.select_freedv(on);
+    eng.retune_seen_on(seen);
+    Ok(eng.snapshot())
+}
+
+/// FreeDV's squelch in dB of signal to noise; none = off.
+#[tauri::command(async)]
+fn set_freedv_squelch(
+    state: State<'_, SharedEngine>,
+    db: Option<f32>,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_freedv_squelch(db);
+    Ok(eng.snapshot())
+}
+
+/// In FreeDV, the speaker plays the band as it is, or the voice in it.
+#[tauri::command(async)]
+fn set_freedv_hear_band(state: State<'_, SharedEngine>, band: bool) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_freedv_hear_band(band);
+    Ok(eng.snapshot())
+}
+
+/// Start FreeDV's program again after it gave up.
+#[tauri::command(async)]
+fn start_freedv_again(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.start_freedv_again();
+    Ok(eng.snapshot())
+}
+
 /// Set the rig RX filter/passband width in Hz; the radio loop applies it via set_mode next cycle.
 #[tauri::command(async)]
 fn set_filter_width(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapshot, String> {
@@ -67119,6 +67163,10 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_split,
         set_rig_func,
         set_sideband_override,
+        select_freedv,
+        set_freedv_squelch,
+        set_freedv_hear_band,
+        start_freedv_again,
         set_filter_width,
         set_if_shift,
         set_notch_pos,

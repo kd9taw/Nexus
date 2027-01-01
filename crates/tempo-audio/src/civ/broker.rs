@@ -2513,6 +2513,10 @@ impl RigBackend for CivBackend {
             "PKTUSB" | "DATA-U" | "PKT-U" if !g.engaged => {
                 (Mode::Usb, Some(self.data_mode_on_wire()))
             }
+            "PKTLSB" | "DATA-L" | "PKT-L" if !g.engaged => {
+                (Mode::Lsb, Some(self.data_mode_on_wire()))
+            }
+            "PKTFM" | "FM-D" | "PKT-FM" if !g.engaged => (Mode::Fm, Some(self.data_mode_on_wire())),
             up => match Mode::from_name(up) {
                 Some(m) => (m, None),
                 None => return Some(Err(SetFault::Refused)),
@@ -5349,6 +5353,41 @@ mod tests {
                 "{model:?}, Data mode D{choice}: the TX VFO's mode on the wire"
             );
         }
+    }
+
+    /// The same for DATA on LSB (a picture or sound card RTTY on 40 and 80 m) and on FM: the guides'
+    /// `26` table gives the DATA byte beside every mode, `00` LSB and `05` FM among them (IC-7300 Full
+    /// Manual A7292-4EX-12, PDF p. 171; IC-9700 A7508-3EX-4, PDF p. 25; IC-7610 A7380-7EX-4 p. 13;
+    /// IC-705 A7560-8EX-6 and IC-905 A7711-9EX-2, PDF p. 28 each). Both were refused here with nothing
+    /// sent, so in split they went out in the plain mode, from the microphone. Satellite mode still
+    /// refuses them.
+    #[test]
+    fn a_split_puts_its_tx_vfo_in_data_on_lsb_and_fm_too() {
+        for (addr, model, choice, d) in [
+            (0x94u8, IcomModel::Ic7300, 2u8, "01"),
+            (0xA2, IcomModel::Ic9700, 1, "01"),
+            (0xA4, IcomModel::Ic705, 1, "01"),
+            (0x98, IcomModel::Ic7610, 2, "02"),
+        ] {
+            for (mode, byte) in [("PKTLSB", "00"), ("PKTFM", "05")] {
+                let (_e, b, regs) = backend_with_data_mode(addr, Some(model), choice);
+                let n = regs.lock().unwrap().wire.len();
+                assert_eq!(b.set_split_mode(mode, -1), Some(true), "{model:?} {mode}");
+                assert_eq!(
+                    hex_frames(&regs.lock().unwrap().wire[n..]),
+                    [format!("FE FE {addr:02X} E0 26 01 {byte} {d} FD")],
+                    "{model:?} {mode}"
+                );
+            }
+        }
+        // Satellite mode: refused with no mode written, never taken as the plain one.
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        assert_eq!(b.set_split(true, "Sub"), Some(true), "premise");
+        let n = regs.lock().unwrap().log.len();
+        for mode in ["PKTLSB", "PKTFM"] {
+            assert_eq!(b.set_split_mode(mode, -1), Some(false), "{mode}");
+        }
+        assert_eq!(mode_writes_since(&regs, n), [""; 0]);
     }
 
     /// ⛔ ISSUE #417 (IC-7300): "When you set the radio frequency using Nexus, it unilaterally

@@ -1567,6 +1567,8 @@ pub enum PttRefusal {
     TxDisabled,
     /// The emitted frequency is outside this station's licence privileges here.
     OutsideLicence,
+    /// FreeDV is Phone's mode, which only the PTT at the station sends.
+    FreedvNotYet,
     /// The station is sending a tune carrier.
     Tuning,
     /// Another source holds the transmitter (a key at the shack, an FT over, the voice keyer…).
@@ -6313,6 +6315,10 @@ pub struct AppSnapshot {
     /// computer: the Remote never receives this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freedv: Option<crate::freedv::FreedvDto>,
+    /// FreeDV inside Nexus ([`crate::freedv_native`]), also while another mode is in use: Phone has a
+    /// button for it. `None`, and then not sent at all, where no station runs its receiver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freedv_native: Option<crate::freedv_native::FreedvNativeDto>,
 }
 
 /// A transmitter alarm, on screen until the operator dismisses it — see

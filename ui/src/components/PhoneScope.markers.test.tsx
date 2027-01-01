@@ -145,6 +145,22 @@ describe('the receiver marker', () => {
     expect(painted.some((p) => p.startsWith(`line ${GRAB}`))).toBe(false)
   })
 
+  it('draws FreeDV’s band and the middle of the signal in sync above the dial, whatever the sideband, and nothing without it', async () => {
+    const BAND = 'fill rgba(125, 211, 252, 0.07)'
+    const { rerender } = scope()
+    await draw()
+    expect(painted.some((p) => p.startsWith(BAND))).toBe(false)
+    const freedv = { loHz: 750, centreHz: 1500, hiHz: 2250, signalHz: null as number | null }
+    rerender({ freedv })
+    await draw()
+    const [lo, mid, hi] = [750, 1500, 2250].map((hz) => Math.round(xRf(DIAL + hz)))
+    expect(painted).toContain(`${BAND} ${lo} ${hi - lo}`)
+    expect(painted).toContain(`line rgba(125, 211, 252, 0.7) ${mid}`)
+    rerender({ freedv: null })
+    await draw()
+    expect(painted.some((p) => p.startsWith(BAND))).toBe(false)
+  })
+
   it('draws the manual notch where the rig puts it, on the sideband it is heard on', async () => {
     const { rerender } = scope({ notchHz: 1000 })
     await draw()

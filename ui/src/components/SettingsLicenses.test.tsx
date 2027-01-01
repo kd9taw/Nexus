@@ -133,6 +133,16 @@ describe('the dialog', () => {
     expect(credit?.textContent).toContain('CC BY 4.0')
   })
 
+  it("credits the FreeDV library's authors and its Opus at the top", async () => {
+    render(<SettingsLicenses />)
+    fireEvent.click(theButton()!)
+    const dialog = await screen.findByRole('dialog', { name: EN['settings.licenses.title'] })
+    const credit = [...dialog.querySelectorAll('p')].find((p) => p.textContent?.includes('rade_c'))
+    for (const name of ['Peter B Marks', 'David Rowe', 'freedv-backend', 'Mooneer Salem', 'BSD 2-Clause', 'Xiph.Org', 'BSD 3-Clause']) {
+      expect(credit?.textContent).toContain(name)
+    }
+  })
+
   // PSK Reporter's live feed is free on condition of a visible credit; this dialog is the app's
   // credits page, so the line stands at its top, read or not, whether the texts load or not.
   it('credits the PSK Reporter feed at the top, whether the texts load or not', async () => {

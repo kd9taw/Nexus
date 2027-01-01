@@ -162,7 +162,8 @@ FreeDV's programs report who is on the air to the FreeDV project's own server. T
 **Show stations from the FreeDV list** in
 [Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you)
 (off as Nexus ships) and those stations stand in this table, on the band maps and on the
-Conditions map, beside the cluster's.
+Conditions map, beside the cluster's. Nexus also asks once, when you pick **RADEV2** on the Phone
+screen: [Show FreeDV stations in Spots?](freedv.md#radev2-in-nexus)
 
 - **What makes a row.** A station that is sending now, one that sent within the last ten minutes,
   and one that somebody says they decoded within the last ten minutes. A station that is only on
@@ -181,8 +182,9 @@ spotters, and does not hide a row that has none.
 
 **A click** does what a click on any Phone spot does: the band, Phone and the frequency. It does not
 choose the sideband FreeDV needs or start FreeDV. On 160, 80 and 40 m it gives LSB, which is right
-for **RADEV1** and **700D** (FreeDV 2.4), but **RADEV2** (FreeDV 3.0) uses USB on every band, so for
-it pick **USB** in the Phone cockpit yourself. [FreeDV beside Nexus](freedv.md) has the rest.
+for **RADEV1** and **700D** (FreeDV 2.4), but **RADEV2** (FreeDV 3.0) uses USB on every band. For it
+press **RADEV2** on the Phone screen after the click, which sets USB and receives the station, or pick
+**USB** yourself if you use FreeDV's own program. [FreeDV beside Nexus](freedv.md) has the rest.
 
 A station on a band Nexus has no plan for (11 m, the QO-100 satellite) is not shown, and neither is
 your own.

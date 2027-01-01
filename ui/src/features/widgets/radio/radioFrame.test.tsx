@@ -11,7 +11,7 @@ import { coerceBoard, widgetAllowed } from '../../boards/boardSchema'
 import { BOARD_TIERS, layoutForTier, type BoardLayout } from '../../boards/boardGrid'
 import { OPERATING_FRAME_IDS } from '../../boards/frames'
 import { RADIO_FRAME_PANES, RadioFrameProvider, framePane, isFramePane } from './radioFrame'
-import { CW_BOARD, PHONE_BOARD, RADIO_ARRANGEMENTS, effectiveArrangement, radioBoardArranged, radioBoardShown, renderRadioWidget } from './radioBoards'
+import { CW_BOARD, PHONE_BOARD, RADIO_ARRANGEMENTS, effectiveArrangement, phoneBoardFreedv, radioBoardArranged, radioBoardShown, renderRadioWidget } from './radioBoards'
 import type { BoardItemContext } from '../../boards/BoardCanvas'
 
 afterEach(cleanup)
@@ -248,5 +248,33 @@ describe('the factory boards', () => {
     expect(md.cells[0].items.map((i) => i.widget)).toEqual(['bandGrid', 'modeGrid'])
     expect(md.cells.find((c) => c.items[0].widget === 'tuning')!.w).toBe(md.cols)
     expect(coerceBoard(b, WIDGET_CATALOG).ok).toBe(true)
+  })
+})
+
+describe('Phone’s factory board while FreeDV is its mode', () => {
+  const ids = (l: BoardLayout) => l.cells.flatMap((c) => c.items.map((i) => i.widget)).sort()
+  const cellWith = (l: BoardLayout, id: string) => l.cells.find((c) => c.items.some((i) => i.widget === id))!
+
+  it('is a board like the others: the same head and the same panes, FreeDV once, in every arrangement and width class', () => {
+    for (const { id: a } of RADIO_ARRANGEMENTS.map((x) => (typeof x === 'string' ? { id: x } : x))) {
+      const base = radioBoardArranged(PHONE_BOARD, a)
+      const board = phoneBoardFreedv(a)
+      expect([board.head, board.headFill, board.id]).toEqual([base.head, base.headFill, base.id])
+      for (const tier of BOARD_TIERS) {
+        const [was, now] = [layoutForTier(base.layouts, tier)!, layoutForTier(board.layouts, tier)!]
+        expect(ids(now).filter((x) => x === 'freedv'), `${a} ${tier}`).toHaveLength(1)
+        // Nothing the board holds in SSB is lost in FreeDV.
+        for (const w of ids(was)) expect(ids(now), `${a} ${tier}: ${w}`).toContain(w)
+      }
+    }
+  })
+
+  it('on a laptop FreeDV and Spots are two tabs, FreeDV in front; on a wide board FreeDV has a column of its own', () => {
+    const md = cellWith(layoutForTier(phoneBoardFreedv('auto').layouts, 'md')!, 'freedv')
+    expect(md.tabs).toBe(true)
+    expect(md.items.map((i) => i.widget).filter((w) => ['freedv', 'spots'].includes(w))).toEqual(['freedv', 'spots'])
+    expect(md.items[0].widget).toBe('freedv')
+    const lg = cellWith(layoutForTier(phoneBoardFreedv('auto').layouts, 'lg')!, 'freedv')
+    expect(lg.items.map((i) => i.widget)).toEqual(['freedv'])
   })
 })

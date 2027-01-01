@@ -442,6 +442,7 @@
     "40m",
     "30m"
   ],
+  "radev2MicLevel": true,
   "radioPegged": false,
   "radioSwitchPolicy": "tell",
   "radios": [],

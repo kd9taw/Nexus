@@ -161,6 +161,8 @@ const THIRD_PARTY = [
   [/\brigctld"?\s+--version\b/, 'rigctld (built from the Hamlib tarball)'],
   [/\bjava\s+-jar\b/, 'a downloaded jar'],
   [/\bcurl\b[^\n]*\|\s*(?:ba)?sh\b/, 'a downloaded install script'],
+  [new RegExp(`${RUNS}scripts/build-freedv-helper\\.sh\\b`, 'm'), 'the FreeDV helper build (rade_c and Opus from vendor/)'],
+  [new RegExp(`${RUNS}scripts/check-freedv-package\\.sh\\b`, 'm'), 'the FreeDV helper, started'],
 ];
 
 function thirdParty(step) {
@@ -487,6 +489,7 @@ test('the build steps are recognised as third-party, and the signing steps are n
     ['macos', 'Build FFTW from source for the app\'s minimum macOS'],
     ['macos', 'Build the web UI'],
     ['macos', 'Stage Hamlib (bundled rigctld — no brew install for the user)'],
+    ['macos', 'Stage the FreeDV helper (nexus-radev2)'],
     ['macos', 'Compile the app'],
     ['macos', 'Verify the artifacts'],
     ['pi', 'Build .deb in a debian:${{ matrix.base }} container'],

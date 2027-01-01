@@ -14,7 +14,7 @@
 import { localizeRefusal } from '../radioRefusal'
 import { Fragment, useEffect, useMemo, useState, useRef, type CSSProperties, type ReactNode } from 'react'
 import { dismissTuneNote, useTuneNote } from '../features/yaesuTuneNote'
-import { BOX_IDS, PHONE_PANEL_IDS, PHONE_PANELS, boxEntries, isBoxId, type BoxId, type PhonePanelId, type PanelLayoutApi } from '../features/panelState'
+import { BOX_IDS, PHONE_PANEL_IDS, PHONE_PANELS, boxEntries, isBoxId, type BoxId, type PhonePanelId, type PanelLayoutApi, type PanelState } from '../features/panelState'
 import { isStockPlacement, regionGroups, type PaneDrop } from '../features/panelPlace'
 import { panelHost } from '../features/panelHost'
 import { composingText } from '../features/contestExchange'
@@ -38,6 +38,9 @@ import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner, useTxAlarmUp } from './TxAlarmBanner'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 import { FreedvPane } from './FreedvPane'
+import { FreedvNativePane, refusalWords } from './FreedvNativePane'
+import { bandMenuChannels } from '../features/radev2Channels'
+import { FREEDV_BAND, RADEV2, freedvStatus, useFreedvPaneClosed, type FreedvActions } from '../features/freedvNative'
 import { RegionColumnSeams } from './panes/RegionColumnSeams'
 import { LeftSide } from './panes/LeftSide'
 import { CockpitBox, boxLabels, foldedRailBoxes, pickForBox, useBoxSelection, type BoxSource } from './panes/CockpitBox'
@@ -137,7 +140,7 @@ import { MemoryStrip } from './MemoryStrip'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { RadioFrameProvider, isFramePane, type RadioFramePaneId, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
-import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget, type RadioArrangement } from '../features/widgets/radio/radioBoards'
+import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, phoneBoardFreedv, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget, type RadioArrangement } from '../features/widgets/radio/radioBoards'
 import { FrameNarrow, FrameWide, KEYER_FOLD_ITEM, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioHeadLine, RadioVfo, VoiceKeyerFold, readoutOf, useKeyerFold, useRadioArrangement, useRadioBoardInUse, useRadioReadouts } from './radioScreen'
 import { BoardControl } from './BoardControl'
 import { refuseLocked } from './boardActions'
@@ -291,6 +294,9 @@ interface Props {
   /** The host offers the FreeDV pane (receive only, `FreedvPane`): the desktop, where the station's
    *  FreeDV listeners run. Absent, the pane never renders, whatever the ⊞ record says. */
   freedvPane?: boolean
+  /** What the screen asks of the station for FreeDV inside Nexus (features/freedvNative). Absent, or with no
+   *  `freedvNative` in the snapshot, the screen has no FreeDV mode at all: no button, no mark, no pane of it. */
+  freedvActions?: FreedvActions
   /** Called once the prefill has been applied, so the parent can clear it. */
   onConsumeWork?: () => void
   /** Apply a fresh snapshot returned by a command (so the REC toggle updates instantly
@@ -438,6 +444,8 @@ const PHONE_SPOTS_SCOPE = 'phone'
  *  the no-override choice, as on the buttons. Tokens, as the buttons' faces are. */
 const HEAD_MODE_AUTO = 'AUTO'
 const HEAD_MODES = ['USB', 'LSB', 'FM', 'AM'] as const
+/** The board's tabs while RADEV2 is the mode: its pane's tab carries the mode's name. */
+const radev2TabLabel: typeof radioTabLabel = (item) => (item.widget === 'freedv' ? RADEV2 : radioTabLabel(item))
 const PHONE_SPOT_MODES: readonly string[] = ['Phone']
 /** The Needed pane's filter record — per surface, like the board's own `neededFilters`, and
  *  never that one: a chip here and a chip on the Needed view must not move each other. */
@@ -809,7 +817,7 @@ function muteSpaceRepeats() {
   window.addEventListener('keydown', down, true)
 }
 
-export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeContest, active = true, snap, theme, pendingWork, freedvPane, onConsumeWork, onSnap, fieldDay, phoneMode, wheelSensitivity, spots, tciSpots, onTciSpot, needByCall, typeByCall, onWorkSpot, onRecallMemory, onOpenMemories, onOpenSettings, onOpenLogbook, onOpenSatellite, onEntryCall, panels, boxes, framed = false }: Props) {
+export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeContest, active = true, snap, theme, pendingWork, freedvPane, freedvActions, onConsumeWork, onSnap, fieldDay, phoneMode, wheelSensitivity, spots, tciSpots, onTciSpot, needByCall, typeByCall, onWorkSpot, onRecallMemory, onOpenMemories, onOpenSettings, onOpenLogbook, onOpenSatellite, onEntryCall, panels, boxes, framed = false }: Props) {
   // The Spots board exactly as App wires the Spots VIEW (#345) — its handlers, not a copy of them — so
   // working a row from the Spots pane is the view's own act, and the Needed board as App wires the Needed
   // VIEW: self-fed (features/selfFed/feeds). `spots` is the feed. Absent ⇒ no Spots (Needed) pane to
@@ -834,6 +842,13 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // A call picked in the FreeDV pane, for the log strip — the Needed board's hand-off shape, held
   // here because it never leaves this cockpit.
   const [freedvWork, setFreedvWork] = useState<{ call: string; ts: number } | null>(null)
+  // RADEV2 INSIDE NEXUS: a sixth mode button and what follows from it, only where the station reports it and the
+  // window can ask for it. `freedvOn`: it is the mode now.
+  const freedvNative = freedvPane === true && freedvActions ? (snap.freedvNative ?? null) : null
+  const freedvOn = freedvNative?.selected === true
+  // Keyed by something that is not Nexus: what goes out is not RADEV2.
+  const radioKeyed = snap.radio.rigKeyed === true && !snap.radio.txBusyReason && !snap.radio.transmitting
+  const [freedvClosed, setFreedvClosed] = useFreedvPaneClosed()
   // The live S-meter (shared 100 ms poll, lock-free backend) is read by the scope itself (`liveSmeter`): held
   // here, every reading drew this whole screen again to change one strip of the scope's (#611).
   const [power, setPower] = useState(100) // % — only pushed to the rig once touched
@@ -1255,11 +1270,20 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // Transient operator override ("USB"/"LSB"/"FM") or null = AUTO. The COMMANDED mode (canonical
   // for TX/logging + what the rig is set to) is the override when set, else the band-auto sideband.
   const modeOverride = snap.radio.sidebandOverride ?? null
-  const commandedMode = modeOverride ?? sidebandAuto
+  // FreeDV is upper sideband on every band.
+  const commandedMode = freedvOn ? 'USB' : (modeOverride ?? sidebandAuto)
   const pickMode = (m: 'USB' | 'LSB' | 'FM' | 'AM' | null) => {
+    // It ends FreeDV as well, at the station.
     void setSidebandOverride(m)
       .then((s) => s && onSnap?.(s))
       .catch(() => pushToast(t('phone.mode.failed'), 'error'))
+  }
+  /** One request of the FreeDV mode's: its snapshot applied, a refusal said in the station's own words. */
+  const askFreedv = (request: (a: FreedvActions) => Promise<AppSnapshot | void>) => {
+    if (!freedvActions) return
+    void request(freedvActions)
+      .then((s) => s && onSnap?.(s))
+      .catch((e) => pushToast(String(e), 'error'))
   }
   // Whether the app can actually control the rig. Without CAT (VOX/serial PTT) the dial +
   // mode can't be set or read back — surface that so it's clear, not silently broken.
@@ -1330,7 +1354,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // in Phone a rig stuck in PKTUSB / DATA-U (rear-jack audio → dead mic) vs a commanded USB is a
   // REAL operational mismatch worth flagging, not a cosmetic naming variant.
   const rigFamily = /^W?FM/.test(rigMode) ? 'FM' : rigMode
-  const modeMismatch = catOk && rigMode !== '' && rigFamily !== commandedMode ? rigMode : null
+  // In FreeDV the DATA side of upper sideband IS what was asked for, so there alone the prefix is no mismatch.
+  const modeMismatch = catOk && rigMode !== '' && (freedvOn ? rigFamily.replace(/^PKT/, '') : rigFamily) !== commandedMode ? rigMode : null
 
   // ⭐ WHAT THE RIG IS ACTUALLY ON — and the mode the QSO is LOGGED as.
   //
@@ -1386,7 +1411,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // the read-back names no phone mode, there IS no evidence of a sideband and the contact logs
   // as plain SSB — unchanged from before, and no worse than the report. AM and FM are modes in
   // their own right, not sidebands, and ride through this line as themselves.
-  const logMode = rigReadPhoneMode ?? phoneAdifMode(commandedMode) ?? 'SSB'
+  // In FreeDV the emission is FreeDV whatever the sideband, and it logs as that.
+  const logMode = freedvOn ? 'FREEDV' : rigReadPhoneMode ?? phoneAdifMode(commandedMode) ?? 'SSB'
 
   // ⚠️ THE MIC IS DEAD AND ONLY THIS SCREEN CAN SAY SO (2026-08-17 Flex audit, critic gap #6).
   // Native Flex DAX audio sends `transmit set dax=1`, which is a RADIO-WIDE setting: while it
@@ -1485,6 +1511,13 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     // why, and draw no ON AIR over a transmitter nobody keyed.
     if (on && snapRef.current.radio.clockRepairTxHeld) {
       pushToast(t('phone.tx.clockRepair'), 'info', 4000)
+      return
+    }
+    // …nor in RADEV2 while the station says it cannot send it: the press ends here, with the reason, and
+    // switches nothing on. A release is never asked. TX off has its own answer, below.
+    const freedv = snapRef.current.freedvNative
+    if (on && freedv?.selected && freedv.refusal && freedv.refusal !== 'txOff') {
+      pushToast(refusalWords(freedv.refusal), 'info', 4000)
       return
     }
     // TX SWITCHED OFF IS A SECOND, SEPARATE REFUSAL, and until #81 it was a SILENT one.
@@ -1627,6 +1660,25 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       .then((s) => s && onSnap?.(s))
       .catch(showWhenDriving)
   }
+
+  // FreeDV's band on the scope, and where the middle of the signal in sync stands against it.
+  const freedvMark = useMemo(() => {
+    if (!freedvOn || !freedvNative) return null
+    const status = freedvStatus(freedvNative, Date.now() / 1000, radioKeyed)
+    const heard = (status === 'receiving' || status === 'squelched') && freedvNative.offsetHz != null
+    return { ...FREEDV_BAND, signalHz: heard ? FREEDV_BAND.centreHz + (freedvNative.offsetHz ?? 0) : null }
+  }, [freedvOn, freedvNative, radioKeyed])
+  // A FreeDV channel or a centring: the dial, on upper sideband on every band.
+  const tuneFreedv = (mhz: number) => {
+    void setFrequency(mhz, bandLabelForMhz(mhz), 'USB')
+      .then((s) => s && onSnap?.(s))
+      .catch(showWhenDriving)
+  }
+  const canTuneFreedv = catOk && !snap.radio.txBusyReason && !snap.radio.transmitting
+  // They stand in the band menu too, under their bands, while RADEV2 is the mode.
+  const menuChannels = freedvOn && freedvNative
+    ? (band: string) => bandMenuChannels(freedvNative, band, snap.radio.dialMhz, canTuneFreedv, tuneFreedv)
+    : undefined
 
   // QSO recording (audio bridge): a session-level toggle driven by the snapshot (so the REC
   // badge survives nav + multi-window). Apply the returned snapshot immediately (no ~300 ms
@@ -1880,7 +1932,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // all where the window lends them nothing (the hosted Remote page). They are named for what they show.
   // Once per screen across the cockpit and the dashboard rail beside it: a box gives way to the rail (App).
   const entries = panels && boxes ? boxEntries(PHONE_PANELS, panels.layout, panels.stateOf, boxes.rail?.shows) : {}
-  const labels = { ...phonePanelLabels(), ...boxLabels(entries) }
+  const labels = { ...phonePanelLabels(), ...boxLabels(entries), ...(freedvOn ? { freedv: RADEV2 } : {}) }
   // The Stats pane where the record says nothing: on where there is room (CallStatsPane `withStatsRoom`).
   // IN THE FRAME THE SPOTS FEED AND THE LAST CONTACTS SHIP SHOWN (the Console's row under the strip: who, what is
   // on the band, what is logged), where the record says nothing: a tick or an untick the operator made is the
@@ -1911,8 +1963,20 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const headLineOn = framed && storedBoard != null && boardHas(storedBoard, 'radioHeadLine')
   const scopeCompact = framed && boardFormOf(storedBoard, 'radioScope') === 'compact'
   const spotsCompact = framed && boardFormOf(storedBoard, 'spots') === 'compact'
+  // WHILE RADEV2 IS THE MODE ITS PANE IS SHOWN, until the operator closes it there (a record of its own,
+  // `useFreedvPaneClosed`): the ⊞ Panels record is neither read nor written for it, so leaving FreeDV leaves the
+  // screen as it was. A board of the operator's own, or the Simple one, is drawn as it is stored, this pane included.
+  const freedvByMode = freedvOn && storedBoard == null
+  const withFreedvMode = <A extends Pick<PanelLayoutApi<PhonePanelId>, 'stateOf' | 'setPanelState'>>(api: A): A =>
+    freedvByMode
+      ? {
+          ...api,
+          stateOf: (id: PhonePanelId) => (id === 'freedv' ? (freedvClosed ? 'removed' : 'docked') : api.stateOf(id)),
+          setPanelState: (id: PhonePanelId, s: PanelState) => (id === 'freedv' ? setFreedvClosed(s === 'removed') : api.setPanelState(id, s)),
+        }
+      : api
   const host = panels
-    ? panelHost(radioBoard.api(withFrameStock(withStatsRoom(panels, statsRoom))), {
+    ? panelHost(withFreedvMode(radioBoard.api(withFrameStock(withStatsRoom(panels, statsRoom)))), {
         menu: PHONE_MENU,
         side: [],
         main: 'bandActivity',
@@ -1994,9 +2058,13 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const hasMetersPane = host != null && shown('txMetersPane')
   // THE RECENT CONTACTS PANE, the same way (RecentQsosPane): inside the log pane, under the form.
   const hasRecentPane = host != null && shown('recent')
-  // FreeDV's pane (receive only): hidden until added, like the two feeds, and like them offered only
+  // FreeDV's pane: shown while FreeDV is the mode (`withFreedvMode`); otherwise hidden until added, like the two feeds, and like them offered only
   // where the host wires it (`freedvPane`: the desktop, whose station runs the FreeDV listeners).
   const hasFreedvPane = freedvPane === true && shown('freedv')
+  // RADEV2 IS THE MODE AND ITS PANE IS NOT ON THE BOARD (a board of the operator's own or the Simple one without it, or
+  // closed): one line beside ⊞ Panels says so (`freedvHiddenLine`), and only its press changes the board, as the tick does.
+  // It asks what the tick asks, so a pane that is a tab behind another is on the board.
+  const freedvHidden = freedvOn && !shown('freedv')
   // Everything the LEADING column can hold below the 3-col tier. The keyer used to make
   // this unconditionally true; now that it has a ⊞ entry, a rig with no DSP and no native
   // scope can have the operator untick its way to an empty leading track — a `minmax(0,1fr)`
@@ -2612,14 +2680,35 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       />
     ) : null
 
-  // FreeDV's pane: a fill pane like the feeds, receive only. A click on a heard call fills the log
-  // strip's call field through the same hand-off the Needed board's click uses, and nothing else.
+  // FreeDV's pane: a fill pane like the feeds. While FreeDV is the mode it is FreeDV inside Nexus
+  // (FreedvNativePane); otherwise FreeDV's own program beside Nexus, receive only. In both a click on a
+  // heard call fills the log strip's call field through the same hand-off the Needed board's click uses,
+  // and neither keys or stops anything.
   // It renders only where the host offers it (`freedvPane`, the station's own window), which may
   // change the station's settings, so its one settings action is always offered there.
   const freedvPaneEl = inFrame(hasFreedvPane, freedvPane === true) ? (
-    <CockpitPaneFrame title={t('phone.pane.freedv.title')} paneId="freedv" {...closeProps('freedv')}>
+    <CockpitPaneFrame title={freedvOn ? RADEV2 : t('phone.pane.freedv.title')} titleMore={freedvOn ? t('phone.freedvNative.title.more') : undefined} paneId="freedv" {...closeProps('freedv')}>
       <div className={feedWrap('freedv')}>
-        <FreedvPane freedv={snap.freedv} control onPickCall={(call) => setFreedvWork({ call, ts: Date.now() })} />
+        {freedvNative && (freedvOn || freedvNative.helper === 'absent') ? (
+          <FreedvNativePane
+            native={freedvNative}
+            mycall={snap.mycall}
+            dialMhz={snap.radio.dialMhz}
+            canTune={canTuneFreedv}
+            radioKeyed={radioKeyed}
+            lockWords={txOtherDialWords(snap.radio)}
+            onTune={tuneFreedv}
+            onPickCall={(call) => setFreedvWork({ call, ts: Date.now() })}
+            onSquelch={(db) => askFreedv((a) => a.setSquelch(db))}
+            onHearBand={(on) => askFreedv((a) => a.setHearBand(on))}
+            onSpeakerOn={() => askFreedv((a) => a.turnSpeakerOn())}
+            onStartAgain={() => askFreedv((a) => a.startAgain())}
+            onChooseMicrophone={onOpenSettings ? () => onOpenSettings('computer-microphone') : undefined}
+            listener={snap.freedv}
+          />
+        ) : (
+          <FreedvPane freedv={snap.freedv} control onPickCall={(call) => setFreedvWork({ call, ts: Date.now() })} />
+        )}
       </div>
     </CockpitPaneFrame>
   ) : null
@@ -3717,7 +3806,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
 
   // THE MODE BUTTONS, one element: the header's mode group in the cockpit, the Mode pane in the frame.
   const modePickEl = (
-          <div className="ph-mode-pick" role="group" aria-label={t('phone.mode.aria')}>
+          <div className={`ph-mode-pick${freedvNative ? ' ph-mode-six' : ''}`} role="group" aria-label={t('phone.mode.aria')}>
             {(['AUTO', 'USB', 'LSB', 'FM', 'AM'] as const)
               // AM IS OFFERED ON EVERY BAND, like USB/LSB/FM — none of which is band-filtered
               // either. This used to hide AM below 10 MHz and at 28 MHz and up, on the reasoning
@@ -3735,7 +3824,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               // class may talk upper sideband only (`phoneUsbOnly`), so LSB, AM and FM are greyed
               // there with that reason rather than offered and then refused with TX LOCKED.
               .map((m) => {
-              const active = m === 'AUTO' ? modeOverride === null : modeOverride === m
+              const active = !freedvOn && (m === 'AUTO' ? modeOverride === null : modeOverride === m)
               const usbOnly = snap.radio.phoneUsbOnly === true && (m === 'LSB' || m === 'FM' || m === 'AM')
               return (
                 <button
@@ -3757,6 +3846,18 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 </button>
               )
             })}
+            {freedvNative && (
+              <button
+                type="button"
+                className={`ph-mode-btn${freedvOn ? ' active' : ''}`}
+                aria-pressed={freedvOn}
+                disabled={!catOk || freedvNative.helper === 'absent'}
+                title={freedvNative.helper === 'absent' ? t('phone.freedvNative.absent') : t('phone.freedvNative.mode.title')}
+                onClick={() => askFreedv((a) => a.select(true))}
+              >
+                {RADEV2}
+              </button>
+            )}
           </div>
   )
 
@@ -3831,7 +3932,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         snap={snap}
         onSnap={onSnap}
         modeIndicator={modePickEl}
-        bandControl={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />}
+        bandControl={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} channels={menuChannels} />}
         onCommitDial={commitDial}
         actions={
           host && panels ? (
@@ -3839,7 +3940,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               items={withKeyerItem(host.menuItems)}
               onToggle={(id, show) => {
                 if (id === KEYER_FOLD_ITEM) setKeyerOpen(show)
-                else panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
+                else withFreedvMode(panels).setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
               }}
               onUndo={panels.undo}
               canUndo={panels.canUndo}
@@ -3847,6 +3948,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               // (it can only ever MOUNT the keyer, as it always could), with the panes back at their stock.
               onReset={() => {
                 panels.reset()
+                if (freedvByMode) setFreedvClosed(false)
                 setKeyerOpen(true)
               }}
               // ⊞ Arrange (layout L3): where each region pane stands. Undo and Reset above cover it.
@@ -3960,8 +4062,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       tags={
         <>
           <span className={`radio-vfo-state${onAir ? ' tx' : ''}`}>{onAir ? TX : RX}</span>
-          <BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />
-          <span className="radio-vfo-tag">{observedMode}</span>
+          <BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} channels={menuChannels} />
+          <span className="radio-vfo-tag">{freedvOn ? RADEV2 : observedMode}</span>
           {stateCell}
         </>
       }
@@ -4262,6 +4364,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             passbandHz={filterHz}
             onPassband={passbandEditable ? onScopePassband : undefined}
             notchHz={snap.radio.manualNotch === true ? (snap.radio.notchFreqHz ?? null) : null}
+            freedv={freedvMark}
             subReceiver={subScopeMarker(snap.radio, catOk)}
             interactive={catOk && !snap.radio.txBusyReason && !snap.radio.transmitting && snap.radio.dialMhz > 0}
             spots={scopeTags}
@@ -4289,6 +4392,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const onAirLabel = lock ? 'ON AIR — press again to stop' : 'ON AIR — release to stop'
   // The same for an over the station ended: with Lock on a release does nothing, the next press unkeys.
   const overEndedLabel = lock ? 'Over ended — press PTT to unkey' : 'Over ended — release PTT'
+  // RADEV2 has no way to the voice but this computer's microphone.
+  const yourMic = freedvOn ? 'You talk on the computer microphone.' : "You talk on the rig's mic."
 
   // THE PTT ROW, one element for both forms: the dock's keep row, in the cockpit and in the frame.
   const pttRow = (
@@ -4349,8 +4454,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   ? 'TX locked — 60 m allows only USB phone (pick USB or AUTO)'
                   : 'TX locked — outside your license privileges (pick a band, or change your license in Settings)')
               : !snap.radio.txEnabled
-                ? "Transmit is switched OFF, so keying is discarded — Stop TX, the TX watchdog or a logger's Halt Tx turns it off. Click to enable transmit, then hold to talk. You talk on the rig's mic."
-                : "Hold to talk (or Space). Toggle 'Lock' for hands-free (then Enter keys/unkeys). You talk on the rig's mic."
+                ? "Transmit is switched OFF, so keying is discarded — Stop TX, the TX watchdog or a logger's Halt Tx turns it off. Click to enable transmit, then hold to talk. " + yourMic
+                : "Hold to talk (or Space). Toggle 'Lock' for hands-free (then Enter keys/unkeys). " + yourMic
           }
         >
           {!snap.radio.txAllowed
@@ -4405,14 +4510,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const inDrawer = (id: string, pane: ReactNode): readonly [string, ReactNode] => [id, storedBoard != null && boardHas(storedBoard, id) ? null : pane]
   const radioHeadPane = headLineOn && (
     <RadioHeadLine
-      band={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />}
+      band={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} channels={menuChannels} />}
       mode={
         <select
           className="theme-chip radio-head-modepick"
           aria-label={t('phone.mode.aria')}
-          value={modeOverride ?? HEAD_MODE_AUTO}
+          value={freedvOn ? RADEV2 : (modeOverride ?? HEAD_MODE_AUTO)}
           disabled={!catOk}
-          onChange={(e) => pickMode(e.target.value === HEAD_MODE_AUTO ? null : (e.target.value as (typeof HEAD_MODES)[number]))}
+          onChange={(e) => (e.target.value === RADEV2 ? askFreedv((a) => a.select(true)) : pickMode(e.target.value === HEAD_MODE_AUTO ? null : (e.target.value as (typeof HEAD_MODES)[number])))}
         >
           <option value={HEAD_MODE_AUTO} title={t('phone.mode.auto.title', { sideband: sidebandAuto })}>
             {autoPlate(sidebandAuto)}
@@ -4422,6 +4527,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               {m}
             </option>
           ))}
+          {freedvNative && (
+            <option value={RADEV2} disabled={freedvNative.helper === 'absent'} title={freedvNative.helper === 'absent' ? t('phone.freedvNative.absent') : t('phone.freedvNative.mode.title')}>
+              {RADEV2}
+            </option>
+          )}
         </select>
       }
       dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />}
@@ -4466,7 +4576,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // height the operator dragged is the window's record and wins either way.)
   const factoryBoardOf = (tick: (id: PhonePanelId) => boolean, hidden: readonly string[]) => {
     const on = new Set<string>((Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (PHONE_FRAME_TICKS[id]?.some(tick) ?? true)))
-    return withHeadFill(radioBoardShown(radioBoardArranged(PHONE_BOARD, arrangement), (w) => !hidden.includes(w) && (!isFramePane(w) || on.has(w))), headFill)
+    return withHeadFill(radioBoardShown(freedvByMode ? phoneBoardFreedv(arrangement) : radioBoardArranged(PHONE_BOARD, arrangement), (w) => !hidden.includes(w) && (!isFramePane(w) || on.has(w))), headFill)
   }
   const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (PHONE_FRAME_TICKS[id]?.some(shown) ?? true)).join(',')
   const ownBoard = radioBoard.own
@@ -4487,7 +4597,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       return withHeadFill(radioBoardShown(ownBoard, (w) => !isFramePane(w) || built.has(w)), headFill)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownKey, headFill, arrangement, hiddenReadouts, ownBoard, fixedBoard, builtKey],
+    [shownKey, headFill, arrangement, hiddenReadouts, ownBoard, fixedBoard, builtKey, freedvByMode],
   )
   // The first change to the factory board (`useRadioBoardInUse`): the factory board on screen with one entry flipped,
   // or null where that changes nothing on it (a pane this radio cannot build stays the record's tick).
@@ -4505,8 +4615,19 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     const readout = readoutOf(id)
     if (readout) {
       if (!radioBoard.change({ readout }, show)) readouts.toggle(id, show)
-    } else if (!radioBoard.change({ tick: id as PhonePanelId }, show)) panels?.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
+    } else if (freedvByMode && id === 'freedv') setFreedvClosed(!show)
+    else if (!radioBoard.change({ tick: id as PhonePanelId }, show)) panels?.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
   }
+  // In the shell's second row, which folds what it holds rather than take a second line: the strip, the dock and the
+  // scope stand where they stood, on any board. (Below 1366 px wide the row may take that line.)
+  const freedvHiddenLine = freedvHidden && (
+    <span className="freedv-hidden-line" role="status">
+      <span>{t('phone.freedvNative.hidden')}</span>
+      <button type="button" className="np-chip" onClick={() => tickEntry('freedv', true)}>
+        {t('phone.freedvNative.hidden.show')}
+      </button>
+    </span>
+  )
   // Reset is the stock layout: the window's record and readouts back to stock and, from a board of the operator's own,
   // the factory board on screen again (the board itself is kept). Not on the air, as any switch of boards.
   const resetBoard = (): boolean => {
@@ -4519,6 +4640,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     if (fixedBoard) return false
     panels?.reset()
     readouts.reset()
+    if (freedvByMode) setFreedvClosed(false)
     if (ownBoard) showBoard('phone', 'factory:phone')
     return true
   }
@@ -4560,7 +4682,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderRadioWidget(ctx, 'phone')}
-          tabLabel={radioTabLabel}
+          tabLabel={freedvOn ? radev2TabLabel : radioTabLabel}
           headDivider
           strip={renderTxStrip(
             <>
@@ -4621,6 +4743,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           control={boardControl}
           panels={
             host && panels ? (
+              <>
+              {freedvHiddenLine}
               <PanelsMenu
                 // The Voice Keyer tick stays: it folds and unfolds the keyer in the dock, as the dock's own fold
                 // button does (one state, the dock's own key, never the panel record), and carries the same note.
@@ -4642,6 +4766,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 }}
                 stopRoot='main.board-frame[data-frame="phone"]'
               />
+              </>
             ) : undefined
           }
         />
@@ -4650,7 +4775,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           onClose={() => setSpotOpen(false)}
           initialCall={spotCall}
           freqMhz={snap.radio.dialMhz}
-          defaultComment={observedMode}
+          defaultComment={freedvOn ? RADEV2 : observedMode}
         />
       </RadioFrameProvider>
     )
@@ -4869,7 +4994,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         // The rig's own mode, not the command — a spot posted from an AM QSO said "USB" for
         // the same reason the log did. The picker's vocabulary, not the ADIF one: a DX-cluster
         // comment wants the sideband word an operator would type ("USB"), not "SSB".
-        defaultComment={observedMode}
+        defaultComment={freedvOn ? RADEV2 : observedMode}
       />
     </main>
   )

@@ -30,6 +30,10 @@
 // aimed there that lands between the rows would otherwise do nothing, however often: now the next one reaches Stop TX.
 // For the same reason the list draws NO SCROLL BAR (styles.css, `.band-menu`): a press on one reaches no handler here.
 //
+// CHANNELS UNDER A BAND (`BandMenuItem.channels`, RADEV2's on Phone): rows of their own, set in. The one the dial is on is
+// ticked beside its band. A row that cannot be picked says why in its own words, not in a tooltip, which a row without
+// pointer events has none of; a press on it closes the list like one between the rows, for the reason above.
+//
 // Nothing on this surface keys, unkeys or stops a transmission: a pick is a band QSY exactly as
 // the select it replaces sent (BandPicker → `pickBand`, FrequencyControl → `onSet`).
 import * as RM from '@radix-ui/react-dropdown-menu'
@@ -49,6 +53,18 @@ export interface BandMenuItem {
   /** Optional group heading (HF/VHF/UHF) — consecutive items with the same group share one. */
   group?: string
   title?: string
+  channels?: BandMenuChannel[]
+}
+
+export interface BandMenuChannel {
+  /** The dial, as the row's name. */
+  label: string
+  /** Why it cannot be picked, or what to know before. */
+  words?: string
+  title: string
+  ticked: boolean
+  disabled: boolean
+  onPick: () => void
 }
 
 interface Props {
@@ -72,7 +88,7 @@ const EDGE_PX = 8
 /** The shortest list worth opening below the button: about two rows. */
 const LEAST_PX = 72
 
-/** Scrolls the list that holds `body` to its ticked row, once: the first time it is shorter than its rows (Radix sizes it
+/** Scrolls the list that holds `body` to its ticked row (the channel under its band), once: the first time it is shorter than its rows (Radix sizes it
  *  after it mounts). Returns the cleanup. */
 function bringTickedIntoSight(body: HTMLElement): () => void {
   const list = body.parentElement
@@ -80,7 +96,8 @@ function bringTickedIntoSight(body: HTMLElement): () => void {
   const sized = new ResizeObserver(() => {
     if (list.scrollHeight <= list.clientHeight) return
     sized.disconnect()
-    const past = (list.querySelector('[aria-checked="true"]')?.getBoundingClientRect().bottom ?? 0) - list.getBoundingClientRect().bottom
+    const ticked = list.querySelectorAll('[aria-checked="true"]')
+    const past = (ticked[ticked.length - 1]?.getBoundingClientRect().bottom ?? 0) - list.getBoundingClientRect().bottom
     if (past > 0) list.scrollTop += past + GAP_PX
   })
   sized.observe(list)
@@ -132,7 +149,7 @@ export function BandMenu({ items, value, onPick, disabled = false, triggerLabel,
           overStops
           style={room == null ? undefined : ({ '--menu-room': `${room}px` } as CSSProperties)}
           onClick={(e) => {
-            if (!(e.target as Element).closest('[role^="menuitem"]')) setOpen(false)
+            if (!(e.target as Element).closest('[role^="menuitem"]:not([data-disabled])')) setOpen(false)
           }}
         >
           {/* The portal escapes `.app`'s zoom; re-apply it (Menu.tsx / Tooltip.tsx). */}
@@ -152,7 +169,7 @@ export function BandMenu({ items, value, onPick, disabled = false, triggerLabel,
                   {g.group && <RM.Label className="band-menu-group">{g.group}</RM.Label>}
                   {g.items.map((it) => {
                     const c = condition(it.conditionBand)
-                    return (
+                    const row = (
                       <RM.RadioItem
                         key={it.value}
                         value={it.value}
@@ -167,6 +184,20 @@ export function BandMenu({ items, value, onPick, disabled = false, triggerLabel,
                           {c.word}
                         </span>
                       </RM.RadioItem>
+                    )
+                    if (!it.channels?.length) return row
+                    return (
+                      <Fragment key={it.value}>
+                        {row}
+                        <RM.RadioGroup value={it.channels.find((ch) => ch.ticked)?.label ?? ''}>
+                          {it.channels.map((ch) => (
+                            <RM.RadioItem key={ch.label} value={ch.label} className="ui-menu-item band-menu-item band-menu-channel" disabled={ch.disabled} title={ch.title} onSelect={ch.onPick}>
+                              <span className="band-menu-label">{ch.label}</span>
+                              {ch.words && <span className="band-menu-words">{ch.words}</span>}
+                            </RM.RadioItem>
+                          ))}
+                        </RM.RadioGroup>
+                      </Fragment>
                     )
                   })}
                 </Fragment>

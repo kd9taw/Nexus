@@ -3151,6 +3151,10 @@ pub struct Settings {
     /// may ask once whether Nexus may use the network, so it starts only when the operator asks
     /// for it in the pane or in Settings.
     pub freedv_heard: bool,
+    /// Bring the operator's voice to RADEV2's level before it is sent: quiet voices raised, loud
+    /// ones held back (`engine/freedv_level.rs`). ON by default, as in FreeDV's own program. The
+    /// limiter that keeps a peak from being cut off stays when this is off.
+    pub radev2_mic_level: bool,
     /// UDP port of FreeDV's callsign broadcast (FreeDV's default 7177). 0 = not listening.
     pub freedv_heard_port: u16,
 
@@ -8375,6 +8379,7 @@ impl Default for Settings {
             log_intake_lan: false,
             log_intake_peer: String::new(),
             freedv_heard: false,
+            radev2_mic_level: true,
             freedv_heard_port: crate::freedv::DEFAULT_HEARD_PORT,
             flex_radio_ip: String::new(),
             flex_native_pan: false,
@@ -10796,6 +10801,11 @@ impl Settings {
         self.rig_mode_at(self.dial_mhz, &self.sideband)
     }
 
+    /// The station's Phone mode is FM, and `dial_mhz` is where FM is used ([`Self::rig_mode_at`]).
+    pub(crate) fn phone_fm_at(&self, dial_mhz: f64) -> bool {
+        self.phone_mode.eq_ignore_ascii_case("fm") && dial_mhz >= 29.0
+    }
+
     /// Resolve the existing section policy for a proposed dial without changing
     /// settings. Remote preparation and the native loop share this decision.
     pub(crate) fn rig_mode_at(&self, dial_mhz: f64, sideband: &str) -> String {
@@ -10814,10 +10824,7 @@ impl Settings {
         // is the same "force the correct thing for this band" rule the sideband
         // convention below already applies. Pinned by
         // `fm_does_not_follow_the_operator_down_to_hf`.
-        if self.operating_mode == OperatingMode::Phone
-            && self.phone_mode.eq_ignore_ascii_case("fm")
-            && dial_mhz >= 29.0
-        {
+        if self.operating_mode == OperatingMode::Phone && self.phone_fm_at(dial_mhz) {
             return "FM".to_string(); // FM voice (10 m FM segment, VHF/UHF simplex + repeaters)
         }
         // WHICH SIDE the section policy below works on. Two different questions,
