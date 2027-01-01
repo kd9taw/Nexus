@@ -41,8 +41,11 @@ the two Field Days is picked:
 2. **Class / Category** and **ARRL Section** — these start **empty on purpose**,
    and Field Day refuses to start until you set yours. (An old default of "WI"
    sent the wrong exchange for everyone outside Wisconsin — now it's a one-time
-   deliberate step.) ARRL FD wants a class like `1D`; WFD wants its class number
-   and category letter, like `2O` (two transmitters, outdoor).
+   deliberate step.) ARRL FD wants a class like `1D` (letters A to F); WFD
+   wants its class number and category letter, like `2O` (two transmitters, outdoor; letters
+   H, I, O and M). A class the picked event does not have, such as 3A left over from June, is
+   not taken: the setup names the letters it has and waits for one. Your section may also be
+   `DX`, and `MX` in Winter Field Day; from the Yukon, set `TER`.
 3. **Power multiplier**, ARRL Field Day only — ×5 (QRP/battery ≤ 5 W), ×2 (≤ 100 W),
    or ×1 (> 100 W). It multiplies your QSO points; the engine clamps it to the legal
    values. Winter Field Day scores by its objectives instead.
@@ -53,6 +56,23 @@ Field Day is **all-mode**: once you initiate a contact, the digital sequencer
 runs the FD exchange autonomously, and the [CW](cw.md) and [Phone](phone.md)
 cockpits' log strips become FD entries with class/section and **shared dupe checking**
 — one laptop covers the whole operation.
+
+The **Section** you log is the one the other station sends. Beside the 85 ARRL/RAC sections the
+log line takes `DX` in ARRL Field Day, and `DX`, `MX` (Mexico) and `YT` (Yukon) in Winter Field
+Day; any other is refused. If their class has a letter the event does not know, the line says so
+under the boxes and still logs it.
+
+A visit to Tempo leaves the contest, because Tempo is a mode of its own. With Contest mode on, the
+contest comes back in S&P when you open CW, Phone, RTTY, PSK, JTTY, JS8, SSTV, Satellites or the
+Contest screen with its button at the side. SSTV and Satellites cut nothing off. While a CQ still
+runs in FT8, FT4 or Tempo, or Tempo still has something to send (the rest of a message, one held
+for a station not heard yet, a confirmation, or its beacon with TX on), the contest stays off there.
+Wait until it is out, or press Stop TX, and open the screen again. A message to one station stays
+until it is delivered, given up, or you delete its conversation. Once the contest is back Tempo
+sends nothing, not even the confirmation of a message that comes in.
+
+An SSTV contact you log on the Contest screen is a digital contact. Contacts on 12, 17, 30 and
+60 m do not count for Winter Field Day: Nexus does not warn you, and its points include them.
 
 ![The Contest screen at Field Day: the Field Day line with class 4A and section CO, the Scoreboard tab's counters and score line, and the sections board with nine sections ticked.](../img/manual/fieldday-scoreboard.webp)
 

@@ -75,6 +75,7 @@ import { customContest, enteredSlotLabel, enteredTyped } from '../features/custo
 import { targetOpens } from '../settings/experience'
 import { patchSettings } from '../settings/patch'
 import { ARRL_SECTIONS_BY_DIVISION, RETIRED_SECTIONS } from '../features/arrlSections'
+import { classKnown, classLetters, ownSectionKnown } from '../features/fieldDayExchange'
 import { IS_WINDOWS } from '../platform'
 import { normaliseTyped, upperTyped } from '../typedInput'
 import { displayLocalDateTime } from '../features/dateFormat'
@@ -417,7 +418,9 @@ export function SettingsContestingTab({
   }
 
   const fdSectionInvalid =
-    form.fdSection.trim() !== '' && !FD_SECTION_CODES.has(form.fdSection.trim().toUpperCase())
+    form.fdSection.trim() !== '' &&
+    !(isFieldDay(form.fdEvent) ? ownSectionKnown(form.fdEvent, form.fdSection) : FD_SECTION_CODES.has(form.fdSection.trim().toUpperCase()))
+  const fdClassUnknown = isFieldDay(form.fdEvent) && !classKnown(form.fdEvent, form.fdClass)
   // …and WHY it isn't known, when the reason is that ARRL retired it. A saved `MAR`
   // was a valid section the last time its operator ran Field Day, so "isn't a known
   // section" reads as the app being wrong rather than as something to fix. This says
@@ -773,13 +776,23 @@ export function SettingsContestingTab({
                     : t('settings.fieldDay.class.label')}
                 </span>
                 <input
-                  className="settings-input mono"
+                  className={`settings-input mono${fdClassUnknown ? ' invalid' : ''}`}
                   type="text"
                   value={form.fdClass}
+                  aria-invalid={fdClassUnknown}
                   onChange={(e) => update('fdClass', upperTyped(e.target))}
                   autoComplete="off"
                   spellCheck={false}
                 />
+                {fdClassUnknown && (
+                  <span className="fd-section-warn fd-class-warn" role="alert">
+                    {t('fieldDay.class.unknown', {
+                      contest: pickedContest,
+                      value: form.fdClass.trim(),
+                      letters: classLetters(form.fdEvent || 'arrlfd'),
+                    })}
+                  </span>
+                )}
                 <Help k={['settings.fieldDay.category.hint', 'settings.fieldDay.class.hint']}>
                   {(form.fdEvent ?? 'arrlfd') === 'wfd'
                     ? t('settings.fieldDay.category.hint')

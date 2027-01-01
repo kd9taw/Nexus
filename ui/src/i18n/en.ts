@@ -2994,6 +2994,8 @@ export const EN = {
   'logEntry.fd.needClass': 'Enter their Field Day class to log.',
   'logEntry.fd.badSection':
     'Section "{{section}}" isn\'t a known ARRL/RAC section — required to log.',
+  // Under the log line's boxes: the OTHER station's class is none this Field Day has. It warns only.
+  'logEntry.fd.oddClass': '{{contest}} has no class {{value}} ({{letters}}). Check it; you can still log it.',
   'logEntry.fd.logged': 'Logged {{call}} {{exchange}} ({{mode}})',
   'logEntry.fd.failed': 'FD log failed',
   // ⭐ FOUR OWN-DUPE SENTENCES, ONE PER SHAPE OF `DupeRule`. `contestDupe` applies exactly
@@ -6753,6 +6755,9 @@ export const EN = {
   'fieldDay.mode.needs.one': 'The station cannot enter {{contest}} until your {{field}} is set.',
   'fieldDay.mode.needs.two':
     'The station cannot enter {{contest}} until your {{first}} and {{second}} are set.',
+  // A class of yours the picked Field Day does not have, in the setup and in Settings. `{{letters}}`
+  // are the event's own class letters, invariant, as `{{value}}` is what was typed.
+  'fieldDay.class.unknown': '{{contest}} has no class {{value}}. Your class is the number of transmitters and one of these letters: {{letters}}.',
   'fieldDay.mode.needs.open': 'Open in Settings',
   // The Cabrillo lines the sponsor requires and the entry has left out (`cabrilloMissing`), named
   // before the export. {{lines}} is the list, each the Settings control that fills it and the

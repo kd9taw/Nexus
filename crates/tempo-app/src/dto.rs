@@ -2109,6 +2109,13 @@ pub struct RadioStatus {
     /// station older than this field. Display only.
     #[serde(default)]
     pub sat_section_mode: bool,
+    /// The SSTV screen is the operating screen in use: it has the radio on Phone's section, which it
+    /// has none of its own to name, so `operating_mode` says "phone" there. Stays until the operator
+    /// opens another section, so a contact logged on the Contest screen meanwhile is an SSTV one.
+    /// False over the Digital section, where the FT screen's mode is still running, and from a
+    /// station older than this field. Display only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sstv: bool,
     /// The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
     /// over CAT (#57). Display-only — feeds the TX badge and the meter pane.
     #[serde(default)]
@@ -6218,6 +6225,9 @@ pub struct AppSnapshot {
     /// Chat CQ run state: "off" | "calling" | "paused" (the Tempo keep-calling loop).
     #[serde(default)]
     pub chat_cq: String,
+    /// Tempo still has something to send (`Engine::chat_busy`), its CQ run apart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_busy: bool,
     pub stations: Vec<Station>,
     pub conversations: Vec<Conversation>,
     pub active_peer: Option<String>,

@@ -48,6 +48,7 @@ import { CALL_HISTORY_SOURCE, SCP_SOURCE, useCallHistory, useScpList } from '../
 import { scpLine } from '../features/scp'
 import { callCardTrigger } from './CallCard'
 import { applyFill, contestLogFill, EMPTY_FILL, historyFill, loggedQthFill, offerFill, typedIn, type FillSource, type FillState } from '../features/callHistoryFill'
+import { classKnown, classLetters } from '../features/fieldDayExchange'
 import { fdFieldOk, fdSlotValue, fdVerdict, receivedCaption, slotCaption, slotTitle } from '../features/contestSlots'
 import { locationWarningText } from '../features/contestLocation'
 import { contestUnsavedText } from '../features/contestUnsaved'
@@ -61,7 +62,7 @@ import { esmPress, type EsmCaret, type EsmRole, type EsmStrip } from '../feature
 import { ENTRY_CHANGED, ENTRY_LOGGED, useSharedEntry, type StripContent } from '../features/contestEntryShare'
 import type { EsmHost } from '../features/esmHost'
 import { esmRefusalText, esmStepName } from '../features/esmWords'
-import { contestRoleWords, isFieldDay } from '../fdEvent'
+import { contestName, contestRoleWords, isFieldDay } from '../fdEvent'
 import { azimuthLabel, azimuthTo, isValidLoggedGrid } from '../grid'
 import { baseCall, sameCall } from '../callsign'
 import { placeCode, placeName } from '../features/otaStates'
@@ -2394,8 +2395,11 @@ export function LogEntry({
   //
   // A QSO party's QTH box is judged by the call's country too (`logEntity`): from a station in the
   // USA or Canada a value must be on the contest's lists, where a DX station may send its country.
-  const fdBadField = fdReceives.find((f) => !fdFieldOk(f, fdValue(f), fdLineDomain(f), logEntity))
+  const fdBadField = fdReceives.find((f) => !fdFieldOk(f, fdValue(f), fdLineDomain(f), logEntity, fieldDay?.event))
   const fdExchangeOk = fdBadField === undefined
+  // A class this Field Day does not have (3A in winter) is usually a slip, but it is what the other
+  // station sends: said under the boxes, never a refusal.
+  const fdOddClass = fdReceives.find((f) => f.key === 'CLASS' && !classKnown(fieldDay?.event, fdValue(f)))
 
   // GRID GATE. A blank grid is normal and logs fine — most HF contacts have none.
   // A grid that is NOT a Maidenhead locator is refused at the commit, the same
@@ -3078,7 +3082,7 @@ export function LogEntry({
    *  new call in S&P send the exchange and log the last station's. */
   const esmGiven = (f: ContestFieldSpec): boolean => {
     const v = fdValue(f)
-    if (!fdFieldOk(f, v, fdLineDomain(f), logEntity)) return false
+    if (!fdFieldOk(f, v, fdLineDomain(f), logEntity, fieldDay?.event)) return false
     const fill = fillRef.current
     return (
       fill.typed[f.key] === true ||
@@ -3731,6 +3735,16 @@ export function LogEntry({
               mode: fdModeClass,
             })}
             {fdLineDupes && t('logEntry.countyLine.dupeFor', { counties: countyList(fdLineCounties((d) => d === 'club')) })}
+          </div>
+        )}
+        {/* One line at a time here: whatever stops the log, or a dupe, speaks first. */}
+        {slotFree && logCall.trim() !== '' && fdExchangeOk && fdOddClass && !fdOwnDupe && !fdClubDupe && (
+          <div className="le-fd-hint" role="status">
+            {t('logEntry.fd.oddClass', {
+              contest: contestName(fieldDay?.event || 'arrlfd'),
+              value: fdValue(fdOddClass).trim().toUpperCase(),
+              letters: classLetters(fieldDay?.event || 'arrlfd'),
+            })}
           </div>
         )}
         {slotFree && wveMissingQth && (
