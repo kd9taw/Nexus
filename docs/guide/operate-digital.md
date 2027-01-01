@@ -195,7 +195,8 @@ young log that is much of a continent, so to hide those too, tick **Hide them ev
 to you** near the top of the menu. A station whose country Nexus does not know always shows. The
 tick is off until you set it, and you can set it before you hide anything: it hides nothing by
 itself. The menu says **Nothing is hidden yet** until you tick a country or a continent. The Call
-Roster follows everything you set here.
+Roster follows everything you set here. With **Spots too** ticked, off until you set it, the
+[Spots](spots.md) board hides the same stations.
 
 **Classic and Roster.** The two buttons in the row under the top bar switch between this
 screen's two main boards:

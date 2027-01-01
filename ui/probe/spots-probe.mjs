@@ -24,6 +24,10 @@
 //      window and the topmost thing where they stand, and Spot must be off.
 //   2d. THE ROW CLICKED (#795), in both themes, with a station that refuses the tune: a real click on the second row
 //      leaves that row, and no other, marked, with a line around it that the rows beside it do not have.
+//   2e. COUNTRIES HIDDEN IN BAND ACTIVITY, "Spots too" on: at 1366×768 and the default size in nine languages (the
+//      light theme too, in English), the note that counts them is whole in the head, in one line and topmost, with the
+//      rest of the head, the chips, the headings and the first rows still on screen; a real click on it brings exactly
+//      that many rows back and marks it pressed. CONTROL: with the switch off the same note must read as missing.
 //   3. THE CONTROL, run every time: the smallest window 120 px narrower, at the same floor, where the columns
 //      cannot fit. It must come back NOT on screen; if it does not, the check cannot fail and the probe says so.
 //
@@ -34,6 +38,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
+import { FLOOR } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -99,6 +104,7 @@ const MEASURE = `(() => {
     viewport: document.documentElement.dataset.viewport,
     natural: window.__spotsNatural,
     rows: rows.length,
+    counted: Number(head.count?.textContent),
     chips: chips.length,
     overflowX: grid.scrollWidth - grid.clientWidth,
     pageX: document.scrollingElement.scrollWidth - innerWidth,
@@ -186,6 +192,21 @@ const MARKS = `(() => {
     lined: rows.flatMap((r, i) => { const s = getComputedStyle(r); return s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 1 ? [i] : [] }),
   }
 })()`
+
+/** Step 2e: the note that counts the rows in hidden countries: why it is not on screen (null when it is), whether its
+ *  words are cut, its number, its state, where to click it, and the count of rows beside it. */
+const NOTE = `(() => {
+  const el = document.querySelector('main.spots-panel .np-head .hidden-countries-note')
+  const rows = Number(document.querySelector('main.spots-panel .np-count')?.textContent)
+  if (!el) return { off: 'missing', rows }
+  const r = el.getBoundingClientRect()
+  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+  const inside = r.left >= -0.5 && r.top >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5
+  const cut = el.scrollWidth > el.clientWidth + 1 || r.height > 1.6 * document.querySelector('main.spots-panel .np-filter-toggle').getBoundingClientRect().height
+  return { off: !inside ? 'outside the window' : !(top === el || el.contains(top)) ? 'covered' : cut ? 'cut or wrapped' : null,
+    words: el.textContent, held: Number(/\\d+/.exec(el.textContent)?.[0]), pressed: el.getAttribute('aria-pressed'), at: [r.left + r.width / 2, r.top + r.height / 2], rows }
+})()`
+const LANGS = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-spots-probe-'))
 const server = await createServer({
@@ -348,6 +369,39 @@ try {
       }
     }
 
+    // 2e. COUNTRIES HIDDEN IN BAND ACTIVITY.
+    for (const [lang, theme] of [...LANGS.map((l) => [l, 'dark']), ['en', 'light']]) {
+      for (const box of [FLOOR, def]) {
+        const win = await open(box.w, box.h, `panel=spots&theme=${theme}&lang=${lang}&hidden=on`)
+        const m = await settled(win)
+        const before = m ? await win.evaluate(NOTE) : null
+        if (before?.at) await win.click(before.at)
+        await sleep(400)
+        const after = before && (await win.evaluate(NOTE))
+        await win.close()
+        const at = `${lang}, ${theme}, ${box.w}×${box.h}`
+        console.log(`spots-probe: countries hidden, ${at}: ${JSON.stringify({ before, after, off: m?.off })}`)
+        if (!before || before.off || !(before.held > 0) || before.pressed !== 'false' || !whole(m)) {
+          console.error(`spots-probe: RED, ${at}: the note of the spots in hidden countries, or a part of the board beside it, is not whole on screen`)
+          code = code || 1
+        } else if (after.off || after.pressed !== 'true' || after.rows !== before.rows + before.held || after.held !== before.held) {
+          console.error(`spots-probe: RED, ${at}: a click on the note did not bring back exactly the ${before.held} rows it counts`)
+          code = code || 1
+        }
+      }
+    }
+    {
+      const win = await open(def.w, def.h, 'panel=spots&theme=dark&hidden=off')
+      const m = await settled(win)
+      const none = m ? await win.evaluate(NOTE) : null
+      await win.close()
+      console.log(`spots-probe: CONTROL, the switch off: ${JSON.stringify(none)}`)
+      if (none?.off !== 'missing' || none.rows !== first.counted) {
+        console.error('spots-probe: CONTROL FAILED, or the switch left off still hid a spot')
+        code = code || 1
+      }
+    }
+
     // 3. THE CONTROL: narrower than the smallest window, at the same floor, the columns cannot fit.
     const narrow = await open(min.w - 120, min.h, 'panel=spots&theme=dark')
     const c = await settled(narrow)
@@ -362,7 +416,8 @@ try {
         `spots-probe: PASS — the board fits its declared ${natural.w}×${natural.h} at 100%; the head, every filter chip, every column ` +
           `heading and the first rows on screen, nothing sideways and the last row reached, at ${def.w}×${def.h} (100%) and ` +
           `${min.w}×${min.h} (the 65% floor) in both themes; a feed of ${LONG_FEED} opened with at most ${MAX_DRAWN_AT_OPEN} ` +
-          `rows drawn and scrolled to its last; the Spot box asked for MHz; the row clicked marked with a line around it; and the control below the smallest clipped`,
+          `rows drawn and scrolled to its last; the Spot box asked for MHz; the row clicked marked with a line around it; countries hidden counted in the head in nine languages, one click ` +
+          `from coming back; and the control below the smallest clipped`,
       )
     }
     process.exitCode = code

@@ -5101,6 +5101,15 @@ export const EN = {
   'spots.column.comment': 'Comment',
   'spots.empty.filtered': 'No spots match the current filters — clear to see all.',
   'spots.empty': 'No spots yet — cluster/RBN spots appear here as they arrive.',
+  // The rows in countries hidden in Band Activity, while "Spots too" is on there: the note in the head, as
+  // `myBands.rows.*` says it of hidden bands. `{{count}}` is a row count.
+  'spots.hiddenCountries.note': '{{count}} in hidden countries',
+  'spots.hiddenCountries.show.title':
+    'Not shown: these are in countries you hide under Countries in Band Activity, where Spots too is on. Click to show them here.',
+  'spots.hiddenCountries.hide.title':
+    'Shown for now: these are in countries you hide under Countries in Band Activity, where Spots too is on. Click to hide them again.',
+  'spots.empty.countries':
+    'Everything left is in countries you have hidden. Click the count above to see it.',
   'spots.empty.worked': {
     one: '1 spot is hidden because you worked that station — turn Hide worked off to see it.',
     other:
@@ -5350,6 +5359,10 @@ export const EN = {
   // Under that tick, whether it is on or off (#822).
   'hideCountries.hideNeeded.hint':
     'New countries and new band slots then stay hidden too, here and in the Call Roster. A station calling you, the one you are working and a call whose country is unknown still show.',
+  // "Spots too" (operator, 2026-12-30): the same list on the Spots board, by its own switch.
+  'hideCountries.spotsToo': 'Spots too',
+  'hideCountries.spotsToo.hint':
+    'The Spots board then hides the same stations and says how many. Needed, the alerts and the maps still show them.',
   // In the picker while no country and no continent is ticked.
   'hideCountries.none': 'Nothing is hidden yet',
   'hideCountries.note.hideNeeded': 'A view filter only — decoding, logging and alerts are untouched.',
