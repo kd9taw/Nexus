@@ -26,17 +26,19 @@ const FORGOTTEN_MS = 2000
 
 const CHECKING: RxLevelAdvice = { state: 'checking', byGain: false }
 
-/** The station's verdict while `on`; null where it does not answer (a station older than this). */
-export function useRxLevelAdvice(on: boolean): RxLevelAdvice | null {
+/** The station's verdict while `on` and not `keyed` (an over); null where it does not answer (a station
+ *  older than this). */
+export function useRxLevelAdvice(on: boolean, keyed: boolean): RxLevelAdvice | null {
   const [advice, setAdvice] = useState<RxLevelAdvice | null>(CHECKING)
   const asked = useRef(-Infinity)
+  const from = useRef(-Infinity)
   useEffect(() => {
-    if (!on) return
+    if (keyed) from.current = asked.current + FORGOTTEN_MS
+    if (!on || keyed) return
     let here = true
-    const from = asked.current + FORGOTTEN_MS
     setAdvice(CHECKING)
     const read = () => {
-      if (document.visibilityState === 'hidden' || Date.now() < from) return
+      if (document.visibilityState === 'hidden' || Date.now() < from.current) return
       asked.current = Date.now()
       getRxLevelAdvice()
         .then((a) => here && setAdvice(a))
@@ -48,7 +50,7 @@ export function useRxLevelAdvice(on: boolean): RxLevelAdvice | null {
       here = false
       window.clearInterval(timer)
     }
-  }, [on])
+  }, [on, keyed])
   return advice
 }
 
@@ -93,7 +95,7 @@ export function RxAdvice({
   onRxGain?: () => void
 }) {
   const keyed = radio != null && isOnAir({ transmitting: false, ...radio })
-  const advice = useRxLevelAdvice(useContext(LiveMetersActive) && !keyed && !instead)
+  const advice = useRxLevelAdvice(useContext(LiveMetersActive) && !instead, keyed)
   const words = instead ?? (keyed ? t('rxAdvice.onAir') : advice && rxAdviceWords(advice, model, card, radio?.rigMode ?? null))
   if (!words) return null
   return (

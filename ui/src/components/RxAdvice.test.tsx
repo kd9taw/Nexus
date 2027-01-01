@@ -3,6 +3,7 @@
 // The sentence under the receive level: what it says for each verdict, when it asks for one and when it does
 // not, and where its two buttons go.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('../api', () => ({ getRxLevelAdvice: vi.fn(), openSoundSettings: vi.fn(), getMeters: vi.fn() }))
@@ -163,6 +164,24 @@ describe('when it asks', () => {
     expect(says()).toBe('Listening…')
     await advance(400)
     expect(ask).toHaveBeenCalled()
+  })
+})
+
+describe('what does not keep it waiting', () => {
+  it('a mount React makes twice, as in development', async () => {
+    render(<StrictMode><RxAdvice radio={IDLE} model={3073} card={CODEC} /></StrictMode>)
+    await advance(300)
+    expect(says()).toBe('Good level. A quiet band is not a fault.')
+  })
+
+  it('another input picked and put back', async () => {
+    const { rerender } = render(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
+    await advance(300)
+    rerender(<RxAdvice radio={IDLE} model={3073} card={CODEC} instead="Press Apply." />)
+    await advance(300)
+    rerender(<RxAdvice radio={IDLE} model={3073} card={CODEC} />)
+    await advance(300)
+    expect(says()).toBe('Good level. A quiet band is not a fault.')
   })
 })
 
