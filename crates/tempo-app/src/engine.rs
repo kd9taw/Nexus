@@ -40,6 +40,10 @@ mod clock_repair_hold_tests;
 /// A message of several overs part-way through, which a clock repair must not pause.
 #[cfg(test)]
 mod clock_repair_message_tests;
+/// A Field Day laptop on another class or section than its club's host: what it is told and
+/// offered, and what RTTY Auto sends after the press.
+#[cfg(test)]
+mod club_exchange_tests;
 /// The club journal on a disk that does not answer or takes nothing: no Stop waits for it, no
 /// contact is lost, and no laptop is told one is in that is not.
 #[cfg(test)]
@@ -21734,6 +21738,9 @@ impl Engine {
         );
         self.settings.fd_class = class;
         self.settings.fd_section = section;
+        // RTTY Auto sends the copy it was armed with, so a resting one takes the new values here,
+        // as it does on a save: the contact is logged with the session's.
+        self.rtty_reconcile_auto_exchange();
         Ok(self.settings.clone())
     }
 

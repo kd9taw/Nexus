@@ -1,0 +1,138 @@
+//! A Field Day laptop set to another class or section than its club's host
+//! (`Engine::fd_other_exchange`), through the engine with no sockets: the host's club line put on
+//! the mirror as the pump puts it there. `tests/club_other_class.rs` runs it over 127.0.0.1.
+
+use super::*;
+use tempo_core::rtty::DecodedChar;
+
+/// A station in `event` sending `class` from Wisconsin, in the contest, joined to a club.
+fn laptop(event: &str, class: &str) -> Engine {
+    let mut e = Engine::new("W9ABC", "EN61", 0);
+    save(&mut e, |s| {
+        s.fd_active = true;
+        s.fd_event = event.into();
+        s.fd_class = class.into();
+        s.fd_section = "WI".into();
+        s.fd_join_addr = "192.168.1.10:42073".into();
+    });
+    e.set_mode("fieldday-sp").expect("the contest runs");
+    e
+}
+
+fn save(e: &mut Engine, edit: impl FnOnce(&mut Settings)) {
+    let mut s = e.settings().clone();
+    edit(&mut s);
+    e.apply_settings(s);
+}
+
+/// The host's club line, saying it sends `ex`.
+fn hears(e: &mut Engine, ex: &str) {
+    e.fd_mirror.on_link(true, 1);
+    e.fd_mirror.welcomed = true;
+    e.fd_mirror.apply(&tempo_net::fdsync::ClubState {
+        reset: true,
+        ex: ex.into(),
+        ..Default::default()
+    });
+}
+
+/// What the laptop offers to take, if it says anything.
+fn offered(e: &Engine) -> Option<String> {
+    e.fd_other_exchange().map(|o| o.club)
+}
+
+fn take(e: &mut Engine, class: &str) {
+    e.contest_i_moved(vec![
+        ("CLASS".into(), class.into()),
+        ("SECTION".into(), "WI".into()),
+    ])
+    .expect("taken");
+}
+
+/// One over of RTTY Auto's, played out.
+fn over(e: &mut Engine) -> String {
+    let text = e.poll_rtty_one().expect("an over is queued");
+    e.set_rtty_sending(false);
+    e.rtty_auto_service();
+    text
+}
+
+fn copies(e: &mut Engine, text: &str) {
+    let chars: Vec<DecodedChar> = text
+        .chars()
+        .map(|ch| DecodedChar {
+            ch,
+            confidence: 0.9,
+        })
+        .collect();
+    e.push_rtty_decode(&chars, 0.0, true);
+}
+
+/// The class and section each logged contact says it was sent, oldest first.
+fn logged(e: &Engine) -> Vec<String> {
+    let log = e.fd_sync_log().expect("the contest's log");
+    log.qsos()
+        .iter()
+        .map(|q| tempo_core::contest::sent_exchange_string(q, log.session.exchange))
+        .collect()
+}
+
+/// A winter laptop on 1H in RTTY with Auto on, whose club sends 3O.
+fn auto_on_the_wrong_class() -> Engine {
+    let mut e = laptop("wfd", "1H");
+    e.set_operating_mode("rtty", false);
+    e.set_rtty_auto(true).unwrap();
+    hears(&mut e, "3O WI");
+    e
+}
+
+/// W1AW answers the CQ and is worked; what we sent as our exchange.
+fn answered(e: &mut Engine) -> String {
+    copies(e, "W9ABC DE W1AW W1AW K\n");
+    let sent = over(e);
+    copies(e, "W9ABC DE W1AW R 2O EMA 2O EMA K\n");
+    over(e);
+    sent
+}
+
+/// ⭐ **After the press a resting RTTY Auto sends the new class, and the log says the same**: before
+/// its first contact, and parked after one. The press keys nothing and leaves Auto on.
+#[test]
+fn a_resting_rtty_auto_sends_what_the_press_took() {
+    for parked in [false, true] {
+        let mut e = auto_on_the_wrong_class();
+        if parked {
+            e.rtty_auto_cq().unwrap();
+            over(&mut e);
+            assert!(answered(&mut e).contains("1H WI"), "CONTROL: before it");
+            assert_eq!(e.rtty_state().seq_state, "done", "premise");
+        }
+        let before = (e.tx_enabled(), e.settings.dial_mhz, e.rtty_state().auto);
+        take(&mut e, "3O");
+        assert_eq!(e.poll_rtty_one(), None, "parked {parked}: the press keyed");
+        assert_eq!(
+            (e.tx_enabled(), e.settings.dial_mhz, e.rtty_state().auto),
+            before
+        );
+
+        e.fd_log_manual("K9ZZZ", "2O", "IL", "CW").unwrap();
+        e.rtty_auto_cq().unwrap();
+        over(&mut e);
+        let sent = answered(&mut e);
+        assert!(sent.contains("3O WI"), "parked {parked}: {sent:?}");
+        assert_eq!(logged(&e).last().unwrap(), "3O WI", "parked {parked}");
+    }
+}
+
+/// A contact RTTY Auto has under way at the press goes on with the class it began with.
+#[test]
+fn a_contact_rtty_auto_has_under_way_goes_on_as_it_began() {
+    let mut e = auto_on_the_wrong_class();
+    e.rtty_auto_answer("W1AW").unwrap();
+    over(&mut e);
+    take(&mut e, "3O");
+    assert_eq!(e.rtty_state().seq_state, "answering", "not cut short");
+    copies(&mut e, "W9ABC DE W1AW 2O EMA 2O EMA K\n");
+    let sent = over(&mut e);
+    assert!(sent.contains("1H WI"), "{sent:?}");
+}
