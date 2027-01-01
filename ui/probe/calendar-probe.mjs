@@ -10,12 +10,15 @@
 //   · nothing scrolls sideways;
 //   · from the comfort floor up, at Normal text, the list or the month has at least half the window's height;
 //   · the second row's Stop TX is on top.
-// And THE REMINDER, over the Logbook, FT and Phone at three sizes in English, German and Russian: a starred contest 58
-// minutes off puts its line in the top bar, its time whole and on top, with everything else in the bar and Stop TX where
+// And THE REMINDER, over the Logbook, FT and Phone at three sizes in English, German and Russian, and at the comfort
+// floor in all nine languages with two starred contests of one start: 58 minutes off it puts its line in the top bar,
+// its time whole and on top, its tooltip with every name, with everything else in the bar, Stop TX, PTT and Tune where
 // they were without it, and a press on it opens the calendar on that contest.
+// And THE CALENDAR IN A WINDOW OF ITS OWN beside the main one, two real windows of one browser storage: a star set or
+// taken away in either is in the other, the main window's line with it, and a star from an earlier day stays.
 //
-// THE CONTROLS, at the first size: a line that cannot wrap planted in the list must read as sideways, and a box laid
-// over Set up… must read as covered.
+// THE CONTROLS, at the first size: a line that cannot wrap planted in the list must read as sideways, a box laid
+// over Set up… must read as covered, and a TX strip pushed by 3 px must read as moved.
 //
 // CALENDAR_SHOTS=<dir> saves a picture of each state in English, German and Russian at the floor and at 1080p.
 //
@@ -35,6 +38,8 @@ const __answer = ${ANSWER.trim()}
 export async function contestCalendarBetween(from: number, to: number): Promise<any> {
   return { ...__answer, runs: __answer.runs.filter((r) => r.endUnix > from && r.startUnix < to) }
 }
+export async function uiStateLoad(): Promise<any> { return JSON.parse(localStorage.getItem('probe.file') ?? '{}') }
+export async function uiStateSave(state: any): Promise<any> { localStorage.setItem('probe.file', JSON.stringify(state)); return true }
 `
 const NOW = Date.UTC(2027, 0, 2, 22, 20) // the RTTY Roundup and Kids Day on the air
 const HELPERS = `
@@ -61,8 +66,9 @@ const READ = `(() => { const root = document.querySelector('.evcal-page'); if (!
 })()`
 const BAR = `(() => { ${HELPERS} const bar = document.querySelector('.shell-bar'); const s = [...document.querySelectorAll('[data-stop-control="stop-tx"], .shell-row .op-controls button.stop')].find((b) => box(b).width > 0); if (!s || !bar) return null
   const c = document.querySelector('.evcal-chip'); const time = c?.querySelector('b')
-  return { at: [...bar.children].filter((e) => e !== c && !e.matches('.status-lane, .shell-opslot')).concat(s).map((e) => Math.round(box(e).left) + ',' + Math.round(box(e).top)), stop: top(s),
-    chip: c && { time: time.textContent, whole: box(time).right <= box(c).right && box(c).right <= innerWidth && top(time), name: Math.round(box(c.querySelector('.evcal-chip-name')).width), press: [...c.querySelectorAll('button')].every(top) } }
+  const tx = [...document.querySelectorAll('.shell-row .op-controls button, .cockpit-txstrip button, .cockpit-qso button, .ph-ptt')].filter((b) => box(b).width > 0)
+  return { at: [...bar.children].filter((e) => e !== c && !e.matches('.status-lane, .shell-opslot')).concat(s, tx).map((e) => Math.round(box(e).left) + ',' + Math.round(box(e).top)), stop: top(s), tx: tx.length,
+    chip: c && { time: time.textContent, title: c.querySelector('button').title, whole: box(time).right <= box(c).right && box(c).right <= innerWidth && top(time), name: Math.round(box(c.querySelector('.evcal-chip-name')).width), press: [...c.querySelectorAll('button')].every(top) } }
 })()`
 const press = (find) => `(() => { const b = ${find}; if (!b) return false; b.click(); return true })()`
 const nth = (s, i) => `document.querySelectorAll(${JSON.stringify(s)})[${i}]`
@@ -119,7 +125,8 @@ try {
     }
     await page.close()
   }
-  for (const size of [FLOOR, MID, FHD]) for (const route of ['logbook', 'operate', 'phone']) for (const locale of ['en', 'de', 'ru']) {
+  let pushed = false
+  for (const size of [FLOOR, MID, FHD]) for (const route of ['logbook', 'operate', 'phone']) for (const locale of size === FLOOR ? [...FOUR, ...OTHERS] : ['en', 'de', 'ru']) {
     const tag = `reminder ${size.name} ${route} ${locale}`
     const at = (stars) => app.openPage(route, size, { 'nexus.locale': locale, 'nexus.logbook.globe': 'off', 'probe.now': String(Date.UTC(2027, 0, 2, 17, 2)), 'nexus.contests.starred': JSON.stringify(stars) })
     // The bar's fit as a resize leaves it: the one it opens with can be a step too tight until the first.
@@ -131,20 +138,69 @@ try {
     const bare = await at([])
     const without = await bar(bare)
     await bare.close()
-    const page = await at(['arrlrtty'])
+    const names = size === FLOOR ? ['ARRL Kids Day (January)', 'ARRL RTTY Roundup'] : ['ARRL RTTY Roundup']
+    const page = await at(size === FLOOR ? ['arrlrtty', 'arrl_kids_day_jan'] : ['arrlrtty'])
     const withIt = await bar(page)
     if (!without || !withIt) { console.error(`calendar-probe: ${tag}: the bar never drew`); code = 2; break }
     if (without.chip) red(`${tag}: drawn with nothing starred`)
     if (!withIt.chip?.whole || !withIt.chip.press) red(`${tag}: not whole and on top: ${JSON.stringify(withIt.chip)}`)
-    if (!withIt.stop || String(withIt.at) !== String(without.at)) red(`${tag}: it moved the bar or Stop TX: ${JSON.stringify({ without, withIt })}`)
+    if (!withIt.chip?.title.startsWith(names.join(' · '))) red(`${tag}: its tooltip does not name ${names.join(' and ')}: ${withIt.chip?.title}`)
+    if (!withIt.tx || !withIt.stop || String(withIt.at) !== String(without.at)) red(`${tag}: it moved the bar, Stop TX, PTT or Tune: ${JSON.stringify({ without, withIt })}`)
+    if (!pushed && route === 'phone') {
+      pushed = true
+      const push = (by) => page.evaluate(`[...document.querySelectorAll('.cockpit-txstrip')].find((e) => e.getBoundingClientRect().width > 0).style.translate = '${by}'; 1`)
+      await push('3px 0')
+      if (String((await page.evaluate(BAR)).at) === String(without.at)) red('THE CONTROL was not caught: a TX strip pushed by 3 px')
+      await push('')
+    }
     if (route === 'logbook') console.log(`calendar-probe: ${tag}: "${withIt.chip?.time}" and ${withIt.chip?.name}px of the name`)
     if (SHOTS) await shotOf(page, `reminder-${route}-${size.w}x${size.h}-dark-${locale}`)
     if (size === FLOOR) {
       await page.evaluate(press(nth('.evcal-chip button', 0)))
       const opened = await app.settle(page, READ)
-      if (opened?.title !== 'ARRL RTTY Roundup') red(`${tag}: a press on it showed ${opened?.title}`)
+      if (opened?.title !== names[0]) red(`${tag}: a press on it showed ${opened?.title}`)
     }
     await page.close()
+  }
+  {
+    // Two windows of one storage: the main one on the calendar, and the calendar's own.
+    const answer = JSON.parse(ANSWER)
+    const early = Date.UTC(2027, 0, 2, 17, 2)
+    const nameOf = (id) => answer.contests.find((c) => c.id === id).name
+    const later = answer.runs.find((r) => r.startUnix > early / 1000 + 7 * 86_400 && r.startUnix < early / 1000 + 50 * 86_400 && r.endUnix - r.startUnix >= 6 * 3600).id
+    const main = await app.openPage('calendar', FLOOR, { 'probe.now': String(early), 'nexus.contests.starred': JSON.stringify([later]), 'probe.file': JSON.stringify({ 'nexus.contests.starred': JSON.stringify([later]) }) })
+    const { browserContextId } = (await main.call('Target.getTargetInfo')).targetInfo
+    const { targetId } = await app.browser.call('Target.createTarget', { url: `${app.origin}/?panel=calendar`, newWindow: true, browserContextId })
+    const { sessionId } = await app.browser.call('Target.attachToTarget', { targetId, flatten: true })
+    const popped = { evaluate: async (expression) => (await app.browser.call('Runtime.evaluate', { expression, returnByValue: true }, sessionId)).result.value }
+    const STARS = `(() => { const rows = [...document.querySelectorAll('.evcal-name b')]; if (!rows.length) return null
+      return { stars: [...new Set(rows.map((b) => b.textContent).filter((x) => x.startsWith('★ ')).map((x) => x.slice(2)))].sort(), line: document.querySelector('.evcal-chip-name')?.textContent ?? null } })()`
+    const tick = async (page, name) => {
+      await page.evaluate(press(`[...document.querySelectorAll('.evcal-name')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`))
+      await sleep(200)
+      if (!(await page.evaluate(press(`document.querySelector('.evcal-remind input')`)))) red(`two windows: no reminder box for ${name}`)
+    }
+    const [kids, rtty, old] = ['arrl_kids_day_jan', 'arrlrtty', later].map(nameOf)
+    const hold = async (when, stars, line) => {
+      await sleep(800) // the write's own save, a quarter of a second after it
+      const [a, b] = [await app.settle(main, STARS), await app.settle(popped, STARS)]
+      const want = String([...stars].sort())
+      if (String(a?.stars) !== want || String(b?.stars) !== want || a?.line !== line) red(`two windows, ${when}: main ${JSON.stringify(a)}, its own window ${JSON.stringify(b)}, not ${want} and the line ${line}`)
+      const file = await main.evaluate(`JSON.parse(JSON.parse(localStorage.getItem('probe.file'))['nexus.contests.starred']).length`)
+      if (file !== stars.length) red(`two windows, ${when}: ${file} stars on disk, not ${stars.length}`)
+    }
+    await hold('before a press', [old], null)
+    await tick(popped, kids)
+    await hold('a star set in its own window', [old, kids], kids)
+    await tick(main, rtty)
+    await hold('then one in the main window', [old, kids, rtty], `${kids} · ${rtty}`)
+    await tick(popped, kids)
+    await hold('then one taken away in its own window', [old, rtty], rtty)
+    await tick(main, rtty)
+    await hold('then one taken away in the main window', [old], null)
+    console.log('calendar-probe: two windows: five states read in both')
+    await app.browser.call('Target.closeTarget', { targetId })
+    await main.close()
   }
   if (!code) console.log(`calendar-probe: PASS — ${seen} states: every control on top, nothing cut or sideways, and the reminder moves nothing`)
 } finally {
