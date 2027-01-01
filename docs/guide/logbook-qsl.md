@@ -220,6 +220,13 @@ your settings, and **Reset to the default columns** in the same menu, or
 Settings ▸ Logbook ▸ Logbook display, puts the default table back. Dates are shown the way
 **Settings ▸ Look ▸ Workspace ▸ Date format** says.
 
+**Typing a call on a Russian, Greek or other keyboard layout.** The log form's callsign box types
+the Latin letter on the key you press, so there is no need to switch layouts for each call: with a
+Russian layout on, the keys for R, 1, A, B, C type R1ABC. Names, QTH and comments stay as you type
+them. In CW, RTTY and PSK the log form shares its call with the box your macros send, so there, as
+in a contest's entry line, the call stays as typed. Input methods that build characters from
+several keys (Chinese, Japanese, Korean) still need their Latin setting.
+
 **What each contact records.** Besides the call, band, mode and reports, a contact you log
 carries:
 

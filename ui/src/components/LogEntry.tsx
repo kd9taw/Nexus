@@ -69,7 +69,7 @@ import { RecallPanel } from './RecallPanel'
 import { ContestScoreChip } from './ContestScoreChip'
 import { pushToast, withErrorToast } from '../toast'
 import { isStreamInput } from '../remote-native/stream-input'
-import { normaliseTyped, oneLineTyped, upperTyped } from '../typedInput'
+import { latinOfKey, normaliseTyped, oneLineTyped, upperTyped } from '../typedInput'
 import { IotaPrefillField, iotaInvalid, iotaToLog, useIotaIslandPick, useIotaPrefill } from './Iota'
 import { withIotaIsland } from '../features/iotaGroups'
 import { useQsyWipe } from '../features/qsyWipe'
@@ -377,6 +377,9 @@ interface Props {
    * never filled straight back, which is what keeps a keystroke typed during the round trip.
    */
   onCallChange?: (call: string) => void
+  /** That field's call is TRANSMITTED (a macro's His Call in CW, RTTY and PSK), so the Call box holds exactly what
+   *  was typed: no Latin letter for a key of another keyboard layout (`latinOfKey`). */
+  callIsSent?: boolean
   /**
    * The call this strip would log, trimmed and uppercased, for the Rotor box beside its cockpit
    * (the bearing to it, and Point). Reported however the call got there, a fill included, once it
@@ -589,6 +592,7 @@ export function LogEntry({
   logOffsetHz,
   startedAt,
   onCallChange,
+  callIsSent = false,
   onEntryCall,
   onCallTyped,
   onMacroFields,
@@ -2873,6 +2877,8 @@ export function LogEntry({
 
   // Enter in the CALL field: on a fresh call (not yet enriched, no name typed) do the QRZ lookup
   // first — like Tab — so a single Enter pulls the callbook; once enriched, Enter logs as usual.
+  // The key going down in the Call box, when its layout types another script: what it types, and the letter meant.
+  const otherScriptKey = useRef<{ typed: string; latin: string } | null>(null)
   const onCallEnter = (e: React.KeyboardEvent) => {
     if (e.key !== 'Enter') return
     if (remoteMode) { e.preventDefault(); void logIt(); return }
@@ -3817,7 +3823,10 @@ export function LogEntry({
           value={logCall}
           onChange={(e) => {
             humanCallEditRef.current = true
-            const next = upperTyped(e.target)
+            const other = (e.nativeEvent as InputEvent).isComposing ? null : otherScriptKey.current
+            const next = normaliseTyped(e.target, (s) =>
+              (other ? s.split(other.typed).join(other.latin) : s).toUpperCase(),
+            )
             // #383: a park the operator typed follows the call as they type it. Typed before any
             // call, it belongs to the first call typed after it; typed mid-call, to the call being
             // finished. Only a keystroke here moves it, so a clicked spot is a new station.
@@ -3828,7 +3837,11 @@ export function LogEntry({
             setLogCall(next)
           }}
           onBlur={onCallBlur}
-          onKeyDown={onCallEnter}
+          onKeyDown={(e) => {
+            const latin = callIsSent ? null : latinOfKey(e.nativeEvent)
+            otherScriptKey.current = latin ? { typed: e.key, latin } : null
+            onCallEnter(e)
+          }}
           placeholder={t('logEntry.call.placeholder')}
           autoComplete="off"
           spellCheck={false}

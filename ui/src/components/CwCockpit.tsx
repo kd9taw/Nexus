@@ -2499,6 +2499,7 @@ export function CwCockpit({
             : null
         }
         onCallChange={onStripCall}
+        callIsSent
         onMacroFields={onMacroFields}
         onReset={onStripReset}
         onSnap={onSnap}

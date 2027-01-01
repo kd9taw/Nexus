@@ -1208,6 +1208,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
                 : null
             }
             onCallChange={setCallNow}
+            callIsSent
             // The grab's exchange half: one box, refilled on every new `ts`. See the grab.
             fillExchange={fillExchange}
             onSnap={onSnap}

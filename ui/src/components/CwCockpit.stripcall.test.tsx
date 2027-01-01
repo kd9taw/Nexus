@@ -198,6 +198,21 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('the CW log strip and His Call are one field', () => {
+  // #711: the log form's Call box takes the Latin letter on the key pressed. Not here: this call and the Call box's
+  // are one field, and that one is transmitted, so what it holds is what was typed.
+  it('a letter of another keyboard layout stays as typed, in both', async () => {
+    await renderCockpit(null)
+    const box = casualCall()
+    act(() => {
+      fireEvent.keyDown(box, { key: 'ц', code: 'KeyW' })
+      fireEvent.change(box, { target: { value: 'ц' } })
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect([box.value, hisCall().value]).toEqual(['Ц', 'Ц'])
+  })
+
   it('F2 after a call typed only in the strip keys that call, not the last station', async () => {
     engine.peer = 'W1AW' // the station before
     await renderCockpit()

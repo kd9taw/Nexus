@@ -847,6 +847,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
             }
             // …and the strip's call back into the dock: one field (`setCallNow`).
             onCallChange={setCallNow}
+            callIsSent
             onSnap={onSnap}
             // FIELD DAY IS ALL-MODE, AND PSK IS ITS DIGITAL CLASS. Non-null `snap.fieldDay`
             // (the master switch, gated engine-side on `fd_active`) flips this strip to the
