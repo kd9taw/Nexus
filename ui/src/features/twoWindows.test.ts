@@ -373,8 +373,9 @@ describe.each([MEMORIES, ...LISTS])('%s in two windows of the app', (_name, chan
     expect(main.do(read)).toEqual([]) // read before the change, so a copy kept by the screen would be old
     held = []
     popped.do((m) => change(m, 'A1A'))
-    for (const arrive of held.splice(0).reverse()) arrive()
-    expect(main.do(read)).toEqual(['A1A'])
+    // The screen reads again after each of them.
+    const seen = held.splice(0).reverse().map((arrive) => (arrive(), main.do(read)))
+    expect(seen.at(-1)).toEqual(['A1A'])
   })
 
   it('a window is not set back by its own earlier change', async () => {
