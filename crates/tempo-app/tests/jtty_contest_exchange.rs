@@ -187,7 +187,7 @@ fn what_the_exchange_keys_send_by_value() {
 }
 
 /// ⭐ The number sent is the one the contest log gives the contact, never JTTY's own counter: the
-/// two disagreed as soon as one contact was logged.
+/// two disagreed as soon as one contact was logged. F2 and the # box show that number too.
 #[test]
 fn the_serial_is_the_contest_logs_own() {
     let e = in_contest("waedc_rtty", "W9XYZ", "WI");
@@ -198,6 +198,9 @@ fn the_serial_is_the_contest_logs_own() {
     assert!(engine_lock(&e)
         .contest_log_manual("DL1ABC", &sent, "DIG", Some("JTTY"))
         .expect("logged"));
+    let tx = engine_lock(&e).jtty_state().tx;
+    assert_eq!(tx.fkey_captions[1], "%H 599 002", "what F2 shows");
+    assert_eq!(tx.serial, 2, "the # box");
     send_fkey(&e, 2, "DL2ABC").unwrap();
     // `%N`, in a key the operator wrote, is the same number.
     let typed = tempo_app::engine::jtty_tx::send_text(&e, "NR %N", "").unwrap();

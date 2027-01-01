@@ -133,8 +133,7 @@ In every other contest, F2, F6 and F8 send that contest's exchange, the one the 
 send: your grid in a VHF contest, `599` and your state in a state QSO party. Where it is `599` and
 a serial number, the number is the contest log's own, and it reads `599 001`. `%E` in a message you
 write yourself is the exchange without the `599`. F6 (`TU NOW`) gives the next station the number
-of the contact you are in, as WSJT-X does: in a contest with serial numbers, log first and answer
-with F2.
+of the contact you are in: in a contest with serial numbers, log first and answer with F2.
 
 With Contest mode on and no exchange to send (the class or section is empty, or another screen
 took Nexus out of the contest), these keys send nothing and say so.
