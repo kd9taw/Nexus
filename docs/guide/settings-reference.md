@@ -3713,6 +3713,11 @@ programs use. Run N3FJP on the master computer and point Nexus at its IP and por
   default.
 - **Forward every QSO** — also push **every** logged QSO, not just contest contacts,
   to N3FJP ACLog. "N3FJP dedupes, so it's safe to run alongside the contest push."
+  When the other station gave a POTA or WWFF park, its number goes into ACLog's **Other1**
+  field, where N3FJP's own park setup keeps SIG_INFO, and the park's name goes in front of
+  "via Nexus" in **Comments** if your downloaded POTA park list has it. A contact with two
+  parks sends the first. If you use Other1 for something else, expect the park number there on
+  those contacts. Your own park is not sent.
 - **Connection test** — **Test N3FJP** saves, then tests the TCP link. "Run this
   at the club site before the event starts."
 

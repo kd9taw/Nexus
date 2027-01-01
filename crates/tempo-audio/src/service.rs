@@ -28152,6 +28152,7 @@ impl RadioLoop {
                                         power: None,
                                         exchange,
                                         serial_sent,
+                                        park: None,
                                     };
                                     let res = if n3_use_enter {
                                         tempo_net::n3fjp::push_qso_enter(&n3_host, n3_port, &push)

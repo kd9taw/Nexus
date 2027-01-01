@@ -52973,6 +52973,62 @@ mod upload_record_tests {
             );
         }
 
+        /// #814: what N3FJP is sent of a contact's park, over the wire, through the worker's own push.
+        #[test]
+        fn a_park_contact_reaches_n3fjp_with_its_park() {
+            let _one = one_at_a_time();
+            let n3fjp_port = free_port();
+            let n3fjp = listen(n3fjp_port);
+            let engine = engine(n3fjp_port);
+            let parks = tempo_core::pota::ParkIndex::parse_csv(
+                "reference,name\nUS-4567,Pepper State Park\nUS-9999,My Own Park\n",
+            );
+            let _ = crate::N3FJP_PARKS.set(std::sync::Arc::new(std::sync::Mutex::new(parks)));
+            let mut sent = |tags: &str| {
+                let rec = tempo_core::logbook::parse_adif(&format!(
+                    "<CALL:5>K1PRK<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW{tags}<EOR>"
+                ))
+                .pop()
+                .unwrap();
+                let on = ConnectorToggles {
+                    qrz_on: false,
+                    clublog_on: false,
+                    eqsl_on: false,
+                    hrdlog_on: false,
+                    wrl_on: false,
+                    n3fjp_on: true,
+                    cloudlog_on: false,
+                };
+                let dto = crate::LoggedQso::from(rec.clone());
+                crate::auto_push_one(&engine, dto, &rec, on, legs::N3FJP, &mut |_| true);
+                arrived_next(&n3fjp).concat()
+            };
+            let named = "<fldComments>Pepper State Park, via Nexus</fldComments>";
+            let plain = "<fldComments>via Nexus</fldComments>";
+
+            let pota = sent("<SIG:4>POTA<SIG_INFO:7>US-4567");
+            assert!(pota.contains("<fldOther1>US-4567</fldOther1>"), "{pota}");
+            assert!(pota.contains(named), "{pota}");
+            // A two-fer: one park in the field, as SIG_INFO holds one.
+            let two = sent("<SIG:4>POTA<POTA_REF:15>US-4567,US-9999");
+            assert!(two.contains("<fldOther1>US-4567</fldOther1>"), "{two}");
+            assert!(two.contains(named), "{two}");
+            // WWFF has a number and no name list here.
+            let wwff = sent("<SIG:4>WWFF<SIG_INFO:9>KFF-4567A");
+            assert!(wwff.contains("<fldOther1>KFF-4567A</fldOther1>"), "{wwff}");
+            assert!(wwff.contains(plain), "{wwff}");
+            // No park of theirs: a summit, my own park, or nothing at all.
+            for none in [
+                "<SOTA_REF:10>W4C/CM-001",
+                "<MY_SIG:4>POTA<MY_SIG_INFO:7>US-9999",
+                "",
+            ] {
+                let line = sent(none);
+                assert!(!line.contains("fldOther1"), "{none}: {line}");
+                assert!(line.contains(plain), "{none}: {line}");
+            }
+        }
+
         /// Run `during` as each leg starts, until the test clears it.
         fn on_each_leg(during: impl FnMut(u8) + 'static) {
             crate::LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = Some(Box::new(during)));
@@ -54852,7 +54908,31 @@ mod n3fjp_operator_tests {
     }
 }
 
-fn n3fjp_push_qso_impl(dto: &LoggedQso, engine: &SharedEngine) -> Result<(), String> {
+/// The station's park list, for the names [`n3fjp_park`] sends. Set once at startup.
+static N3FJP_PARKS: std::sync::OnceLock<SharedParks> = std::sync::OnceLock::new();
+
+/// The park of the other station's that N3FJP is sent with a contact (#814): a POTA or WWFF one,
+/// or one with no program recorded, never a summit and never my own. Of a two-fer the first, as
+/// `SIG_INFO` names one. The park list holds POTA parks, so another program's has no name.
+fn n3fjp_park(ota: &tempo_core::logbook::Ota) -> Option<tempo_net::n3fjp::N3fjpPark> {
+    let program = ota.their_program.as_deref().unwrap_or("").trim();
+    if !["", "POTA", "WWFF"].contains(&program.to_ascii_uppercase().as_str()) {
+        return None;
+    }
+    let number = tempo_core::logbook::hot::park_refs(ota.their_ref.as_deref()?).next()?;
+    let name = N3FJP_PARKS
+        .get()
+        .and_then(|parks| parks.lock().ok()?.lookup(&number))
+        .map(|park| park.name)
+        .filter(|name| !name.trim().is_empty());
+    Some(tempo_net::n3fjp::N3fjpPark { number, name })
+}
+
+fn n3fjp_push_qso_impl(
+    dto: &LoggedQso,
+    rec: &tempo_core::logbook::QsoRecord,
+    engine: &SharedEngine,
+) -> Result<(), String> {
     let (host, port, mycall) = {
         let eng = engine_lock(engine);
         let s = eng.settings();
@@ -54885,6 +54965,7 @@ fn n3fjp_push_qso_impl(dto: &LoggedQso, engine: &SharedEngine) -> Result<(), Str
         // ordinary QSO into ACLog, which carries none.
         exchange: Vec::new(),
         serial_sent: None,
+        park: n3fjp_park(&rec.ota),
     };
     tempo_net::n3fjp::push_qso(&host, port, &push)
 }
@@ -57021,7 +57102,7 @@ fn auto_push_one(
         }
     }
     if n3fjp_on && owes(legs::N3FJP) {
-        let (part, ok, transient) = match n3fjp_push_qso_impl(&dto, engine) {
+        let (part, ok, transient) = match n3fjp_push_qso_impl(&dto, rec, engine) {
             Ok(()) => {
                 conn_log("N3FJP", "ok", format!("auto-forward {call}"));
                 ("N3FJP ✓".to_string(), true, false)
@@ -64664,6 +64745,7 @@ pub fn run() {
     // Local park directory — load the cached CSV (if any) so offline search works from launch.
     let parks: SharedParks = Arc::new(Mutex::new(tempo_core::pota::ParkIndex::default()));
     load_parks_cache(&parks);
+    let _ = N3FJP_PARKS.set(parks.clone());
     // Seed the imported hunted-parks worked-set (POTA "Hunted Parks.CSV") so new-park flags
     // are right from launch — including CW hunts the log can't know about.
     load_hunted_parks_cache(&engine);
