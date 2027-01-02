@@ -781,7 +781,9 @@ fn write_once(
         std::process::id(),
         written.lane
     ));
-    let result = (|| -> Result<Option<(Option<FileStamp>, u64, Option<i64>)>, String> {
+    // The new file's stamp, its body's length and the last change it holds.
+    type Put = (Option<FileStamp>, u64, Option<i64>);
+    let result = (|| -> Result<Option<Put>, String> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
