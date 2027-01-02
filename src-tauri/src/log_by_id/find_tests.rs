@@ -20,14 +20,14 @@ use tempo_core::logbook::adif_record_own_log;
 /// OTHER writer deletes above it, and acting on it deleted or rewrote a different contact.
 /// Another instance's changes are folded in first, so the answer is about the log as it is.
 ///
-/// A key target is found in the log as the store holds it ([`StoredLog`]), in place of the copy
+/// A key target is found in the `log` as the store holds it ([`StoredLog`]), in place of the copy
 /// in memory: these tests hold the old search against the new over the same rows, and whether
-/// the store holds what the old write path wrote (P6) is the Stage-1 lockstep suite's job.
-fn old_locate(engine: &mut Engine, t: &KeyTarget) -> Option<RecordId> {
+/// the store holds what the old write path wrote (P6) is the Stage-1 lockstep suite's job. The
+/// caller reads it, once for all its targets: a read of the whole log for each was most of these
+/// tests' time.
+fn old_locate(engine: &mut Engine, log: &[Arc<QsoRecord>], t: &KeyTarget) -> Option<RecordId> {
     engine.take_in_shared_log();
-    engine
-        .stored_log()
-        .into_iter()
+    log.iter()
         .find(|r| r.call == t.call && r.when_unix == t.when_unix && row_key(r) == t.key)
         .and_then(|r| r.id)
 }
@@ -103,12 +103,14 @@ fn targets(e: &crate::SharedEngine) -> Vec<KeyTarget> {
 }
 
 /// Every target of [`targets`], found by the new code and by the old, compared. How many were
-/// found, and how many refused.
+/// found, and how many refused. The log is the same at the end, so the one read of it that every
+/// old search goes by was the log at each of them.
 fn assert_found_as_before(e: &crate::SharedEngine, what: &str) -> (usize, usize) {
     let (mut found, mut refused) = (0, 0);
+    let log = e.stored_log();
     for t in targets(e) {
         let new = new_locate(e, &t);
-        let old = old_locate(&mut e.lock().unwrap(), &t);
+        let old = old_locate(&mut e.lock().unwrap(), &log, &t);
         assert_eq!(new, old, "{what}: {t:?}");
         if new.is_some() {
             found += 1;
@@ -116,6 +118,7 @@ fn assert_found_as_before(e: &crate::SharedEngine, what: &str) -> (usize, usize)
             refused += 1;
         }
     }
+    assert!(e.stored_log() == log, "{what}: a search changed the log");
     (found, refused)
 }
 
