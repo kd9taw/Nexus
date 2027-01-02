@@ -116,8 +116,64 @@ describe('when it comes', () => {
       expect(says(), 'in the over').toEqual([])
       rerender(line())
     }
+    // The minute is full in the middle of this period: the line waits for the start of the next one.
     await seconds(14)
+    expect(says()).toEqual([])
+    rerender(line(OVER))
+    await seconds(15)
+    rerender(line())
+    await seconds(3)
     expect(says()).toEqual([LOUD])
+  })
+
+  // Seconds a period lasts; of receiving between two overs, the station needs two to forget the over before.
+  it.each([
+    ['FT8, calling CQ', 15, [1], 12],
+    ['FT4, calling CQ', 7.5, [1], 5],
+    ['FT8, now and then an own period left out', 15, [1, 1, 3], 12],
+    ['FT4, now and then an own period left out', 7.5, [1, 1, 3], 5],
+    ['FT4, every other own period left out', 7.5, [3], 5],
+  ] as const)('%s: it always stands long enough to read and close', async (_, period, receiving, least) => {
+    const { rerender } = render(line())
+    const stood: number[] = []
+    for (let over = 0; over < 40; over++) {
+      let up = 0
+      for (let i = 0; i < period * 2 * receiving[over % receiving.length]; i++) {
+        await advance(500)
+        if (says().length) up += 0.5
+      }
+      if (up) stood.push(up)
+      rerender(line(OVER))
+      await seconds(period)
+      expect(says(), 'in the over').toEqual([])
+      rerender(line())
+    }
+    expect(stood.length).toBeGreaterThan(1)
+    expect(Math.min(...stood), `seconds it stood: ${stood.join(' ')}`).toBeGreaterThanOrEqual(least)
+  })
+
+  it('an over that begins in the very moment the minute is full leaves nothing to flash up after it', async () => {
+    const { rerender } = render(line())
+    // The over in every half second about that moment, drawn together with what the clock did.
+    for (let half = 0; half < 12; half++) {
+      answer('good')
+      await seconds(4)
+      answer('loud')
+      await seconds(GOOD_WHILE_S - 3 + half / 2)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+        rerender(line(OVER))
+      })
+      expect(says()).toEqual([])
+      let flashed = 0
+      const off = subscribeToasts((now) => {
+        flashed += now.length
+      })
+      rerender(line())
+      await seconds(1)
+      off()
+      expect(flashed, `the over ${half / 2} s on`).toBe(0)
+    }
   })
 
   it('a window nobody sees judges nothing', async () => {
@@ -226,6 +282,28 @@ describe('what it does not speak of', () => {
     render(line({ ...IDLE, rigMode: 'PKTFM' }))
     await seconds(GOOD_WHILE_S + 2)
     expect(says()).toEqual([LOUD])
+  })
+  // The noise falls with the width, by 7 dB at 500 Hz: a level that is right for FT8 then reads too quiet.
+  it.each([
+    { rigMode: 'CW', filterWidthHz: 500 },
+    { rigMode: 'CWR' },
+    { rigMode: null, sideband: 'CW' },
+    { rigMode: 'PKTUSB', operatingMode: 'cw', filterWidthHz: 2400 },
+    { rigMode: 'PKTLSB', filterWidthHz: 250 },
+    { rigMode: 'RTTY', filterWidthHz: 500 },
+    { rigMode: 'PKTUSB', filterWidthHz: 1400 },
+  ])('"too quiet" in CW or through a narrow filter (%o)', (radio) => never('quiet', radio))
+  it.each([1800, 3000, null])('…but through a filter for the whole passband it does (%s Hz)', async (filterWidthHz) => {
+    answer('quiet')
+    render(line({ ...IDLE, filterWidthHz }))
+    await seconds(GOOD_WHILE_S + 2)
+    expect(says()[0]).toMatch(/^Too quiet/)
+  })
+  it.each(['loud', 'clipping', 'nothing'] as const)('…and in CW it still says %s', async (state) => {
+    answer(state)
+    render(line({ ...IDLE, rigMode: 'CW', operatingMode: 'cw', filterWidthHz: 500 }))
+    await seconds(GOOD_WHILE_S + 2)
+    expect(says()).toHaveLength(1)
   })
   it('a radio that is off', () => never('nothing', { catOk: false }))
   it('a sound card that did not open, which has its own notice', () => never('nothing', { audioError: 'Could not open' }))
