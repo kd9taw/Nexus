@@ -55,7 +55,8 @@
 //!   whichever process wrote it. A 1.13 save drops the marker (it writes its own header), and a
 //!   1.13 append leaves the marker and changes the length, so both read as
 //!   [`MirrorState::Foreign`].
-//! - The writer replaces only a file that is absent, pristine, the file the store has already
+//! - The writer, asked before it makes the new file and again the moment before the rename,
+//!   replaces only a file that is absent, pristine, the file the store has already
 //!   taken in ([`MirrorOptions::accepted`] — the operator's own `log.adi` just converted or
 //!   imported), or the one this mirror last wrote. Anything else is LEFT WHERE IT IS, reported
 //!   ([`Status::foreign_write`]) and logged, and mirroring stops until the store has taken the
@@ -65,6 +66,8 @@
 //! A mirror that stops is a convenience lost for a while. A mirror that overwrote would be
 //! contacts lost for good, and nothing else in the app still holds them.
 
+#[cfg(test)]
+use super::logfile::tests::{before, BEFORE_RENAME};
 use super::QsoRecord;
 use std::io::{Seek, SeekFrom, Write};
 use std::ops::ControlFlow;
@@ -717,6 +720,31 @@ fn write_when_ready(
     true
 }
 
+/// The file at `path`, as `stamp` names it, is not one the lane may replace: say so, once per file.
+fn refuse(
+    path: &Path,
+    stamp: Option<FileStamp>,
+    status: &Arc<Mutex<Status>>,
+    written: &mut Written,
+) {
+    if written.reported != stamp {
+        written.reported = stamp;
+        crate::applog::error(
+            "logbook",
+            &format!(
+                "{} was changed by something other than Nexus since Nexus last wrote it. It has \
+                 been left exactly as it is, and Nexus will take its contacts into the \
+                 logbook the next time it starts. Until then the file is not kept up to date.",
+                path.display()
+            ),
+        );
+    }
+    set(status, |s| {
+        s.foreign_write = true;
+        s.foreign_stamp = stamp;
+    });
+}
+
 /// One replacement of the mirror file: a tmp of this process's and this lane's, fsync, rename,
 /// directory sync — the same sequence `Logbook::save` uses, and for the same reason. This is a
 /// full rewrite of every contact ever logged, so a rename that reaches the disk before the bytes
@@ -724,7 +752,9 @@ fn write_when_ready(
 ///
 /// ⛔ **It refuses to replace a file it cannot account for** (see the module header), and the
 /// check is HERE, at the write, because the write is what would destroy the other writer's
-/// contacts. The dated backup ring is kept too, exactly as the whole-file save kept it: a
+/// contacts: before the work, and again the moment before the rename, for a big log takes long
+/// enough to write that another program may have added to the file meanwhile.
+/// The dated backup ring is kept too, exactly as the whole-file save kept it: a
 /// snapshot of the file about to be replaced, once a day and always before a write that makes
 /// it smaller — the copy that catches a purge, or a log that lost rows somewhere upstream.
 fn write_once(
@@ -737,22 +767,7 @@ fn write_once(
     // temporary file, the rename and the folder sync.
     super::io_fence::on_log_lane("the log.adi mirror's rewrite");
     if let Err(stamp) = written.may_replace(path) {
-        if written.reported != stamp {
-            written.reported = stamp;
-            crate::applog::error(
-                "logbook",
-                &format!(
-                    "{} was changed by something other than Nexus since Nexus last wrote it. It has \
-                     been left exactly as it is, and Nexus will take its contacts into the \
-                     logbook the next time it starts. Until then the file is not kept up to date.",
-                    path.display()
-                ),
-            );
-        }
-        set(status, |s| {
-            s.foreign_write = true;
-            s.foreign_stamp = stamp;
-        });
+        refuse(path, stamp, status, written);
         return;
     }
 
@@ -766,7 +781,9 @@ fn write_once(
         std::process::id(),
         written.lane
     ));
-    let result = (|| -> Result<(Option<FileStamp>, u64, Option<i64>), String> {
+    // The new file's stamp, its body's length and the last change it holds.
+    type Put = (Option<FileStamp>, u64, Option<i64>);
+    let result = (|| -> Result<Option<Put>, String> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
@@ -781,16 +798,27 @@ fn write_once(
             super::BACKUP_KEEP,
             &super::backup_total_cap,
         );
+        #[cfg(test)]
+        before(&BEFORE_RENAME, path);
+        if let Err(stamp) = written.may_replace(path) {
+            refuse(path, stamp, status, written);
+            let _ = std::fs::remove_file(&tmp);
+            return Ok(None);
+        }
         std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
+        #[cfg(test)]
+        before(&tests::AFTER_RENAME, path);
         super::sync_parent_dir(path);
-        Ok((stamp, body_len, pictured))
+        Ok(Some((stamp, body_len, pictured)))
     })();
 
     match result {
-        Ok((stamp, body_len, pictured)) => {
-            // The identity of what WE wrote, read back off the file rather than computed, so a
-            // filesystem that rounds an mtime cannot make our own write look foreign.
-            written.ours = file_stamp(path).or(stamp);
+        Ok(None) => {} // refused: the file is as the other program left it
+        Ok(Some((stamp, body_len, pictured))) => {
+            // The identity of what WE wrote, taken before the rename: read off `log.adi` after it,
+            // it could be another program's, which had added to the file by then. One that a
+            // filesystem rounds since costs nothing: our own file is a picture, whatever its stamp.
+            written.ours = stamp;
             written.reported = None;
             written.last_body = Some(body_len);
             set(status, |s| {
@@ -902,7 +930,11 @@ fn snapshot(status: &Arc<Mutex<Status>>) -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::logbook::logfile::tests::Hook;
     use crate::logbook::{parse_adif, Logbook};
+
+    /// What a test does the moment after a write of `path` has put its new file in place.
+    pub(super) static AFTER_RENAME: Mutex<Vec<(PathBuf, Hook)>> = Mutex::new(Vec::new());
 
     struct Dir(PathBuf);
     impl Dir {
@@ -1158,6 +1190,148 @@ mod tests {
             std::fs::read_to_string(d.log()).unwrap().contains("W9NEW"),
             "the appended contact is still in the file"
         );
+    }
+
+    /// Another program adds the contact `call` to `log.adi`, on a clock so coarse that the file's
+    /// time does not move.
+    fn add_theirs(log: &Path, call: &str) {
+        let mut f = std::fs::OpenOptions::new().append(true).open(log).unwrap();
+        let time = f.metadata().unwrap().modified().unwrap();
+        writeln!(f, "<CALL:{}>{call}<BAND:3>40m<MODE:2>CW<EOR>", call.len()).unwrap();
+        f.set_modified(time).unwrap();
+    }
+
+    /// A [`Held`] log that runs `during` once half of its contacts are written.
+    struct Interrupted(Held, Hook);
+
+    impl MirrorSource for Interrupted {
+        fn ready(&self, _: u64, _: Duration) -> Readiness {
+            Readiness::Ready
+        }
+        fn each(&self, each: &mut dyn FnMut(&QsoRecord) -> ControlFlow<()>) -> Result<(), String> {
+            let rows = self.0 .0.lock().unwrap().1.clone();
+            for (i, r) in rows.iter().enumerate() {
+                if i == rows.len() / 2 {
+                    (self.1)();
+                }
+                let _ = each(r);
+            }
+            Ok(())
+        }
+    }
+
+    /// ⛔ A contact another program adds to `log.adi` WHILE Nexus writes the file is not written
+    /// away: not while the new file is made, not in the instant before it is put in place, and one
+    /// added the instant after is not taken for Nexus's own. The contact stays in the file, which
+    /// is reported, and once the store has it the file is written with it.
+    #[test]
+    fn a_contact_added_while_the_file_is_written_is_never_written_away() {
+        let mut lost = Vec::new();
+        for when in ["during the write", "before the rename", "after the rename"] {
+            let d = Dir::new("while-writing");
+            let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let hook: Hook = {
+                let (armed, log) = (Arc::clone(&armed), d.log());
+                Arc::new(move || {
+                    if armed.swap(false, Ordering::SeqCst) {
+                        add_theirs(&log, "W9NEW");
+                    }
+                })
+            };
+            let nothing: Hook = Arc::new(|| {});
+            let during = if when == "during the write" {
+                &hook
+            } else {
+                &nothing
+            };
+            let source = Arc::new(Interrupted(Held::default(), Arc::clone(during)));
+            match when {
+                "before the rename" => BEFORE_RENAME.lock().unwrap().push((d.log(), hook)),
+                "after the rename" => AFTER_RENAME.lock().unwrap().push((d.log(), hook)),
+                _ => {}
+            }
+            let w = MirrorWriter::with_timing(
+                d.log(),
+                source.clone(),
+                Duration::from_millis(5),
+                Duration::from_millis(50),
+            );
+            let write = |rows: Vec<Arc<QsoRecord>>| {
+                source.0 .0.lock().unwrap().1 = rows;
+                w.dirty(1);
+                w.flush(Duration::from_secs(10))
+            };
+            write(rows(4));
+            assert_eq!(mirror_state(&d.log()), MirrorState::Pristine, "premise");
+
+            armed.store(true, Ordering::SeqCst);
+            write(rows(5));
+            assert!(!armed.load(Ordering::SeqCst), "premise, {when}: added");
+            // The next contact logged here, before anything has taken the file in.
+            let s = write(rows(6));
+            let left = std::fs::read_to_string(d.log()).unwrap();
+            if !left.contains("W9NEW") {
+                lost.push(when);
+                continue;
+            }
+            assert!(s.foreign_write, "{when}: reported: {s:?}");
+            assert_eq!(s.foreign_stamp, file_stamp(&d.log()), "{when}");
+            let names = std::fs::read_dir(&d.0).unwrap().flatten();
+            let tmp = names.filter(|f| f.file_name().to_string_lossy().ends_with(".tmp"));
+            assert_eq!(tmp.count(), 0, "{when}: a temporary file is left");
+
+            // The store takes the file in, and the next write holds the contact.
+            w.accept(s.foreign_stamp.unwrap());
+            let mut all = rows(6);
+            all.extend(
+                parse_adif(&left)
+                    .into_iter()
+                    .filter(|r| r.call == "W9NEW")
+                    .map(Arc::new),
+            );
+            let s = write(all.clone());
+            assert!(!s.foreign_write, "{when}: {s:?}");
+            assert_eq!(
+                std::fs::read_to_string(d.log()).unwrap(),
+                mirror_adif(&all),
+                "{when}"
+            );
+        }
+        BEFORE_RENAME
+            .lock()
+            .unwrap()
+            .retain(|(p, _)| !p.to_string_lossy().contains("while-writing"));
+        AFTER_RENAME.lock().unwrap().clear();
+        assert!(lost.is_empty(), "a contact is lost when added: {lost:?}");
+    }
+
+    /// A program that adds to `log.adi` without pause keeps the file as it is, and holds nothing
+    /// up: each change costs one try, which ends, and every contact it added is in the file.
+    #[test]
+    fn a_program_that_writes_without_pause_costs_one_try_a_change() {
+        let d = Dir::new("no-pause");
+        let w = writer(d.log());
+        w.submit(rows(3));
+        w.flush(Duration::from_secs(10));
+        let tries = Arc::new(AtomicU64::new(0));
+        let hook: Hook = {
+            let (tries, log) = (Arc::clone(&tries), d.log());
+            Arc::new(move || {
+                let n = tries.fetch_add(1, Ordering::SeqCst);
+                add_theirs(&log, &format!("W9N{n}"));
+            })
+        };
+        BEFORE_RENAME.lock().unwrap().push((d.log(), hook));
+        for n in 0..5 {
+            w.submit(rows(4));
+            let s = w.flush(Duration::from_secs(10));
+            assert_eq!((s.writes, s.pending, s.foreign_write), (1, false, true));
+            assert_eq!(tries.load(Ordering::SeqCst), n + 1, "one try");
+            w.accept(s.foreign_stamp.unwrap());
+        }
+        BEFORE_RENAME.lock().unwrap().retain(|(p, _)| *p != d.log());
+        let text = std::fs::read_to_string(d.log()).unwrap();
+        assert!((0..5).all(|n| text.contains(&format!("W9N{n}"))), "{text}");
     }
 
     /// A first run is not a conflict when the store has taken the file in: the operator's own
