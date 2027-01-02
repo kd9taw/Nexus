@@ -132,9 +132,10 @@ interface Opts {
   spots?: unknown[]
   prop?: PropagationSnapshot
   xray?: number
+  selected?: string | null
 }
-const view = ({ kp = 3, stations = [], needs = new Map(), spots = [], prop = snap(kp, spots), xray = 2e-7 }: Opts = {}) => (
-  <Globe3D myGrid="EN52" myCall="" prop={prop} selectedCall={null} onSelectCall={() => {}} stations={stations} needByCall={needs} xrayLong={xray} />
+const view = ({ kp = 3, stations = [], needs = new Map(), spots = [], prop = snap(kp, spots), xray = 2e-7, selected = null }: Opts = {}) => (
+  <Globe3D myGrid="EN52" myCall="" prop={prop} selectedCall={selected} onSelectCall={() => {}} stations={stations} needByCall={needs} xrayLong={xray} />
 )
 async function mount(o: Opts = {}) {
   let r!: ReturnType<typeof render>
@@ -605,6 +606,25 @@ describe('the signal lines are fine lines of light', () => {
     linesOnly()
     await mount({ spots: [BERLIN, heardMe('F1OLD', 48.5, 2, 900)] })
     expect([one('tint', 0)[3], one('tint', 1)[3]]).toEqual([1, expect.closeTo(0.6, 5)])
+  })
+  it('a station I heard a while ago is a fainter line than one I hear now, by the flat maps’ own step', async () => {
+    linesOnly({ rxarcs: true })
+    await mount({ stations: [st('JA1XX', 'PM95'), st('DL1AA', 'JO62', false, 'idle')] })
+    expect(drawn()).toBe(2)
+    expect([one('tint', 0)[3], one('tint', 1)[3]]).toEqual([1, expect.closeTo(0.55, 5)])
+  })
+  it('the station I work has its own path line, and no green line under it; without the path line it keeps the green one', async () => {
+    const spots = [BERLIN, heardMe('JA1ZZ', 35, 139)]
+    linesOnly()
+    const r = await mount({ spots, selected: 'DL1AA' })
+    expect(drawn()).toBe(1)
+    // The one left ends in Japan, not in Berlin.
+    expect(new THREE.Vector3(...Array.from({ length: 3 }, (_, c) => lines()!.geometry.getAttribute('position').array[(PER - 1) * 3 + c])).normalize().y).toBeCloseTo(Math.sin((35 * Math.PI) / 180), 3)
+    r.unmount()
+    for (const o of [...fake.scene().children]) fake.scene().remove(o)
+    linesOnly({ paths: false })
+    await mount({ spots, selected: 'DL1AA' })
+    expect(drawn(), 'CONTROL').toBe(2)
   })
   it('the layers off: no line; nobody hears me: no line', async () => {
     linesOnly({ arcs: false, rxarcs: false })

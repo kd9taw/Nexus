@@ -66,8 +66,13 @@ export function whenDrawn(gl: WebGL2RenderingContext, done: () => void): (() => 
     gl.deleteSync(fence)
   }
 }
-/** Kept small (it wraps after an hour), so a shader's sine and noise stay smooth. */
-export const lightSeconds = () => clock() % 3600
+/** The seconds after which the light's clock starts again at 0: ten hours. What drifts by the clock comes round a whole
+ *  number of times in them, so nothing jumps then. */
+export const LIGHT_RUN = 36_000
+/** Kept small, so a shader's sine and noise stay smooth. */
+export const lightSeconds = () => clock() % LIGHT_RUN
+/** The seconds from one moment of that clock to a later one, also when it started again between them. */
+export const lightSince = (from: number, now: number) => (now - from + LIGHT_RUN) % LIGHT_RUN
 
 // three-globe's own placing (its sphere's radius is 100): x = r cos(lat) sin(lon), y = r sin(lat), z = r cos(lat) cos(lon).
 const PLACE = `
@@ -158,6 +163,11 @@ export function curtainLines(points: readonly AuroraPoint[]): CurtainLine[] {
   return out
 }
 
+/** The curtains' clock runs this much faster: at the clock's own pace a curtain's rays moved a pixel in ten seconds. */
+const CURTAIN_PACE = 3
+/** How fast a wave drifts that repeats after `period` steps: `turns` times round in one run of the clock. */
+const drift = (turns: number, period: number) => ((turns * period) / (LIGHT_RUN * CURTAIN_PACE)).toFixed(9)
+
 const CURTAIN_VERTEX = `
 uniform float time;
 uniform float tall;
@@ -173,8 +183,8 @@ void main() {
   float lon = position.x, lat = position.y;
   vUp = position.z; vGlow = glow; vAlong = lon; vSeed = seed;
   // The folds: the curtain wanders slowly across its line, a long swell and a shorter one.
-  float fold = (wave(lon * 0.1 + seed * 7.0 + time * 0.011, 36.0) - 0.5) * 2.6
-             + (wave(lon * 0.4 + seed * 3.0 - time * 0.019, 144.0) - 0.5) * 1.1;
+  float fold = (wave(lon * 0.1 + seed * 7.0 + time * ${drift(33, 36)}, 36.0) - 0.5) * 2.6
+             + (wave(lon * 0.4 + seed * 3.0 - time * ${drift(14, 144)}, 144.0) - 0.5) * 1.1;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(place(lat + fold, lon, 100.0 * (1.0 + ${CURTAIN_FOOT} + vUp * tall)), 1.0);
 }`
 /** `hem`, `low`, `top`: the curtain's colors from its foot up. The rays are waves along the curtain: a slow one says
@@ -191,12 +201,12 @@ varying float vAlong;
 varying float vSeed;
 ${WAVE}
 void main() {
-  float slow = wave(vAlong * 0.15 + time * 0.010 + vSeed * 2.0, 54.0);
+  float slow = wave(vAlong * 0.15 + time * ${drift(20, 54)} + vSeed * 2.0, 54.0);
   // Arcs, not rings: along its line a curtain comes and goes, and the places drift.
-  float arc = smoothstep(0.22, 0.62, wave(vAlong * 0.075 - time * 0.006 + vSeed * 9.0, 27.0));
-  float mid = wave(vAlong * 0.6 - time * 0.024 + vSeed * 5.0, 216.0);
-  float mid2 = wave(vAlong * 1.3 + time * 0.031 + vSeed * 13.0, 468.0);
-  float fineAt = vAlong * 2.5 + time * 0.05 + vSeed * 11.0;
+  float arc = smoothstep(0.22, 0.62, wave(vAlong * 0.075 - time * ${drift(24, 27)} + vSeed * 9.0, 27.0));
+  float mid = wave(vAlong * 0.6 - time * ${drift(12, 216)} + vSeed * 5.0, 216.0);
+  float mid2 = wave(vAlong * 1.3 + time * ${drift(7, 468)} + vSeed * 13.0, 468.0);
+  float fineAt = vAlong * 2.5 + time * ${drift(6, 900)} + vSeed * 11.0;
   float fine = mix(wave(fineAt, 900.0), 0.5, clamp(fwidth(fineAt) * 1.6, 0.0, 1.0));
   float reach = 0.1 + 0.9 * pow(mid * mid2, 0.6) * (0.4 + 0.6 * slow);
   float h = vUp / reach;
@@ -279,8 +289,7 @@ export function lookCurtains(mesh: LightMesh, look: CurtainLook, seconds: number
   u.low.value.setRGB(...dimmed(look.low))
   u.top.value.setRGB(...dimmed(look.top))
   u.tall.value = look.tall
-  // Three times the clock: at the clock's own pace a curtain's rays moved a pixel in ten seconds.
-  u.time.value = seconds * 3
+  u.time.value = seconds * CURTAIN_PACE
 }
 
 // ───────────────────────────── the stations' light ─────────────────────────────
@@ -311,8 +320,8 @@ void main() {
   vec3 c = place(position.x, position.y, 1.0);
   vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), c)), north = cross(c, east);
   vTint = tint; vAt = corner;
-  // Each breathes by itself, slowly and slightly.
-  vPower = shape.x * (0.86 + 0.14 * sin(time * 0.45 + shape.z * 6.2832));
+  // Each breathes by itself, slowly and slightly: a breath in 14 seconds.
+  vPower = shape.x * (0.86 + 0.14 * sin(time * ${((2578 * 2 * Math.PI) / LIGHT_RUN).toFixed(9)} + shape.z * 6.2832));
   vec3 p = normalize(c + (east * corner.x + north * corner.y) * tan(radians(shape.y))) * 100.0 * (1.0 + position.z);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vUp = normalMatrix * c; vEye = -mv.xyz;

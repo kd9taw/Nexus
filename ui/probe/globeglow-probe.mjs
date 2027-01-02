@@ -40,9 +40,9 @@ const FINE_BELOW = Number(/GLOBE_TEN_BELOW = ([\d.]+)/.exec(await readFile(join(
 const CAP = 0.45
 /** The aurora with its curtains, where they stand over each other: more than the ground's layers, and still well under the bloom's threshold. */
 const CURTAIN_CAP = 0.6
-/** The most frames a second the light's own motion may ask for. */
 /** The signal lines' swell: its half length as a share of the line (features/globeLines). */
 const REACH = Number(/LINE_LOOK = \{[^}]*reach: ([\d.]+)/.exec(await readFile(join(UI, 'src/features/globeLines.ts'), 'utf8'))[1])
+/** The most frames a second the light's own motion may ask for. */
 const RATE = Number(/AMBIENT_RATES = \[(\d+)/.exec(await readFile(join(UI, 'src/features/globeLight.ts'), 'utf8'))[1])
 /** The light the heat of these 400 spots put on the screen while it was dots added up, by device pixels per CSS pixel (the lines over it are one
  * device pixel wide) and by zoom (radii up): the sum of what each pixel gained, white at most, on a frame HIGH CSS pixels high. Measured

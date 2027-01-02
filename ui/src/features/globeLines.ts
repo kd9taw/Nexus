@@ -13,7 +13,7 @@
 // ONE MESH, ONE SHADER, ONE DRAW for all of them, whatever the roster does: a change of lines is new numbers in the
 // same buffers' place, never a new material, so nothing is compiled after the first frame.
 import * as THREE from 'three'
-import { INK_LIGHT, lightSeconds } from './globeLight'
+import { INK_LIGHT, LIGHT_RUN, lightSeconds, lightSince } from './globeLight'
 
 type RGB = readonly [number, number, number]
 
@@ -43,7 +43,7 @@ export interface SignalLine {
  *     reports) is under a dozen lines; an ordinary evening on a digital band fills the thirty lines in by itself and
  *     has forty to sixty.
  *   · `reach`: the swell's half length, as a share of the line. `pace`: the seconds a swell takes along one line,
- *     shortest and longest; each line has its own between them.
+ *     shortest and longest; each line has its own between them, a whole number of times in one run of the light's clock.
  *   · `near`: the degrees from my station over which a line comes up to its strength (a short line: under half its
  *     length), so a full fan is no knot there.
  */
@@ -78,7 +78,7 @@ varying vec4 vLife;
 varying float vSide;
 varying float vHalf;
 varying float vShown;
-float since(float t) { return mod(now - t + 3600.0, 3600.0); }
+float since(float t) { return now < t ? now - t + ${LIGHT_RUN.toFixed(1)} : now - t; }
 void main() {
   vTint = tint; vAt = at; vLife = life;
   float came = when.x < 0.0 ? 1.0 : smoothstep(0.0, ${LINE_FADE.toFixed(2)}, since(when.x));
@@ -133,12 +133,17 @@ const dimmed = ([r, g, b]: RGB): RGB => {
   return [r * k, g * k, b * k]
 }
 
+/** A line that is coming (it is in the roster) or going (it is not), and since when. */
+interface Fade { line: SignalLine; at: number }
 interface Crowd { from: number; to: number; since: number }
-/** How busy the look is at the light's moment `t` (its clock starts again every hour): on its way to the count's. */
+/** How busy the look is at the light's moment `t` (its clock starts again at 0 now and then): on its way to the count's. */
 export function crowdAt(mesh: LineMesh, t: number): number {
-  const { from, to, since } = mesh.userData.crowd as Crowd
+  const crowd = mesh.userData.crowd as Crowd
+  const { from, to, since } = crowd
   if (from === to) return to
-  const k = Math.min(1, ((t - since + 3600) % 3600) / LINE_EASE)
+  const k = Math.min(1, lightSince(since, t) / LINE_EASE)
+  // There: done with, or it would begin again when the clock comes round to `since`.
+  if (k === 1) crowd.from = to
   return from + (to - from) * k * k * (3 - 2 * k)
 }
 
@@ -172,6 +177,7 @@ export function lineMesh(): LineMesh {
   mesh.renderOrder = 2
   mesh.name = 'light:lines'
   mesh.userData.lines = new Map<string, SignalLine>()
+  mesh.userData.fades = new Map<string, Fade>()
   mesh.userData.crowd = { from: 0, to: 0, since: 0 }
   // The frame's own size, whoever draws it (the bloom draws into a frame of its own), and the moment a coming or going
   // line is at. The swell's moment (`time`) is the caller's to move: it moves with the rest of the light, or not at all.
@@ -199,21 +205,49 @@ const chance = (l: SignalLine, n: number) => Math.abs(Math.sin(l.lat * 12.9898 +
 /**
  * Draw `lines` from `me`. `now`: the light's clock, for lines that come and go softly; null: at once (reduced motion,
  * and the tidying up after a fade). True when some line is coming or going: the caller tidies up after LINE_FADE.
+ * Decodes stream in, so the next call often comes in the middle of a fade: each line's goes on, and one that turns round
+ * goes back from where it stands.
  */
 export function setLines(mesh: LineMesh, me: { lat: number; lng: number } | null, lines: readonly SignalLine[], now: number | null): boolean {
   const look = LINE_LOOK
   const was = mesh.userData.lines as Map<string, SignalLine>
-  const next = new Map(lines.map((l) => [keyOf(l), l]))
+  const fades = mesh.userData.fades as Map<string, Fade>
+  // Two stations in one grid square are two lines over each other, each with a fade of its own.
+  const places = new Map<string, number>()
+  const next = new Map(
+    lines.map((l) => {
+      const k = keyOf(l), n = (places.get(k) ?? 0) + 1
+      places.set(k, n)
+      return [`${k},${n}`, l]
+    }),
+  )
+  const then = new Map<string, Fade>()
+  /** The moment line `k`'s fade began, -1 when it has none. `turns`: it comes or goes from now on. */
+  const began = (k: string, line: SignalLine, turns: boolean): number => {
+    if (now === null) return -1
+    const old = fades.get(k)
+    const left = old ? Math.max(0, LINE_FADE - lightSince(old.at, now)) : 0
+    if (!turns && left === 0) return -1
+    // As far into the new fade as the old one still had to go: the same strength, the other way.
+    const at = turns ? (now - left + LIGHT_RUN) % LIGHT_RUN : old!.at
+    then.set(k, { line, at })
+    return at
+  }
+  const drawn = [...next].map(([k, line]) => ({ line, came: began(k, line, !was.has(k)), went: -1 }))
   // Those that went stay for their fade.
-  const drawn: { line: SignalLine; came: number; went: number }[] = lines.map((l) => ({ line: l, came: now !== null && !was.has(keyOf(l)) ? now : -1, went: -1 }))
-  if (now !== null) for (const [k, l] of was) if (!next.has(k)) drawn.push({ line: l, came: -1, went: now })
+  for (const [k, line] of [...was, ...[...fades].map(([k, f]) => [k, f.line] as const)]) {
+    if (next.has(k) || then.has(k)) continue
+    const went = began(k, line, was.has(k))
+    if (went >= 0) drawn.push({ line, came: -1, went })
+  }
   mesh.userData.lines = next
+  mesh.userData.fades = then
   // How busy the globe is, for the look: toward the new count slowly, from wherever it is now. A line that is going
   // does not count. At once where nothing moves, and for the first lines on an empty globe. The tidying up after a
   // fade brings the same count, and so leaves the way there alone.
   const crowd = mesh.userData.crowd as Crowd
-  const to = crowded(next.size)
-  if (to !== crowd.to) Object.assign(crowd, now === null || was.size === 0 ? { from: to, to, since: 0 } : { from: crowdAt(mesh, now), to, since: now })
+  const to = crowded(places.size)
+  if (to !== crowd.to) Object.assign(crowd, now === null || was.size + fades.size === 0 ? { from: to, to, since: 0 } : { from: crowdAt(mesh, now), to, since: now })
   const fading = drawn.some((d) => d.came >= 0 || d.went >= 0)
 
   const per = (PIECES + 1) * 2
@@ -243,7 +277,7 @@ export function setLines(mesh: LineMesh, me: { lat: number; lng: number } | null
         pts.push(p.multiplyScalar(100 * (1 + FOOT + top * Math.sin(Math.PI * u) ** 0.85)))
       }
       const [r, g, b] = dimmed(line.rgb)
-      const pace = look.pace[0] + (look.pace[1] - look.pace[0]) * chance(line, 1)
+      const pace = LIGHT_RUN / Math.round(LIGHT_RUN / (look.pace[0] + (look.pace[1] - look.pace[0]) * chance(line, 1)))
       const deg = (angle * 180) / Math.PI
       for (let i = 0; i <= PIECES; i++) {
         const t = pts[Math.min(PIECES, i + 1)].clone().sub(pts[Math.max(0, i - 1)]).normalize()

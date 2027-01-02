@@ -22,7 +22,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { heatPulse, sectorPulse } from '../features/pulse'
 import { HEAT_SPREAD, auroraField, fieldMesh, heatField, setAurora, setField, washField, type FieldMesh } from '../features/globeFields'
-import { AMBIENT_FRAMES, AMBIENT_RATES, AMBIENT_RETRY_MS, CURTAIN_TALL, ambientRate, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setPools, whenDrawn, type LightMesh, type Pool } from '../features/globeLight'
+import { AMBIENT_FRAMES, AMBIENT_RATES, AMBIENT_RETRY_MS, CURTAIN_TALL, ambientRate, curtainMesh, lightSeconds, lightSince, lookCurtains, poolMesh, setCurtains, setPools, whenDrawn, type LightMesh, type Pool } from '../features/globeLight'
 import { CAP_EDGE_INK, auroraCurtainInks, auroraEdgeInk, auroraInk, capInk, flareInk, inkCss, type Ink } from '../alertColors'
 import { motionReduced } from '../needleBallistics'
 import { LINE_FADE, lineMesh, setLines, type LineMesh, type SignalLine } from '../features/globeLines'
@@ -835,7 +835,7 @@ function Globe3DView({
     signalTidyRef.current =
       setLines(mesh, me, signals, from) && from !== null
         ? () => {
-            if ((lightSeconds() - from + 3600) % 3600 < LINE_FADE) return
+            if (lightSince(from, lightSeconds()) < LINE_FADE) return
             signalTidyRef.current = null
             setLines(mesh, me, signals, null)
           }
