@@ -966,6 +966,9 @@ const MAY_REACH: &[&str] = &[
     "crate::show_startup_failure",
     // The panic hook's flag that the window is up. It sets one flag and starts nothing.
     "crate::startup_reached_window",
+    // The restart of the AppImage, in the place of Tauri's own: after client mode's quit, this same
+    // program with the same arguments, so client mode again. It opens nothing of a station here.
+    "crate::appimage_restart::follow",
 ];
 
 /// What starts a station, or holds one: none of it may be named in client mode.
