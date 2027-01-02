@@ -330,6 +330,7 @@ function respond(cmd: string, args?: Record<string, unknown>): unknown {
 beforeEach(() => {
   localStorage.clear()
   pastTheSwitch()
+  localStorage.setItem('nexus.shell.betasAnswered', '1') // past the question about beta versions
   bridgeCalls.length = 0
   tuning = false
   atuAnswer = undefined

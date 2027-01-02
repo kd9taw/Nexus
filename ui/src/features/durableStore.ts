@@ -116,6 +116,9 @@ export const DURABLE_KEYS: readonly string[] = [
   // The contests starred for a reminder (features/calendar). On the computer the operator sits at: that is where
   // the reminder shows.
   'nexus.contests.starred',
+  // That the question about beta versions was answered (shell/betaRule): once per computer, so neither a lost browser
+  // store nor a restored backup brings it back.
+  'nexus.shell.betasAnswered',
 ]
 
 /** The MAIN window's pane layout is durable; a detached panel's is not.

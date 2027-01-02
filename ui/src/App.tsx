@@ -106,6 +106,7 @@ import { screenWorkArea, suggestedLayout, switchLayout, useLayout, type Layout }
 import { layoutLockReason } from './shell/LayoutSwitch'
 import { COCKPITS } from './shell/screenChrome'
 import { useLayoutOffer } from './useLayoutOffer'
+import { useStreamWatched } from './remote-native/stream-watched'
 import { lotwSetUp } from './features/lotwSetUp'
 import { handLogFreqMhz, handLogMode, useLogbookColumns } from './features/logbookHost'
 import { popOutScreen } from './features/popOutScreens'
@@ -207,6 +208,7 @@ import {
   jttyAutoArm,
   sstvAutoArm,
   aprsAutoArm,
+  setBetaUpdates,
   setSettings as apiSetSettings,
   setContestEsm,
   setCwSpeedMatch,
@@ -604,16 +606,23 @@ function App() {
   const [radioPicker, setRadioPicker] = useState<RadioLaunchInfo | null>(null)
   // Why the picker's last answer could not be carried out (its radio is open in another window).
   const [radioPickerError, setRadioPickerError] = useState<string | null>(null)
+  // Whether this launch opened on the picker; null until the station has said.
+  const [pickerLaunch, setPickerLaunch] = useState<boolean | null>(null)
   useEffect(() => {
     let live = true
     radioLaunchInfo()
       .then((i) => {
-        if (live && i.showPicker) setRadioPicker(i)
+        if (!live) return
+        setPickerLaunch(i.showPicker === true)
+        if (i.showPicker) setRadioPicker(i)
       })
       // No picker on error. The backend holds a picker launch's radio until it is answered, so a
       // window that cannot ask must say so: it starts this window's radio, as the window did
       // before the picker held it, and the backend logs why.
-      .catch(() => void radioPickerUnavailable().catch(() => {}))
+      .catch(() => {
+        if (live) setPickerLaunch(false)
+        void radioPickerUnavailable().catch(() => {})
+      })
     return () => {
       live = false
     }
@@ -3475,6 +3484,13 @@ function App() {
     return !!saved
   }, [reloadSettings])
 
+  // The question about beta versions (shell/betaRule.ts): Yes, through the switch's own writer. Answers whether it was saved.
+  const acceptBetas = useCallback(async () => {
+    const saved = await withErrorToast(() => setBetaUpdates(true), t('settings.betaUpdates.failed'))
+    if (saved) reloadSettings()
+    return !!saved
+  }, [reloadSettings])
+
   const handleSettingsSaved = useCallback(() => {
     getSnapshot().then(setSnap).catch(() => {})
     reloadSettings()
@@ -3837,6 +3853,7 @@ function App() {
   }, [loggerCall, reportEntry])
   useEffect(() => publishStation('contact', contactOnAir(snap, entryCalls, lastModeScreenRef.current)), [snap, entryCalls, view])
   useEffect(() => publishStation('selected', seatOf(activePeer)), [activePeer])
+  const streamWatched = useStreamWatched()
 
   // A RADIO WAS PLUGGED IN (usePlugInMessage): one message in the corner of the main window of the computer the radio is
   // on, never on one driving another station. It does not appear during an over, a contact or a contest. FT's contact is
@@ -5012,6 +5029,15 @@ function App() {
           figures: { due: settings == null ? null : askForFigures(settings.osn), used: settings?.osn?.figures === true, onUse: acceptOsnFigures },
           heard: { due: settings == null ? null : askForHeard(settings.osn), used: settings?.osn?.sendHeard === true, onUse: acceptOsnHeard },
         },
+        // The desktop app's main window only, and not at a launch that opened on the radio picker.
+        betas: window.__TAURI_INTERNALS__ === undefined || pickerLaunch
+          ? undefined
+          : {
+              setUp: settings == null || pickerLaunch == null ? null : settings.setupWizardSeen !== false,
+              on: settings?.betaUpdates === true,
+              held: showWizard || showGuide || showWalk || view === 'settings' || streamWatched,
+              onYes: acceptBetas,
+            },
       }}
       top={
         <>

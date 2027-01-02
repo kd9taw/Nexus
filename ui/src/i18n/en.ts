@@ -18645,6 +18645,13 @@ export const EN = {
   'frame.welcome.notes': 'Release notes',
   'frame.welcome.start': 'Start operating',
   'frame.welcome.again': 'You can open this again from {{help}} ▸ {{welcome}}.',
+  // The one question about beta versions (shell/BetaAsk.tsx). The operator's own words: they stay as they are.
+  'frame.betas.title': 'Want to try new features early?',
+  'frame.betas.what':
+    "Beta versions of Nexus bring new features before everybody gets them. They're less tested, so now and then something may not work right.",
+  'frame.betas.where': 'You can change this any time in Settings ▸ Nexus itself ▸ App updates.',
+  'frame.betas.yes': 'Yes, offer me betas',
+  'frame.betas.no': 'No, regular versions only',
   'osn.step.title': 'Open Spotting Network',
   'osn.step.what': 'The Open Spotting Network is an amateur radio research project, built from what operators decode and call on FT8 and FT4.',
   'osn.intro': 'The Open Spotting Network is an open amateur radio research and data project. It studies propagation, spotting activity and the chance that a call to a station ends in a contact, from what operators share. Nexus can take part.',
