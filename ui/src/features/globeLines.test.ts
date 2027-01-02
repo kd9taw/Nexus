@@ -5,7 +5,7 @@
 // asks for frames slowly and only when seen is Globe3D.light.test.tsx's.
 import { describe, it, expect } from 'vitest'
 import * as THREE from 'three'
-import { LINE_CAP, LINE_FADE, LINE_LOOK, lineMesh, setLines, type SignalLine } from './globeLines'
+import { LINE_CAP, LINE_EASE, LINE_FADE, LINE_LOOK, crowdAt, crowded, lineMesh, setLines, type SignalLine } from './globeLines'
 import { INK_LIGHT } from './globeLight'
 import { GLOBE_BLOOM_THRESHOLD } from './globeBasemap'
 
@@ -106,40 +106,102 @@ describe('the colors, and never white', () => {
     expect(mat.blending).toBe(THREE.NormalBlending)
     expect([mat.transparent, mat.premultipliedAlpha, mat.depthWrite]).toEqual([true, true, false])
     expect(INK_LIGHT).toBeLessThan(GLOBE_BLOOM_THRESHOLD)
-    expect(LINE_LOOK.rest).toBeLessThan(LINE_LOOK.swell)
-    expect(LINE_LOOK.swell).toBeLessThanOrEqual(LINE_CAP)
+    for (const k of [0, 1]) expect(LINE_LOOK.rest[k]).toBeLessThan(LINE_LOOK.swell[k])
+    expect(LINE_LOOK.swell[0]).toBeLessThanOrEqual(LINE_CAP)
     expect(LINE_CAP).toBeLessThan(1)
   })
 })
 
-describe('a full globe is drawn lighter than a few lines', () => {
-  const some = (n: number) => Array.from({ length: n }, (_, i) => line(-40 + i * 1.7, -170 + i * 5.3, i % 2 === 0))
-  const crowd = (mesh: ReturnType<typeof lineMesh>) => mesh.material.uniforms.crowd.value as number
-  it('a few lines have their full strength; sixty, the look’s share of it; between, evenly', () => {
-    const mesh = lineMesh()
-    const [few, many, share] = LINE_LOOK.crowd
-    setLines(mesh, ME, some(few), null)
-    expect(crowd(mesh)).toBe(1)
-    setLines(mesh, ME, some(60), null)
-    expect(crowd(mesh)).toBeCloseTo(share, 6)
-    setLines(mesh, ME, some((few + many) / 2), null)
-    expect(crowd(mesh)).toBeCloseTo((1 + share) / 2, 6)
-    expect(share).toBeGreaterThan(0.4)
-    expect(share).toBeLessThan(1)
+describe('the look follows the number of lines', () => {
+  const some = (n: number) => Array.from({ length: n }, (_, i) => line(-40 + i * 1.1, -170 + i * 2.9, i % 2 === 0))
+  const { few, busy } = LINE_LOOK
+  it('a few lines are each a clear line, a busy band’s are finer and lighter; between, evenly', () => {
+    expect(crowded(1)).toBe(0)
+    expect(crowded(few)).toBe(0)
+    expect(crowded(busy)).toBe(1)
+    expect(crowded(60)).toBe(1)
+    expect(crowded((few + busy) / 2)).toBeCloseTo(0.5, 6)
+    for (const k of ['px', 'swellPx', 'rest', 'swell'] as const) expect(LINE_LOOK[k][1]).toBeLessThan(LINE_LOOK[k][0])
+    // One line more or less is a step no eye finds: under a hundredth of opacity.
+    expect((LINE_LOOK.rest[0] - LINE_LOOK.rest[1]) / (busy - few)).toBeLessThan(0.01)
+    // A quiet band is a few lines, an ordinary evening a busy band: the two counts lie between them.
+    expect(few).toBeGreaterThanOrEqual(10)
+    expect(busy).toBeLessThanOrEqual(45)
   })
-  it('one that is going does not count, and the last line alone is at full strength again', () => {
+  it('the first lines on an empty globe have their look at once', () => {
+    const mesh = lineMesh()
+    setLines(mesh, ME, some(60), 100)
+    expect(crowdAt(mesh, 100)).toBe(1)
+    const quiet = lineMesh()
+    setLines(quiet, ME, some(5), 100)
+    expect(crowdAt(quiet, 100)).toBe(0)
+  })
+  it('a roster that grows: the look goes there slowly, with no jump at the start and none at the end', () => {
+    const mesh = lineMesh()
+    setLines(mesh, ME, some(few), 100)
+    setLines(mesh, ME, some(busy), 200)
+    expect(crowdAt(mesh, 200)).toBe(0)
+    expect(crowdAt(mesh, 200 + LINE_EASE / 20)).toBeLessThan(0.01)
+    expect(crowdAt(mesh, 200 + LINE_EASE / 2)).toBeCloseTo(0.5, 6)
+    expect(crowdAt(mesh, 200 + LINE_EASE)).toBe(1)
+    expect(crowdAt(mesh, 900)).toBe(1)
+    const steps = Array.from({ length: 41 }, (_, i) => crowdAt(mesh, 200 + (LINE_EASE * i) / 40))
+    for (let i = 1; i < steps.length; i++) {
+      expect(steps[i]).toBeGreaterThanOrEqual(steps[i - 1])
+      expect(steps[i] - steps[i - 1]).toBeLessThan(0.05)
+    }
+    expect(LINE_EASE).toBeGreaterThanOrEqual(1)
+    expect(LINE_EASE).toBeLessThanOrEqual(2)
+  })
+  it('a count that swings makes no flicker: each turn starts from where the look is, and one line is a small step', () => {
+    const mesh = lineMesh()
+    const mid = Math.round((few + busy) / 2)
+    setLines(mesh, ME, some(mid), 100)
+    let t = 100, last = crowdAt(mesh, t)
+    for (let k = 0; k < 40; k++) {
+      t += 0.17
+      setLines(mesh, ME, some(mid + (k % 2 ? 0 : 1)), t)
+      const v = crowdAt(mesh, t)
+      expect(Math.abs(v - last)).toBeLessThan(0.01)
+      last = v
+    }
+    expect(Math.abs(last - crowded(mid))).toBeLessThan(1 / (busy - few) + 1e-6)
+  })
+  it('one that is going does not count; the tidying up after its fade leaves the way there alone', () => {
+    const mesh = lineMesh()
+    setLines(mesh, ME, some(60), 100)
+    expect(setLines(mesh, ME, some(3), 200)).toBe(true)
+    expect(count(mesh)).toBe(60)
+    const half = crowdAt(mesh, 200 + LINE_EASE / 2)
+    expect(half).toBeCloseTo(0.5, 6)
+    setLines(mesh, ME, some(3), null)
+    expect(count(mesh)).toBe(3)
+    expect(crowdAt(mesh, 200 + LINE_EASE / 2)).toBe(half)
+    expect(crowdAt(mesh, 200 + LINE_EASE)).toBe(0)
+  })
+  it('with nothing moving (no clock) the look is the count’s at once', () => {
     const mesh = lineMesh()
     setLines(mesh, ME, some(60), null)
-    expect(setLines(mesh, ME, [BERLIN], 100)).toBe(true)
-    expect(count(mesh)).toBe(61)
-    expect(crowd(mesh)).toBe(1)
+    setLines(mesh, ME, some(3), null)
+    expect(crowdAt(mesh, 0)).toBe(0)
+    setLines(mesh, ME, some(60), null)
+    expect(crowdAt(mesh, 0)).toBe(1)
   })
-  it('the strength is a number in the one shader, so a fuller globe compiles nothing', () => {
+  it('across the hour, where the light’s clock starts again, the way goes on', () => {
+    const mesh = lineMesh()
+    setLines(mesh, ME, some(few), 3000)
+    setLines(mesh, ME, some(busy), 3599.5)
+    expect(crowdAt(mesh, 0.5)).toBeCloseTo(crowdAt(mesh, 3599.5 + 1) , 6)
+    expect(crowdAt(mesh, 3599.5 + LINE_EASE - 3600)).toBe(1)
+  })
+  it('the look is numbers in the one shader, so a fuller globe compiles nothing', () => {
     const mesh = lineMesh()
     expect(mesh.material.fragmentShader).toMatch(/uniform float crowd;/)
-    expect(mesh.material.fragmentShader).toMatch(/\* crowd \*/)
+    expect(mesh.material.fragmentShader).toMatch(/mix\(rest\.x, rest\.y, crowd\)/)
+    expect(mesh.material.fragmentShader).toMatch(/mix\(px\.x, px\.y, crowd\)/)
     const mat = mesh.material, version = mat.version
-    setLines(mesh, ME, some(60), null)
+    setLines(mesh, ME, some(60), 5)
+    setLines(mesh, ME, some(3), 9)
     expect(mesh.material).toBe(mat)
     expect(mat.version).toBe(version)
   })

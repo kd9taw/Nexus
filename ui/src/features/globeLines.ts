@@ -34,26 +34,28 @@ export interface SignalLine {
  *   · `rise`, `riseMost`: the arc's height at its middle, in globe radii for each radian of its length, and the most:
  *     under the atmosphere's glow (0.18), so no line loops out into space, and over everything that lies on the
  *     ground (the path to the station worked, the beam, the gray line, the range rings), so it is none of them.
- *   · `px`, `swellPx`: its width in CSS pixels, and how much wider under the swell.
- *   · `rest`, `swell`: its opacity at rest and under the swell.
+ *   · `px`, `swellPx`: its width in CSS pixels, and how much wider under the swell. `rest`, `swell`: its opacity at
+ *     rest and under the swell. Each is two numbers: with a few lines on the globe, and on a busy band. A few lines
+ *     are each a clear line; thirty out and thirty in, most of them toward one continent, are finer and lighter, so
+ *     that the bundle stays lines and is no band of color.
+ *   · `few`, `busy`: the counts of lines between which the look goes from the first numbers to the second, evenly, so
+ *     that one line more or less is a step no eye finds. A quiet band (a handful of decodes in the last slots, a few
+ *     reports) is under a dozen lines; an ordinary evening on a digital band fills the thirty lines in by itself and
+ *     has forty to sixty.
  *   · `reach`: the swell's half length, as a share of the line. `pace`: the seconds a swell takes along one line,
  *     shortest and longest; each line has its own between them.
  *   · `near`: the degrees from my station over which a line comes up to its strength (a short line: under half its
  *     length), so a full fan is no knot there.
- *   · `crowd`: a full globe is drawn lighter than a few lines, so that a busy band's bundle toward one continent stays
- *     lines and is no band of color: up to the first count every line has its full strength, from the second on the
- *     third number's share of it, evenly between.
  */
-export const LINE_LOOK = { rise: 0.07, riseMost: 0.12, px: 0.75, swellPx: 0.5, rest: 0.3, swell: 0.72, reach: 0.1, pace: [14, 22], near: 9, crowd: [8, 40, 0.6] } as const
-/** The strength of each line when `count` are on the globe (`LINE_LOOK.crowd`). */
-export const crowded = (count: number): number => {
-  const [few, many, share] = LINE_LOOK.crowd
-  return 1 - (1 - share) * Math.min(1, Math.max(0, (count - few) / (many - few)))
-}
+export const LINE_LOOK = { rise: 0.07, riseMost: 0.12, px: [1, 0.75], swellPx: [0.8, 0.5], rest: [0.36, 0.18], swell: [0.85, 0.43], few: 12, busy: 40, reach: 0.1, pace: [14, 22], near: 9 } as const
+/** How busy the globe is with `count` lines on it: 0 up to `few`, 1 from `busy` on. */
+export const crowded = (count: number): number => Math.min(1, Math.max(0, (count - LINE_LOOK.few) / (LINE_LOOK.busy - LINE_LOOK.few)))
 /** The most a line's opacity is, whatever lies on it. */
 export const LINE_CAP = 0.9
 /** Seconds a line takes to come or go. */
 export const LINE_FADE = 1.2
+/** Seconds the look takes from one count's to another's, so that a roster that swings makes no flicker. */
+export const LINE_EASE = 2
 /** The lowest a line runs, in globe radii: over the pools, the path line and the beam. */
 const FOOT = 0.007
 /** Pieces a line is drawn in. */
@@ -62,8 +64,8 @@ const PIECES = 48
 const VERTEX = `
 uniform vec2 view;
 uniform float ratio;
-uniform float px;
-uniform float swellPx;
+uniform vec2 px;
+uniform vec2 swellPx;
 uniform float now;
 attribute vec3 along;   // tangent, in the globe's space
 attribute vec4 at;      // share of the way from me, side (-1 or 1), degrees from me, the line's degrees
@@ -87,18 +89,18 @@ void main() {
   vec2 d = (b.xy / b.w - a.xy / a.w) * view;
   d = length(d) > 1e-5 ? normalize(d) : vec2(1.0, 0.0);
   // Half the widest the line gets, and a pixel to go soft in.
-  vHalf = (px + swellPx) * ratio * 0.5 + 1.0;
+  vHalf = (px.x + swellPx.x) * ratio * 0.5 + 1.0;
   vSide = at.y;
   a.xy += vec2(-d.y, d.x) * at.y * vHalf / view * 2.0 * a.w;
   gl_Position = a;
 }`
 const FRAGMENT = `
 uniform float ratio;
-uniform float px;
-uniform float swellPx;
+uniform vec2 px;
+uniform vec2 swellPx;
 uniform float time;
-uniform float rest;
-uniform float swell;
+uniform vec2 rest;
+uniform vec2 swell;
 uniform float reach;
 uniform float near;
 uniform float crowd;
@@ -116,9 +118,10 @@ void main() {
   float way = vLife.z > 0.0 ? u : 1.0 - u;
   float head = fract(time / vLife.y + vLife.x) * (1.6 + 4.0 * reach) - 2.0 * reach;
   float lift = exp(-pow((way - head) / reach, 2.0));
-  float half_ = (px + swellPx * lift) * ratio * 0.5;
+  // The look for this many lines: between a few lines' and a busy band's.
+  float half_ = (mix(px.x, px.y, crowd) + mix(swellPx.x, swellPx.y, crowd) * lift) * ratio * 0.5;
   float across = 1.0 - smoothstep(half_ - 0.5, half_ + 0.5, abs(vSide) * vHalf);
-  float a = min(mix(rest, swell, lift) * crowd * vTint.a * ends * across * vShown, ${LINE_CAP.toFixed(2)});
+  float a = min(mix(mix(rest.x, rest.y, crowd), mix(swell.x, swell.y, crowd), lift) * vTint.a * ends * across * vShown, ${LINE_CAP.toFixed(2)});
   gl_FragColor = vec4(vTint.rgb * a, a);
 }`
 
@@ -130,6 +133,15 @@ const dimmed = ([r, g, b]: RGB): RGB => {
   return [r * k, g * k, b * k]
 }
 
+interface Crowd { from: number; to: number; since: number }
+/** How busy the look is at the light's moment `t` (its clock starts again every hour): on its way to the count's. */
+export function crowdAt(mesh: LineMesh, t: number): number {
+  const { from, to, since } = mesh.userData.crowd as Crowd
+  if (from === to) return to
+  const k = Math.min(1, ((t - since + 3600) % 3600) / LINE_EASE)
+  return from + (to - from) * k * k * (3 - 2 * k)
+}
+
 /** The lines' mesh, empty until `setLines`. */
 export function lineMesh(): LineMesh {
   const look = LINE_LOOK
@@ -139,13 +151,13 @@ export function lineMesh(): LineMesh {
     uniforms: {
       view: { value: new THREE.Vector2(1, 1) },
       ratio: { value: 1 },
-      px: { value: look.px },
-      swellPx: { value: look.swellPx },
-      rest: { value: look.rest },
-      swell: { value: look.swell },
+      px: { value: new THREE.Vector2(...look.px) },
+      swellPx: { value: new THREE.Vector2(...look.swellPx) },
+      rest: { value: new THREE.Vector2(...look.rest) },
+      swell: { value: new THREE.Vector2(...look.swell) },
       reach: { value: look.reach },
       near: { value: look.near },
-      crowd: { value: 1 },
+      crowd: { value: 0 },
       time: { value: 0 },
       now: { value: 0 },
     },
@@ -160,6 +172,7 @@ export function lineMesh(): LineMesh {
   mesh.renderOrder = 2
   mesh.name = 'light:lines'
   mesh.userData.lines = new Map<string, SignalLine>()
+  mesh.userData.crowd = { from: 0, to: 0, since: 0 }
   // The frame's own size, whoever draws it (the bloom draws into a frame of its own), and the moment a coming or going
   // line is at. The swell's moment (`time`) is the caller's to move: it moves with the rest of the light, or not at all.
   mesh.onBeforeRender = (renderer) => {
@@ -168,6 +181,7 @@ export function lineMesh(): LineMesh {
     else renderer.getDrawingBufferSize(mat.uniforms.view.value)
     mat.uniforms.ratio.value = renderer.getPixelRatio()
     mat.uniforms.now.value = lightSeconds()
+    mat.uniforms.crowd.value = crowdAt(mesh, lightSeconds())
   }
   return mesh
 }
@@ -194,7 +208,12 @@ export function setLines(mesh: LineMesh, me: { lat: number; lng: number } | null
   const drawn: { line: SignalLine; came: number; went: number }[] = lines.map((l) => ({ line: l, came: now !== null && !was.has(keyOf(l)) ? now : -1, went: -1 }))
   if (now !== null) for (const [k, l] of was) if (!next.has(k)) drawn.push({ line: l, came: -1, went: now })
   mesh.userData.lines = next
-  mesh.material.uniforms.crowd.value = crowded(next.size)
+  // How busy the globe is, for the look: toward the new count slowly, from wherever it is now. A line that is going
+  // does not count. At once where nothing moves, and for the first lines on an empty globe. The tidying up after a
+  // fade brings the same count, and so leaves the way there alone.
+  const crowd = mesh.userData.crowd as Crowd
+  const to = crowded(next.size)
+  if (to !== crowd.to) Object.assign(crowd, now === null || was.size === 0 ? { from: to, to, since: 0 } : { from: crowdAt(mesh, now), to, since: now })
   const fading = drawn.some((d) => d.came >= 0 || d.went >= 0)
 
   const per = (PIECES + 1) * 2
