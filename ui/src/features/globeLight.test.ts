@@ -135,10 +135,18 @@ describe('the clock the light moves by', () => {
     lookCurtains(mesh, { hem: [0, 1, 0], low: [0, 1, 0], top: [0, 1, 0], tall: 0.1 }, 1)
     const run = LIGHT_RUN * mesh.material.uniforms.time.value
     const src = mesh.material.vertexShader + mesh.material.fragmentShader.replace('wave(fineAt,', `wave(${/float fineAt = (.*);/.exec(mesh.material.fragmentShader)![1]},`)
-    const drifts = [...src.matchAll(/wave\([^()]*time \* ([\d.]+)[^(),]*, ([\d.]+)\)/g)].map(([, pace, period]) => (run * Number(pace)) / Number(period))
-    expect(drifts, 'the waves of the folds, the arcs and the rays').toHaveLength(7)
-    for (const turns of drifts) expect(Math.abs(turns - Math.round(turns)), `${turns} times round`).toBeLessThan(1e-3)
+    const waves = [...src.matchAll(/wave\([^()]*time \* ([\d.]+)[^(),]*, ([\d.]+)\)/g)].map(([, pace, period]) => [Number(pace), Number(period)])
+    // The pace each was picked at, in steps a second of the curtains' clock: the folds (two), how high the light
+    // reaches, where a curtain comes and goes, the rays (three).
+    const PICKED = [0.011, 0.019, 0.01, 0.006, 0.024, 0.031, 0.05]
+    expect(waves).toHaveLength(PICKED.length)
+    for (const [i, [pace, period]] of waves.entries()) {
+      expect(Math.abs(pace / PICKED[i] - 1), `wave ${i} drifts at ${pace}`).toBeLessThan(0.03)
+      const turns = (run * pace) / period
+      expect(Math.abs(turns - Math.round(turns)), `${turns} times round`).toBeLessThan(1e-3)
+    }
     const breath = Number(/sin\(time \* ([\d.]+)/.exec(poolMesh('x', 0, 0).material.vertexShader)![1]) * LIGHT_RUN / (2 * Math.PI)
     expect(Math.abs(breath - Math.round(breath)), `${breath} breaths`).toBeLessThan(1e-3)
+    expect(LIGHT_RUN / breath, 'seconds a breath').toBeCloseTo(14, 1)
   })
 })
