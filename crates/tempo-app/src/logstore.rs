@@ -455,10 +455,16 @@ fn open_reporting_with(
     // And where the writer counts other windows' commits from: this same picture, so one that
     // lands after it — during this open, before the writer runs — is counted, and the next poll
     // takes it in ([`writer::Baseline`]).
-    let (index, recent, baseline) = db
+    let (index, recent, baseline, last_change) = db
         .in_one_snapshot(|db| {
             let index = HotIndex::from_store(db, &StationKeys(entity.as_deref()))?;
-            Ok((index, rows_since(db, bound)?, writer::Baseline::of(db)))
+            let last_change = db.history_last_seq()?;
+            Ok((
+                index,
+                rows_since(db, bound)?,
+                writer::Baseline::of(db),
+                last_change,
+            ))
         })
         .map_err(OpenError::Store)?;
     let hot = Prebuilt {
@@ -517,6 +523,10 @@ fn open_reporting_with(
         Arc::new(StoreSource::new(Arc::clone(&reader), Arc::clone(&writer))),
         mirror_options,
     ));
+    // The picture the last session left is the log's as it stands, until this one writes its own.
+    if mirror::mirror_state(log_path) == MirrorState::Pristine {
+        mirror.found_picture(last_change);
+    }
     let store = LogStore {
         writer,
         reader,
@@ -2128,6 +2138,8 @@ pub(crate) mod tests {
     use tempo_core::logbook::{
         adif_header, adif_record_own_log, sqlite::WriteHold, QslVia, QsoEdit,
     };
+
+    mod log_adi_rows;
 
     // What a test has land inside a store's open on this thread: another window's commit after
     // the attach's read ([`after_the_attach_read`]), or once the writer has started
@@ -6618,6 +6630,11 @@ pub(crate) mod tests {
             tempo_core::logbook::hot::HOT_REBUILDS.with(|c| c.get()) >= 1,
             "CONTROL: an edit builds B's index again, from the store"
         );
+        let calls: Vec<String> = stored(&d).into_iter().map(|r| r.call).collect();
+        assert!(
+            !calls.iter().any(|c| c == "K5ABC" || c == "K7ABC"),
+            "the log itself holds the edit once, and not the deleted contact: {calls:?}"
+        );
         assert!(!indexed(&b, "K5ABC"), "an edit, not a duplicate");
         assert!(!indexed(&b, "K7ABC"), "a delete, not a resurrection");
 
@@ -7109,6 +7126,68 @@ pub(crate) mod tests {
         );
         assert!(!e.log_mirror_status().unwrap().foreign_write);
         assert!(stored(&d).iter().any(|r| r.call == "W9LIVE"));
+    }
+
+    /// ⛔ A `log.adi` taken in mid-session never brings back what this log has changed since the
+    /// file was written. Something appends a contact to the file; then the operator corrects a
+    /// call, twice, or deletes a contact. The file still holds the contact as it was, and the
+    /// take-in once added it again: the old call beside the corrected one, the deleted contact
+    /// whole. The appended contact still arrives, and so does one this log deleted BEFORE the
+    /// file was written: a file put there since is news, as it always was.
+    #[test]
+    fn a_log_adi_taken_in_brings_back_nothing_changed_since_it_was_written() {
+        let id_of = |e: &Engine, call: &str| find(e, call).and_then(|r| r.id).unwrap();
+        let correct = |e: &mut Engine, from: &str, to: &str| {
+            let mut edited = find(e, from).unwrap();
+            edited.call = to.into();
+            assert!(e.update_qso(edited.id.unwrap(), edited));
+        };
+        for (deletes, kept) in [(true, ["K5ABC", ""]), (false, ["K5ABE", "K7ABC"])] {
+            let d = Dir::new("foreign-stale");
+            std::fs::write(d.log(), legacy_log(12)).unwrap();
+            let mut e = engine_on_store(&d);
+            e.log_qso(qso("W1ONE", 1_788_000_000));
+            flush(&e);
+            let picture = std::fs::read_to_string(d.log()).unwrap();
+            assert!(e.delete_qso(id_of(&e, "K3ABC")));
+            flush(&e);
+            std::thread::sleep(Duration::from_millis(50));
+
+            // The file as it was before that delete, with another program's contact in it.
+            let theirs = "<CALL:6>W9LIVE<BAND:3>40m<MODE:2>CW<QSO_DATE:8>20260915\
+                          <TIME_ON:6>010203<EOR>\n";
+            std::fs::write(d.log(), picture + theirs).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+
+            if deletes {
+                assert!(e.delete_qso(id_of(&e, "K7ABC")));
+            } else {
+                correct(&mut e, "K5ABC", "K5ABD");
+                flush(&e);
+                correct(&mut e, "K5ABD", "K5ABE");
+            }
+            flush(&e);
+            assert!(
+                eventually(|| {
+                    e.take_in_shared_log();
+                    find(&e, "W9LIVE").is_some()
+                }),
+                "the other program's contact arrives"
+            );
+            flush(&e);
+
+            let mut calls: Vec<String> = stored(&d).into_iter().map(|r| r.call).collect();
+            calls.sort();
+            let mut want: Vec<String> = [0, 1, 2, 3, 4, 6, 8, 9, 10, 11]
+                .iter()
+                .map(|i| format!("K{i}ABC"))
+                .chain(["W1ONE", "W9LIVE"].map(String::from))
+                .chain(kept.iter().filter(|c| !c.is_empty()).map(|c| c.to_string()))
+                .collect();
+            want.sort();
+            assert_eq!(calls, want, "each contact once, and no deleted one");
+            index_is_the_stores(&e, &d, "and the index is the store's");
+        }
     }
 
     // ── the failure matrix (property 2) ─────────────────────────────────────

@@ -127,6 +127,14 @@ pub trait MirrorSource: Send + Sync + 'static {
     /// Hand `each` every contact of the log as it now stands, whole, in log order — one picture
     /// of it, one contact at a time. `each` answering [`ControlFlow::Break`] ends the pass.
     fn each(&self, each: &mut dyn FnMut(&QsoRecord) -> ControlFlow<()>) -> Result<(), String>;
+    /// [`Self::each`], and the last change that picture holds, by its place in the log's history
+    /// ([`super::sqlite::LogDb::history_last_seq`]): `None` where the source cannot tell.
+    fn picture(
+        &self,
+        each: &mut dyn FnMut(&QsoRecord) -> ControlFlow<()>,
+    ) -> Result<Option<i64>, String> {
+        self.each(each).map(|()| None)
+    }
 }
 
 /// Whether a source holds the changes a write was told about ([`MirrorSource::ready`]).
@@ -184,8 +192,19 @@ impl MirrorSource for StoreSource {
     }
 
     fn each(&self, each: &mut dyn FnMut(&QsoRecord) -> ControlFlow<()>) -> Result<(), String> {
+        self.picture(each).map(|_| ())
+    }
+
+    fn picture(
+        &self,
+        each: &mut dyn FnMut(&QsoRecord) -> ControlFlow<()>,
+    ) -> Result<Option<i64>, String> {
+        // One read transaction: the rows and the history are one moment of the log.
         self.reader
-            .read(|db| db.each_record(self.chunk, &mut |r| each(&r)))
+            .read(|db| {
+                db.each_record(self.chunk, &mut |r| each(&r))?;
+                Ok(db.history_last_seq().ok())
+            })
             .map_err(|e| e.to_string())
     }
 }
@@ -215,7 +234,14 @@ pub fn mirror_state(path: &Path) -> MirrorState {
     if !meta.is_file() {
         return MirrorState::Absent;
     }
-    let Some((eoh_end, recorded)) = read_marker(path) else {
+    // The marker and the length, both of the one file opened: another window's lane may put its
+    // picture in this one's place at any moment, and a length taken from the path before the
+    // open was then the old file's, which made a good picture look like another program's.
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return MirrorState::Foreign;
+    };
+    let marker = read_marker_of(&mut file);
+    let (Some((eoh_end, recorded)), Ok(meta)) = (marker, file.metadata()) else {
         return MirrorState::Foreign;
     };
     if meta.len() == eoh_end + recorded {
@@ -228,7 +254,12 @@ pub fn mirror_state(path: &Path) -> MirrorState {
 /// The marker's value, and the offset just past `<EOH>`: `None` when the header carries no
 /// marker, or one whose value is not a length.
 fn read_marker(path: &Path) -> Option<(u64, u64)> {
-    let head = read_head(path)?;
+    read_marker_of(&mut std::fs::File::open(path).ok()?)
+}
+
+/// [`read_marker`], of a file already open at its start.
+fn read_marker_of(f: &mut std::fs::File) -> Option<(u64, u64)> {
+    let head = read_head(f)?;
     let eoh_end = super::import::header_end(&head)?;
     let header = &head[..eoh_end - "<EOH>".len()];
     let needle = format!("<{MIRROR_FIELD}:").into_bytes();
@@ -244,9 +275,8 @@ fn read_marker(path: &Path) -> Option<(u64, u64)> {
     Some((eoh_end as u64, recorded))
 }
 
-fn read_head(path: &Path) -> Option<Vec<u8>> {
+fn read_head(f: &mut std::fs::File) -> Option<Vec<u8>> {
     use std::io::Read;
-    let mut f = std::fs::File::open(path).ok()?;
     let mut head = vec![0u8; HEADER_PROBE_BYTES];
     let mut n = 0;
     // `read` may return short; the header is small, so read until it is full or the file ends.
@@ -308,6 +338,18 @@ pub fn is_generated(path: &Path) -> bool {
         .any(|w| w.eq_ignore_ascii_case(&needle))
 }
 
+/// Whether the whole text of a file still begins as the mirror wrote it: [`MIRROR_FIELD`] in its
+/// header. So it does when a program has added a contact to it, and no export does, of Nexus or
+/// another program. A text without a header is nobody's, whatever its contacts say.
+pub fn begins_as_written(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let header = &bytes[..super::import::header_end(bytes).unwrap_or(0)];
+    let needle = format!("<{MIRROR_FIELD}:").into_bytes();
+    header
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(&needle))
+}
+
 /// What the mirror has done, and anything a caller should surface.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
@@ -325,6 +367,11 @@ pub struct Status {
     pub foreign_write: bool,
     /// The file the refusal was about, so the store can take in exactly that one.
     pub foreign_stamp: Option<FileStamp>,
+    /// The last change of the log that this lane's last picture of it holds
+    /// ([`MirrorSource::picture`]): what a program that has written the file since may have read.
+    /// A write that failed moves nothing. Before the first, the picture the session found
+    /// ([`MirrorWriter::found_picture`]), or `None`.
+    pub pictured: Option<i64>,
 }
 
 enum Msg {
@@ -443,6 +490,12 @@ impl MirrorWriter {
         }
     }
 
+    /// The file already there is a picture of the log as it stood at the change `seq`: the one a
+    /// session finds at its start. To be said before the first [`Self::dirty`].
+    pub fn found_picture(&self, seq: i64) {
+        set(&self.status, |s| s.pictured = Some(seq));
+    }
+
     /// Write anything pending now, and wait up to `deadline` for it to be on disk.
     ///
     /// For shutdown, and for a caller that has just done something an operator would expect to
@@ -476,6 +529,9 @@ impl Drop for MirrorWriter {
     }
 }
 
+/// How many lanes this process has started ([`Written::lane`]).
+static LANES: AtomicU64 = AtomicU64::new(0);
+
 /// What the lane knows about the file between writes: the file it may replace even though it
 /// is not a pristine mirror — its own last write, or the one the store took in.
 struct Written {
@@ -487,6 +543,8 @@ struct Written {
     /// The body length of this lane's last write — what the next write expects its body to be,
     /// to within the digits of its length ([`write_streamed`]).
     last_body: Option<u64>,
+    /// This lane's number in the process: its temporary file is its own.
+    lane: u64,
 }
 
 impl Written {
@@ -527,6 +585,7 @@ fn run(
         accepted: opts.accepted,
         reported: None,
         last_body: None,
+        lane: LANES.fetch_add(1, Ordering::Relaxed),
     };
     let owe = |pending: &mut Option<u64>, rev: u64| {
         *pending = Some(pending.map_or(rev, |p| p.max(rev)));
@@ -658,10 +717,10 @@ fn write_when_ready(
     true
 }
 
-/// One replacement of the mirror file: per-PID tmp, fsync, rename, directory sync — the same
-/// sequence `Logbook::save` uses, and for the same reason. This is a full rewrite of every
-/// contact ever logged, so a rename that reaches the disk before the bytes do would leave
-/// `log.adi` pointing at an unwritten tmp.
+/// One replacement of the mirror file: a tmp of this process's and this lane's, fsync, rename,
+/// directory sync — the same sequence `Logbook::save` uses, and for the same reason. This is a
+/// full rewrite of every contact ever logged, so a rename that reaches the disk before the bytes
+/// do would leave `log.adi` pointing at an unwritten tmp.
 ///
 /// ⛔ **It refuses to replace a file it cannot account for** (see the module header), and the
 /// check is HERE, at the write, because the write is what would destroy the other writer's
@@ -702,12 +761,16 @@ fn write_once(
         .last_body
         .or_else(|| read_marker(path).map(|(_, body)| body))
         .unwrap_or(0);
-    let tmp = path.with_extension(format!("adi.mirror{}.tmp", std::process::id()));
-    let result = (|| -> Result<(Option<FileStamp>, u64), String> {
+    let tmp = path.with_extension(format!(
+        "adi.mirror{}-{}.tmp",
+        std::process::id(),
+        written.lane
+    ));
+    let result = (|| -> Result<(Option<FileStamp>, u64, Option<i64>), String> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        let (file_len, body_len) = write_streamed(&tmp, source, expect)?;
+        let (file_len, body_len, pictured) = write_streamed(&tmp, source, expect)?;
         let stamp = file_stamp(&tmp);
         // The ring: best-effort, and BEFORE the rename publishes the new file, so the snapshot
         // is of the one being replaced.
@@ -720,11 +783,11 @@ fn write_once(
         );
         std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
         super::sync_parent_dir(path);
-        Ok((stamp, body_len))
+        Ok((stamp, body_len, pictured))
     })();
 
     match result {
-        Ok((stamp, body_len)) => {
+        Ok((stamp, body_len, pictured)) => {
             // The identity of what WE wrote, read back off the file rather than computed, so a
             // filesystem that rounds an mtime cannot make our own write look foreign.
             written.ours = file_stamp(path).or(stamp);
@@ -732,6 +795,7 @@ fn write_once(
             written.last_body = Some(body_len);
             set(status, |s| {
                 s.writes += 1;
+                s.pictured = pictured;
                 s.last_error = None;
                 s.foreign_write = false;
                 s.foreign_stamp = None;
@@ -744,18 +808,18 @@ fn write_once(
     }
 }
 
-/// Write the mirror file for the log `source` holds to `tmp` — the bytes [`mirror_adif`] makes
-/// of that log — streaming it, a record at a time, and fsync it. Answers the file's length and
-/// its body's. The header records the body's length, known only at the end, so the body goes
-/// after room for the header of a body of `expect` bytes, and the header in last; when the body
-/// comes out a length with a different number of digits, it is copied behind the right header
-/// into a second file, which then takes `tmp`'s name. Holds one chunk of the log, never the
-/// whole of it.
+/// Write the mirror file for the log `source` holds to `tmp` — the bytes [`mirror_adif`] makes of
+/// that log — streaming it, a record at a time, and fsync it. Answers the file's length, its
+/// body's, and the last change the picture holds ([`MirrorSource::picture`]). The header records
+/// the body's length, known only at the end, so the body goes after room for the header of a body
+/// of `expect` bytes, and the header in last; when the body comes out a length with a different
+/// number of digits, it is copied behind the right header into a second file, which then takes
+/// `tmp`'s name. Holds one chunk of the log, never the whole of it.
 fn write_streamed(
     tmp: &Path,
     source: &dyn MirrorSource,
     expect: u64,
-) -> Result<(u64, u64), String> {
+) -> Result<(u64, u64, Option<i64>), String> {
     let head_len = |body: u64| mirror_header(body as usize).len() as u64;
     let io = |e: std::io::Error| e.to_string();
     let at = head_len(expect);
@@ -771,6 +835,7 @@ fn write_streamed(
     out.seek(SeekFrom::Start(at)).map_err(io)?;
     let mut body: u64 = 0;
     let mut failed: Option<std::io::Error> = None;
+    let mut pictured = None;
     let mut put =
         |out: &mut std::io::BufWriter<std::fs::File>, bytes: &[u8]| match out.write_all(bytes) {
             Ok(()) => {
@@ -783,7 +848,7 @@ fn write_streamed(
             }
         };
     if put(&mut out, b"\n") {
-        source.each(&mut |r| {
+        pictured = source.picture(&mut |r| {
             if put(&mut out, super::adif_record_own_file(r).as_bytes()) {
                 ControlFlow::Continue(())
             } else {
@@ -800,7 +865,7 @@ fn write_streamed(
         file.seek(SeekFrom::Start(0)).map_err(io)?;
         file.write_all(header.as_bytes()).map_err(io)?;
         file.sync_all().map_err(io)?;
-        return Ok((at + body, body));
+        return Ok((at + body, body, pictured));
     }
     // The body's length has a different number of digits than expected: copy it, behind the
     // header it needs, into a file of its own.
@@ -821,7 +886,7 @@ fn write_streamed(
         let _ = std::fs::remove_file(&again);
         return Err(e.to_string());
     }
-    Ok((header.len() as u64 + body, body))
+    Ok((header.len() as u64 + body, body, pictured))
 }
 
 fn set(status: &Arc<Mutex<Status>>, f: impl FnOnce(&mut Status)) {
@@ -1151,6 +1216,136 @@ mod tests {
         );
     }
 
+    /// A picture another window's lane puts in place while this one looks at the file is still
+    /// a picture: the length looked at and the marker read are one file's. Taken from two, a
+    /// good picture read as another program's file, and was taken in as news.
+    #[test]
+    fn a_picture_replaced_during_the_look_is_still_a_picture() {
+        let d = Dir::new("swap");
+        let (short, long) = (mirror_adif(&rows(3)), mirror_adif(&rows(9)));
+        std::fs::write(d.log(), &short).unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let tmp = d.0.join("next.tmp");
+                while !done.load(Ordering::Relaxed) {
+                    for text in [&long, &short] {
+                        std::fs::write(&tmp, text).unwrap();
+                        std::fs::rename(&tmp, d.log()).unwrap();
+                    }
+                }
+            });
+            let looks = (0..20_000)
+                .filter(|_| mirror_state(&d.log()) != MirrorState::Pristine)
+                .count();
+            done.store(true, Ordering::Relaxed);
+            assert_eq!(looks, 0, "looks that took a picture for another's file");
+        });
+    }
+
+    /// Two lanes writing AT THE SAME TIME each finish their own file: one's temporary file is
+    /// never the other's. (Two windows are two processes; two lanes in one are a test's, and
+    /// shared one temporary file, which left a `log.adi` neither could account for.)
+    #[test]
+    fn two_lanes_writing_at_once_do_not_share_a_temporary_file() {
+        /// Its rows, with a wait between two of them: until the other lane has written.
+        struct Waits(
+            Vec<Arc<QsoRecord>>,
+            Mutex<mpsc::Receiver<()>>,
+            mpsc::SyncSender<()>,
+        );
+        impl MirrorSource for Waits {
+            fn ready(&self, _: u64, _: Duration) -> Readiness {
+                Readiness::Ready
+            }
+            fn each(
+                &self,
+                each: &mut dyn FnMut(&QsoRecord) -> ControlFlow<()>,
+            ) -> Result<(), String> {
+                let _ = self.2.send(());
+                let _ = self.1.lock().unwrap().recv_timeout(Duration::from_secs(10));
+                for r in &self.0 {
+                    let _ = each(r);
+                }
+                Ok(())
+            }
+        }
+        let d = Dir::new("at-once");
+        // A picture there already, so each lane expects the right length of header.
+        std::fs::write(d.log(), mirror_adif(&rows(5))).unwrap();
+        let ((go, wait), (begun, started)) = (mpsc::channel(), mpsc::sync_channel(1));
+        let a = MirrorWriter::with_timing(
+            d.log(),
+            Arc::new(Waits(rows(3), Mutex::new(wait), begun)),
+            Duration::from_millis(5),
+            Duration::from_millis(50),
+        );
+        a.dirty(1);
+        started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("A is writing");
+        let b = writer(d.log());
+        b.submit(rows(9));
+        assert_eq!(b.flush(Duration::from_secs(10)).last_error, None);
+        go.send(()).unwrap();
+        let sa = a.flush(Duration::from_secs(10));
+        assert_eq!((sa.writes, sa.last_error), (1, None), "A's own file, whole");
+        assert_eq!(mirror_state(&d.log()), MirrorState::Pristine);
+        assert_eq!(
+            parse_adif(&std::fs::read_to_string(d.log()).unwrap()).len(),
+            3
+        );
+    }
+
+    /// What the lane says its last picture held moves with the file, and only with it: a write that
+    /// failed or was refused leaves `log.adi` as it was, and the word on it too. Before the first
+    /// write it is what the session found, or nothing.
+    #[test]
+    fn what_the_last_picture_held_moves_only_when_the_file_does() {
+        struct Numbered(Mutex<Result<i64, String>>);
+        impl MirrorSource for Numbered {
+            fn ready(&self, _: u64, _: Duration) -> Readiness {
+                Readiness::Ready
+            }
+            fn each(&self, _: &mut dyn FnMut(&QsoRecord) -> ControlFlow<()>) -> Result<(), String> {
+                unreachable!("the lane asks for the picture")
+            }
+            fn picture(
+                &self,
+                each: &mut dyn FnMut(&QsoRecord) -> ControlFlow<()>,
+            ) -> Result<Option<i64>, String> {
+                let _ = each(&rows(1)[0]);
+                self.0.lock().unwrap().clone().map(Some)
+            }
+        }
+        let d = Dir::new("pictured");
+        let source = Arc::new(Numbered(Mutex::new(Ok(7))));
+        let lane = MirrorWriter::with_timing(
+            d.log(),
+            source.clone(),
+            Duration::from_millis(5),
+            Duration::from_millis(50),
+        );
+        let after = |rev: u64, held: Result<i64, String>| {
+            *source.0.lock().unwrap() = held;
+            lane.dirty(rev);
+            lane.flush(Duration::from_secs(10)).pictured
+        };
+        assert_eq!(
+            lane.status().pictured,
+            None,
+            "nothing found, nothing written"
+        );
+        lane.found_picture(3);
+        assert_eq!(lane.status().pictured, Some(3), "the one it found");
+        assert_eq!(after(1, Ok(7)), Some(7));
+        assert_eq!(after(2, Err("the disk".into())), Some(7), "a failed write");
+        assert_eq!(after(3, Ok(9)), Some(9));
+        let theirs = std::fs::read_to_string(d.log()).unwrap() + "<CALL:5>W9NEW<EOR>\n";
+        std::fs::write(d.log(), theirs).unwrap();
+        assert_eq!(after(4, Ok(11)), Some(9), "a refused write");
+    }
+
     /// The header records the body's length and it agrees with the file — the property every
     /// other check stands on.
     #[test]
@@ -1418,7 +1613,7 @@ mod tests {
                 1 << 50,
             ] {
                 let tmp = d.0.join(format!("t{n}-{expect}.tmp"));
-                let (file_len, body_len) = write_streamed(&tmp, &*source, expect).unwrap();
+                let (file_len, body_len, _) = write_streamed(&tmp, &*source, expect).unwrap();
                 let got = std::fs::read(&tmp).unwrap();
                 assert!(got == want.as_bytes(), "{n} contacts, expecting {expect}");
                 assert_eq!((file_len, body_len), (want.len() as u64, body));
