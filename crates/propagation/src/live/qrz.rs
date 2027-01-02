@@ -34,8 +34,18 @@ pub fn fetch(url: &str, app_version: &str) -> Result<String, String> {
 /// ([`read_logbook_answer`]).
 pub fn post_form(url: &str, app_version: &str, body: String) -> Result<String, String> {
     let client = client(LOGBOOK_TIMEOUT)?;
+    post_form_with(&client, url, app_version, body)
+}
+
+/// [`post_form`] on a given `client`, so a test can post to a server on this computer.
+fn post_form_with(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    app_version: &str,
+    body: String,
+) -> Result<String, String> {
     let key = form_key(&body);
-    let request = post_request(&client, url, app_version, body)?;
+    let request = post_request(client, url, app_version, body)?;
     read_logbook_answer(client.execute(request).map_err(redact)?, &key)
 }
 
@@ -365,6 +375,72 @@ mod tests {
                 &format!("REASON=key {echo} refused"),
             );
             assert!(!said.contains("0A0B"), "{said}");
+        }
+    }
+
+    /// What a whole Logbook post with the made-up key `ABCD-0A0B-1C1D-2E2F` says when a local
+    /// server reads it to its end and answers `status` with `said`.
+    fn posted(status: &str, said: &str) -> String {
+        use std::io::{Read, Write};
+        let reply = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{said}",
+            said.len()
+        );
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = server.local_addr().expect("addr").port();
+        std::thread::spawn(move || {
+            let (mut s, _) = server.accept().expect("accept");
+            let (mut got, mut b) = (Vec::new(), [0u8; 1]);
+            while !got.ends_with(b"&ACTION=STATUS") && matches!(s.read(&mut b), Ok(1)) {
+                got.push(b[0]);
+            }
+            let _ = s.write_all(reply.as_bytes());
+        });
+        post_form_with(
+            &reqwest::blocking::Client::new(),
+            &format!("http://127.0.0.1:{port}/api"),
+            "1.19.0",
+            tempo_core::qrz::build_status_body("ABCD-0A0B-1C1D-2E2F"),
+        )
+        .unwrap_err()
+    }
+
+    /// The post hands the key it sent to the reader of the answer, so an echo of it is masked.
+    #[test]
+    fn a_refused_post_masks_the_key_it_was_sent_with() {
+        assert_eq!(
+            posted("403 Forbidden", "REASON=bad key ABCD-0A0B-1C1D-2E2F here"),
+            "QRZ: server returned HTTP 403: bad key «api key» here"
+        );
+    }
+
+    /// The post itself reads a refusal for its reason, not only its number.
+    #[test]
+    fn a_refused_post_says_why() {
+        assert_eq!(
+            posted(
+                "401 Unauthorized",
+                "STATUS=AUTH&RESULT=AUTH&REASON=invalid api key\n&EXTENDED=\n"
+            ),
+            "QRZ: server returned HTTP 401: invalid api key"
+        );
+    }
+
+    /// The key is masked before the words are cut at 200 characters: a key lying across the cut
+    /// does not show its first part.
+    #[test]
+    fn a_key_across_the_cut_shows_no_part_of_itself() {
+        for before in [182, 190, 199] {
+            let words = "x".repeat(before);
+            let said = refused(
+                "403 Forbidden",
+                &format!("REASON={words}ABCD-0A0B-1C1D-2E2F refused"),
+            );
+            let masked: String = format!("{words}«api key» refused")
+                .chars()
+                .take(200)
+                .collect();
+            assert_eq!(said, format!("QRZ: server returned HTTP 403: {masked}"));
         }
     }
 
