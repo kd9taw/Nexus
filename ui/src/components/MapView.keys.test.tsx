@@ -29,7 +29,9 @@ vi.mock('../api', () => ({
   getPotaActivator: vi.fn(async () => ({ calls: [], parks: [] })),
 }))
 
-import { MapView } from './MapView'
+import { MARKER_HALO, MapView } from './MapView'
+import { MapLegend } from './MapLegend'
+import { HEARD_ON_LIGHT, needColor } from '../features/mapMarks'
 
 class RO {
   observe() {}
@@ -40,11 +42,11 @@ class RO {
 
 const DAY: MufStation[] = [0, 90, 180, 270].map((b) => ({ ...destination(42.5, -89, b, 800), fof2Mhz: 8, mufMhz: 24, ageSecs: 300, confidence: 90 }))
 
-async function mount(layers: Record<string, { visible: boolean }>) {
+async function mount(layers: Record<string, { visible: boolean }>, theme: 'light' | 'dark' = 'dark') {
   localStorage.setItem('nexus.connect.intents', JSON.stringify({ dx: { layers } }))
   let r!: ReturnType<typeof render>
   await act(async () => {
-    r = render(<MapView myGrid="EN52" myCall="" theme={'dark' as never} stations={[]} prop={null} muf={DAY} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="aeqd" />)
+    r = render(<MapView myGrid="EN52" myCall="" theme={theme} stations={[]} prop={null} muf={DAY} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="aeqd" />)
   })
   return r.container
 }
@@ -67,14 +69,15 @@ describe('the keys under the map', () => {
     }
   })
 
-  it('every sample is in a group of its own with its words', async () => {
+  it('every sample is in a group of its own with its words, zone and mode as a pair', async () => {
     const c = await mount({ muf: { visible: true }, reach: { visible: true } })
     const samples = [...c.querySelectorAll('.map-legend-dot, .map-legend-line, .map-legend-bar')]
-    expect(samples).toHaveLength(10)
+    expect(samples).toHaveLength(12)
     for (const s of samples) {
       const group = s.closest('.map-key')
       expect(group, `${s.className} stands alone`).not.toBeNull()
-      expect(group!.querySelectorAll('.map-legend-dot, .map-legend-line, .map-legend-bar')).toHaveLength(1)
+      const both = group!.textContent === EN['map.legend.zoneMode']
+      expect(group!.querySelectorAll('.map-legend-dot, .map-legend-line, .map-legend-bar')).toHaveLength(both ? 2 : 1)
       expect(group!.textContent!.trim()).not.toBe('')
     }
   })
@@ -90,6 +93,72 @@ describe('the keys under the map', () => {
     expect(off.querySelector('.map-legend-line.reach, .map-legend-line.skip')).toBeNull()
     expect(off.querySelector('.muf-legend')).toBeNull()
   })
+})
+
+// THE KEY'S COLORS ARE THE MAP'S: both read `needColor`, so the two cannot part. "Confirm" is gray, as worked is, so
+// its sample is the open ring the flat map draws.
+describe('the need colors in the key are the map’s own', () => {
+  const inkOf = (css: string) => {
+    const e = document.createElement('i')
+    e.style.color = css
+    return e.style.color
+  }
+  const samples = (c: HTMLElement, words: string) => {
+    const key = [...c.querySelectorAll('.map-key')].find((k) => k.textContent === words)
+    return [...key!.querySelectorAll<HTMLElement>('.map-legend-dot')].map((s) => s.style.background + s.style.boxShadow)
+  }
+  const KEY = { 'map.legend.newDxcc': ['NewEntity'], 'map.legend.newBand': ['NewBand'], 'map.legend.zoneMode': ['NewZone', 'NewMode'], 'map.legend.confirm': ['Confirm'] } as const
+  for (const glow of [false, true])
+    it(glow ? 'on the 3-D globe, as glows' : 'on the flat maps, as dots', () => {
+      const { container } = render(<MapLegend glow={glow} />)
+      for (const [words, tags] of Object.entries(KEY)) {
+        const seen = samples(container, EN[words as keyof typeof KEY])
+        expect(seen, words).toHaveLength(tags.length)
+        tags.forEach((tag, i) => {
+          const ink = needColor(tag)!
+          expect(seen[i].split(ink).join(inkOf(ink)), `${words}: ${tag}`).toContain(inkOf(ink))
+        })
+      }
+    })
+
+  it('heard is in the key, in the ink the flat map fills it with', () => {
+    const { container } = render(<MapLegend />)
+    expect(samples(container, EN['map.legend.heard'])).toEqual(['var(--text-dim)'])
+  })
+
+  it('on a light map heard is the map’s pale dot in its dark edge, and in the theme’s ink on a dark one', async () => {
+    const heard = async (theme: 'light' | 'dark', style?: string) => {
+      if (style) localStorage.setItem('nexus.map.style', style)
+      const c = await mount({}, theme)
+      const seen = [samples(c, EN['map.legend.heard'])[0], samples(c, EN['map.legend.confirm'])[0].split('inset')[0]]
+      cleanup()
+      localStorage.clear()
+      return seen
+    }
+    // "Confirm" has its dark middle there too, or both would be a ring round a pale middle.
+    const pale = [inkOf(HEARD_ON_LIGHT) + `0 0 0 1px ${MARKER_HALO}`, MARKER_HALO]
+    expect(await heard('light')).toEqual(pale)
+    expect(await heard('dark', 'atlas')).toEqual(pale)
+    expect(await heard('dark')).toEqual(['var(--text-dim)', 'transparent'])
+    expect(await heard('light', 'dusk')).toEqual(['var(--text-dim)', 'transparent'])
+  })
+
+  it('confirm is an open ring on the flat maps, and no other sample is', () => {
+    const { container } = render(<MapLegend />)
+    const rings = [...container.querySelectorAll<HTMLElement>('.map-legend-dot')].filter((s) => s.style.boxShadow.includes('inset'))
+    expect(rings.map((s) => s.closest('.map-key')!.textContent)).toEqual([EN['map.legend.confirm']])
+    expect(rings[0].style.background).toBe('transparent')
+  })
+})
+
+describe('the key says "heard" in every language, as a word of its own', () => {
+  const HEARD = { en: 'heard', de: 'gehört', es: 'oído', fr: 'entendu', it: 'ricevuto', ja: '受信済み', ru: 'слышен', zh: '已听到', 'zh-hant': '已聽到' }
+  const cats = { en: EN, de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT } as Record<string, Readonly<Record<string, unknown>>>
+  for (const [lang, word] of Object.entries(HEARD))
+    it(lang, () => {
+      expect(cats[lang]['map.legend.heard']).toBe(word)
+      for (const other of ['worked', 'confirm', 'txPath', 'rxPath']) expect(cats[lang][`map.legend.${other}`], other).not.toBe(word)
+    })
 })
 
 /** Each language's words for the two lines, as the rest of its catalogue says them. */

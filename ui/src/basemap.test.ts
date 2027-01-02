@@ -306,6 +306,27 @@ describe('the painters', () => {
     expect(log).toEqual(['fill L', 'relief', 'fill W', 'stroke R', 'stroke S', 'stroke C', 'stroke C', 'stroke C'])
   })
 
+  // A dark map keeps its coasts and borders as a picture of their own, to lay over its night side (MapView).
+  it('either way: the states, borders and coasts go on the canvas given for them, each line once, the rivers and the ground on the map', () => {
+    const world: Region = { kind: 'rect', west: -180, south: -90, east: 180, north: 90 }
+    const aeqd = geoAzimuthalEquidistant().scale(400).translate([500, 500])
+    const LINES = ['stroke S', 'stroke C', 'stroke C', 'stroke C']
+    const painters: [string, (ctx: CanvasRenderingContext2D, lines?: CanvasRenderingContext2D) => void][] = [
+      ['equirectangular', (ctx, lines) => paintEquirect(ctx, 5, 960, 480, { map: MAPS['50m'], region: world, inks: INKS, pxPerDeg: 5, coast: 1, states: 1, lines })],
+      ['projected', (ctx, lines) => paintProjected(ctx, aeqd, { map: MAPS['50m'], region: visibleRegion('aeqd', aeqd, 1000, 1000), inks: INKS, pxPerDeg: 5, coast: 1, states: 1, lines })],
+    ]
+    for (const [name, paint] of painters) {
+      const one = recorder()
+      paint(one.ctx)
+      expect(one.log.slice(-4), `CONTROL ${name}: with none, all on the map`).toEqual(LINES)
+      const ground = recorder()
+      const lines = recorder()
+      paint(ground.ctx, lines.ctx)
+      expect(lines.log, name).toEqual(LINES)
+      expect(ground.log, name).toEqual(one.log.slice(0, -4))
+    }
+  })
+
   it('equirectangular: a layer turned off draws nothing', () => {
     const { ctx, log } = recorder()
     const region: Region = { kind: 'rect', west: -180, south: -90, east: 180, north: 90 }

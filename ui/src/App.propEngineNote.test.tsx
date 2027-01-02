@@ -74,6 +74,7 @@ function respond(cmd: string): unknown {
 beforeEach(() => {
   localStorage.clear()
   pastTheSwitch()
+  localStorage.setItem('nexus.shell.betasAnswered', '1') // past the question about beta versions
   dismissals = 0
   window.__TAURI_INTERNALS__ = {
     invoke: async <T,>(cmd: string): Promise<T> => respond(cmd) as T,

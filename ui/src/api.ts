@@ -132,6 +132,8 @@ declare global {
           handler: (e: { payload: T }) => void,
           options?: { target?: string | { kind: string; label?: string } },
         ) => Promise<() => void>
+        /** To every window of this program, the one that calls it too (programWindows.ts). */
+        emit?: (event: string, payload?: unknown) => Promise<void>
       }
     }
     /**

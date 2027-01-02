@@ -52,6 +52,13 @@
 //      figures in use, meets it alone, held to every check of the band figures page above in the same languages and
 //      sizes. Ticked, its Continue saves sharing the decodes and changes nothing else. FIRSTRUN_SHOTS=<dir> keeps
 //      its pictures at the floor in English (the top and the end of its scroll), and the step's alone at the floor.
+//   9. THE QUESTION ABOUT BETA VERSIONS (shell/BetaAsk.tsx), in the desktop app, for an install past every other launch
+//      dialog: the floor in all nine languages and every size in English: one dialog, inside the window, nothing to
+//      scroll from the floor up, nothing sideways, both buttons whole on screen, 24 px tall at least and painted alike,
+//      and the keyboard on the dialog itself with no ring drawn. A REAL Enter pressed then answers nothing. An over that
+//      begins takes the dialog away, and what was under it, Stop TX included, is the topmost thing again. Its control:
+//      an unbreakable line planted in it must be seen. FIRSTRUN_SHOTS=<dir> keeps its pictures at the floor and at
+//      1920×1080, dark and light, in English, German and Japanese.
 //   (No check here holds anything about Stop TX under these dialogs: a dialog covers what is under it, Stop TX
 //      included, and nothing is drawn through it — the operator's ruling.)
 //   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Look shows the fold note with
@@ -67,7 +74,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { BELOW_FLOOR, FLOOR, SAFETY_CORE, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, SAFETY_CORE, atOrAboveFloor, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -767,6 +774,93 @@ async function localeRun(size, locale, { simple = false, hash = '#operate', cont
   }
 }
 
+// THE QUESTION ABOUT BETA VERSIONS: an install set up before this version, every other launch dialog behind it.
+const BETAS = (control) => `(() => { ${HELPERS}
+  const d = document.querySelector('.ui-dialog.shell-betas')
+  if (!d) return null
+  if (${control}) plant(d.querySelector('.ui-dialog-desc'))
+  const r = d.getBoundingClientRect()
+  const looks = (b) => { const c = getComputedStyle(b); return [c.color, c.backgroundColor, c.borderColor, c.borderWidth, c.fontWeight, c.fontSize, c.outlineStyle, Math.round(b.getBoundingClientRect().height)].join(' ') }
+  const buttons = [...d.querySelectorAll('button')]
+  return {
+    inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+    box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+    dialogs: document.querySelectorAll('.ui-dialog').length,
+    title: d.querySelector('.ui-dialog-title')?.textContent.trim() ?? null,
+    over: d.scrollHeight - d.clientHeight,
+    focusOnBox: document.activeElement === d,
+    ring: getComputedStyle(d).outlineStyle,
+    alike: new Set(buttons.map(looks)).size === 1,
+    presses: buttons.map((b) => [b.textContent.trim(), reach(b), Math.round(b.getBoundingClientRect().height)]),
+    sideways: Math.max(wider(d), wider(document.scrollingElement), ...buttons.map(wider)),
+  }
+})()`
+function betasFaults(m, whole) {
+  const f = []
+  if (!m.inside) f.push('the dialog is not inside the window')
+  if (m.dialogs !== 1) f.push(`${m.dialogs} dialogs`)
+  if (whole && m.over > 0) f.push(`it scrolls by ${m.over} px`)
+  if (!m.focusOnBox) f.push('the keyboard is not on the dialog itself')
+  if (m.ring !== 'none') f.push('a ring is drawn round the dialog')
+  if (!m.alike) f.push('its buttons are not painted alike')
+  if (m.presses.length !== 2) f.push(`${m.presses.length} buttons`)
+  for (const [name, on, h] of m.presses) {
+    if (!on) f.push(`"${name}" cannot be reached`)
+    if (h < 24) f.push(`"${name}" is ${h} px tall`)
+  }
+  if (m.sideways > 0) f.push(`sideways by ${m.sideways} px`)
+  return f
+}
+async function betasRun(size, locale, { theme = 'dark', control = false, shot = null } = {}) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  try {
+    await call('Emulation.setDeviceMetricsOverride', metrics(size))
+    // What the desktop app's webview has before the page's first script.
+    await call('Page.enable', {})
+    await call('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__TAURI_INTERNALS__ = {}' })
+    await call('Page.navigate', { url: `${origin}/probe-blank` })
+    await sleep(300)
+    const stored = {
+      'tempo-theme': theme, 'probe.seen': '1', 'probe.level': 'experienced', 'nexus.locale': locale, 'tempo-onboarded': '1',
+      ...Object.fromEntries(['features.wizardSeen', 'shell.welcomeSeen', 'shell.movedSeen', 'shell.lookSeen', 'shell.zoomResetDone', 'shell.osnSeen', 'shell.osnFiguresSeen', 'shell.osnHeardSeen'].map((k) => [`nexus.${k}`, '1'])),
+      'nexus-layout-offered': '1',
+    }
+    await evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${JSON.stringify(stored)})) localStorage.setItem(k, v); 1`)
+    await call('Page.navigate', { url: `${origin}/#operate` })
+    for (let i = 0; i < 80; i++) {
+      await sleep(200)
+      if (await evaluate(`!!document.querySelector('.ui-dialog.shell-betas')`).catch(() => false)) break
+    }
+    await sleep(800)
+    const m = await evaluate(BETAS(control))
+    if (!m) return { error: 'the question about beta versions never opened' }
+    if (control) return m
+    if (shot) {
+      const { data } = await call('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(shot, `beta-question-${locale}-${size.w}x${size.h}-${theme}.png`), Buffer.from(data, 'base64'))
+    }
+    for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+    await sleep(300)
+    const afterEnter = await evaluate(`[!!document.querySelector('.ui-dialog.shell-betas'), localStorage.getItem('nexus.shell.betasAnswered')]`)
+    await evaluate('window.__probeKey(true); 1')
+    await sleep(500)
+    const onAir = await evaluate(`(() => { ${HELPERS}
+      const stop = buttonNamed(document, /^(■ *)?Stop TX$/) ?? document.querySelector('.op-btn.stop')
+      return { dialogs: document.querySelectorAll('.ui-dialog').length, stop: reach(stop), answered: localStorage.getItem('nexus.shell.betasAnswered') }
+    })()`)
+    return { ...m, afterEnter, onAir }
+  } finally {
+    await browser.call('Target.closeTarget', { targetId })
+  }
+}
+
 // Pictures of the welcome dialog at the top and at the end of its scroll, for the operator to read.
 async function shoot(call, evaluate, dir, name) {
   for (const [at, f] of [['top', 0], ['end', 1]]) {
@@ -1016,6 +1110,43 @@ try {
     console.error(`firstrun-probe: RED the decodes page — ${heardTitles.size} titles in ${LOCALES.length} languages`)
     code = code || 1
   }
+  // THE QUESTION ABOUT BETA VERSIONS: the floor in every language, then every other size in English.
+  const betaTitles = new Set()
+  for (const [size, locale] of [...LOCALES.map((l) => [FLOOR, l]), ...SIZES.filter((s) => s !== FLOOR).map((s) => [s, 'en'])]) {
+    const tag = `${size.name} in ${locale}`
+    const r = await betasRun(size, locale).catch((e) => ({ error: String(e) }))
+    console.log(`firstrun-probe: beta question ${tag}: ${JSON.stringify(r)}`)
+    if (r.error) {
+      console.error(`firstrun-probe: at ${tag} ${r.error}`)
+      code = 2
+      continue
+    }
+    if (size === FLOOR) betaTitles.add(r.title)
+    const red = betasFaults(r, atOrAboveFloor(size))
+    if (!r.afterEnter[0] || r.afterEnter[1] !== null) red.push(`Enter answered it: ${JSON.stringify(r.afterEnter)}`)
+    if (r.onAir.dialogs || r.onAir.answered !== null) red.push(`an over did not take it away unanswered: ${JSON.stringify(r.onAir)}`)
+    if (!r.onAir.stop) red.push('Stop TX is not the topmost thing during the over')
+    if (red.length) {
+      console.error(`firstrun-probe: RED at ${tag}, the question about beta versions — ${red.join('; ')}`)
+      code = code || 1
+    }
+  }
+  if (betaTitles.size !== LOCALES.length) {
+    console.error(`firstrun-probe: RED the question about beta versions — ${betaTitles.size} titles in ${LOCALES.length} languages`)
+    code = code || 1
+  }
+  {
+    const c = await betasRun(FLOOR, 'en', { control: true })
+    const caught = c.error ? [] : betasFaults(c, true).filter((s) => s.includes('sideways'))
+    console.log(`firstrun-probe: CONTROL beta question: ${JSON.stringify(caught)}`)
+    if (!caught.length) {
+      console.error('firstrun-probe: CONTROL FAILED — a line too wide in the question about beta versions was not seen; the check cannot fail')
+      code = code || 1
+    }
+  }
+  if (process.env.FIRSTRUN_SHOTS) {
+    for (const size of [FLOOR, FHD]) for (const theme of ['dark', 'light']) for (const locale of ['en', 'de', 'ja']) await betasRun(size, locale, { theme, shot: process.env.FIRSTRUN_SHOTS })
+  }
   for (const [control, word] of [['cut', 'cannot be read'], ['wide', 'sideways']]) {
     const c = await figuresRun(FLOOR, 'en', { control })
     const caught = c.error ? [] : figuresFaults(c).filter((s) => s.includes(word))
@@ -1025,7 +1156,7 @@ try {
       code = code || 1
     }
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, the station step with its antenna and power reachable at every size and whole without scrolling from the floor up and in every language, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Look folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the band figures page and the decodes page each alone at the largest text size with every line readable in every language and its box and Continue on screen, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, the station step with its antenna and power reachable at every size and whole without scrolling from the floor up and in every language, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Look folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the band figures page and the decodes page each alone at the largest text size with every line readable in every language and its box and Continue on screen, the question about beta versions whole on screen in every language with its two buttons alike, Enter answering nothing and an over taking it away, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

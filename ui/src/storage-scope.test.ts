@@ -444,6 +444,8 @@ const SHARED = [
   'nexus.decodes.countryExclude.paused',
   // #680: hide a hidden country's stations even when they are new to you. Same ruling.
   'nexus.decodes.countryExclude.hideNeeded',
+  // "Spots too": the Spots board follows the list. One switch for every window, like the list.
+  'nexus.decodes.countryExclude.spots',
   'nexus.cw.tuneStep',
   'nexus.cwAssist',
   'nexus.dev.xray',
@@ -469,6 +471,9 @@ const SHARED = [
   'nexus.shell.osnSeen',
   // The band figures page was answered (shell/osnRule.ts): once per install, apart from the step's mark.
   'nexus.shell.osnFiguresSeen',
+  // How often Nexus was started, up to the start at which a new install is asked about beta versions (shell/betaRule).
+  // SHARED: the radio windows of one computer are asked once between them. Not durable: the answer is.
+  'nexus.shell.betasStarts',
   // The one-time zoom reset on the redesigned layout's first launch was decided (useZoomResetNotice):
   // once per install, the main window's to write. Not durable: a lost mark could only ask once more.
   'nexus.shell.zoomResetDone',
@@ -664,6 +669,8 @@ const SESSION_SCOPED = [
   'nexus.needed.hiddenBandRows',
   'nexus.ota.hiddenBandRows',
   'nexus.spots.hiddenBandRows',
+  // The same press for the rows in countries hidden in Band Activity ("Spots too").
+  'nexus.spots.hiddenCountryRows',
 ]
 
 describe('zero migration: the main window keeps the exact key strings already on disk', () => {

@@ -18,7 +18,7 @@
 //  - The detail's ✕ / Escape close: setSelected(null) exists at last; closing
 //    never stops a track.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SatellitesView } from './SatellitesView'
 import { setUnitsMirror } from '../units'
 import type { SatDetail, SatPass, SatTrackStatus, SatView } from '../types'
@@ -241,6 +241,22 @@ describe('PIN (b): starring a discovery row promotes the bird into the schedule'
         ),
       ).toBe(false),
     )
+  })
+})
+
+describe('a star set in another window of Nexus', () => {
+  it('is drawn in this one, whose next press does not take it away unseen', async () => {
+    const { container } = render(<SatellitesView />)
+    await waitFor(() => expect(favRows(container).length).toBe(2))
+    act(() => {
+      localStorage.setItem('nexus.sats.chasing', '["AO-91","RS-44","CAS-4B"]')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'nexus.sats.chasing' }))
+      localStorage.setItem('nexus.sats.alarms', '{"RS-44":{"leadMin":30}}')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'nexus.sats.alarms' }))
+    })
+    await waitFor(() => expect(api.getSatPassNeeds).toHaveBeenCalledWith(['AO-91', 'CAS-4B', 'RS-44'], 48))
+    const rs44 = favRows(container).find((r) => /RS-44/.test(r.textContent ?? ''))!
+    expect(rs44.querySelector<HTMLSelectElement>('.sat-lead')?.value).toBe('30')
   })
 })
 

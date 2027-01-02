@@ -93,6 +93,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         asserting the head, every filter chip, every column heading and the
                         first rows are on screen and the last row is reached by scrolling;
                         a feed of 2400 opens with at most 400 rows drawn and scrolls to its last;
+                        countries hidden in Band Activity with Spots too on are counted in the
+                        head in nine languages, and a real click brings exactly those rows back;
                         with a control below the smallest that must come back clipped
                         (ui/probe/spots-probe.mjs; it builds nothing)
   --desktop callcard    the station card and the Best times card beside the transmit controls: a call just above
@@ -593,7 +595,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop screenpopout a real right-click on a screen's button in the real app, from FT at 1366×768 and at 175 %: the
                         screen's window is asked for, FT stays, no menu is left and Stop TX is neither covered nor
                         moved (a sheet over it must be caught: control); the Logbook's own window at its opening and
-                        smallest size in both themes; ⧉ Pop out in the Logbook's Tools tray in every language
+                        smallest size in both themes; ⧉ Pop out in the Logbook's Tools tray in every language; and
+                        Memories in its own window beside the main one: a channel added, renamed, moved or
+                        deleted in either is so in both and in the saved file
                         (ui/probe/screenpopout-probe.mjs; it builds nothing)
   --desktop wfpopout     FT's waterfall popped out in the real app (Roster and Classic), at 3840×2160 and 1920×1080:
                         on the factory board it leaves the head and the board takes the room; closed and ticked back
@@ -768,7 +772,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         writes the answer, the Getting started guide then the first-contact
                         walk on screen, and Settings folded for a new operator with Show all
                         opening it, with a planted overflow in an answer and in the walk that
-                        must be caught (ui/probe/firstrun-probe.mjs)
+                        must be caught; and the question about beta versions in nine languages,
+                        with Enter on it and an over under it (ui/probe/firstrun-probe.mjs)
   --desktop laptopfit   the navigation and the first-run wizard in the real app over the supported
                         laptop-to-4K screens at 100-200 % scaling: every area and every section of
                         the area on screen in view at rest, with nothing scrolling or clipped; the

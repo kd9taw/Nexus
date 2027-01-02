@@ -1409,6 +1409,9 @@ export interface PropagationSnapshot {
   /** The stations a receiver near the operator is copying right now (the last 15 minutes). Empty with no
    *  grid set; absent from a station that predates the field. */
   heardNear?: HeardNearList
+  /** The big meteor shower near its peak now, by name: the one Best times names. Absent with none, and from
+   *  a station that predates the field. */
+  shower?: string
 }
 
 /** Heard near you, as the station sends it (`propagation::heardnear`). Near is decided there, per band

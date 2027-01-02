@@ -316,8 +316,11 @@ Contacts logged after that copy was taken are not in the restored log. To undo t
 quit Nexus and move the files from `before-restore` back, replacing the new ones.
 
 **Putting a copy over `log.adi` with the database still in place does not restore it.**
-Nexus takes that file's contacts in the way the Logbook's Import does — adding any the
-database lacks, never removing one — and then rewrites `log.adi` from the database.
+An export from any logger, Nexus included, is taken in the way the Logbook's Import does,
+adding the contacts the database lacks and never removing one, and then Nexus rewrites
+`log.adi` from the database. A copy of `log.adi` itself, one from `backups/` too, is not even
+read: Nexus takes it for its own file and replaces it at the next change to the log. To take
+in the contacts of such a copy, use the Logbook's Import.
 
 ---
 

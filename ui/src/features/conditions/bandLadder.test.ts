@@ -2,7 +2,7 @@
 // opening beats everything; without one each way says the most it honestly can.
 import { describe, expect, it } from 'vitest'
 import type { PropagationSnapshot } from '../../types'
-import { LADDER_BANDS, LADDER_WAYS, bandLadder, firstOpen, showerOn, unclassifiedOpening } from './bandLadder'
+import { LADDER_BANDS, LADDER_WAYS, bandLadder, firstOpen, unclassifiedOpening } from './bandLadder'
 
 const NOV = Date.UTC(2026, 10, 25, 15, 11, 0)
 const JUN = Date.UTC(2026, 5, 20, 15, 0, 0)
@@ -83,13 +83,17 @@ describe('the band ladder', () => {
     expect(l['6m'].tropo).toEqual({ kind: 'noData' })
   })
 
-  it('meteors: a shower within a day of its yearly peak is named; otherwise the random meteors of every morning', () => {
-    expect(showerOn(Date.UTC(2026, 11, 14, 3, 0, 0))).toBe('Geminids')
-    expect(showerOn(Date.UTC(2026, 7, 12, 22, 0, 0))).toBe('Perseids')
-    expect(showerOn(NOV)).toBeNull()
+  it('meteors: the shower the station names, as Best times names it; otherwise the random meteors of every morning', () => {
+    const l = bandLadder(prop({ shower: 'Southern Delta Aquariids' }), NOV, 'EN52')!
+    expect(l['6m'].meteors).toEqual({ kind: 'shower', name: 'Southern Delta Aquariids' })
+    expect(l['2m'].meteors).toEqual({ kind: 'shower', name: 'Southern Delta Aquariids' })
+    expect([l['10m'].meteors, l['70cm'].meteors]).toEqual([{ kind: 'na' }, { kind: 'na' }])
     expect(bandLadder(prop(), NOV, 'EN52')!['6m'].meteors).toEqual({ kind: 'random' })
-    const dec = Date.UTC(2026, 11, 13, 12, 0, 0)
-    expect(bandLadder(prop({}, dec), dec, 'EN52')!['2m'].meteors).toEqual({ kind: 'shower', name: 'Geminids' })
+  })
+
+  it('has no shower dates of its own: at the Geminids’ peak a station that names none gets the random meteors', () => {
+    const dec = Date.UTC(2026, 11, 14, 12, 0, 0)
+    expect(bandLadder(prop({}, dec), dec, 'EN52')!['2m'].meteors).toEqual({ kind: 'random' })
   })
 
   it('an opening the station has not classified is found for the ladder’s bands, 6 m first', () => {

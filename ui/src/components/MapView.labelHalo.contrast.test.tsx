@@ -88,18 +88,24 @@ class RO {
 /** One label as the map lettered it: its text, the ink it was filled in and the halo stroked under it. */
 type Label = { text: string; ink: string; halo: string }
 let labels: Label[] = []
+/** The ink of the plate under each label that has one, by its text. */
+let plates = new Map<string, string>()
 /** A 2-D context that keeps what is set on it and answers every call, recording each label: a text
  *  stroked (its halo) and then filled (its ink). A text filled without a halo is not a label here. */
 function recordingContext(canvas: HTMLCanvasElement) {
   const state: Record<string | symbol, unknown> = {}
   let stroked: { text: string; halo: string } | null = null
+  let plate: string | null = null
   return new Proxy(state, {
     get: (t, k) => {
       if (k in t) return t[k]
       if (k === 'canvas') return canvas
       return (...a: unknown[]) => {
         if (k === 'strokeText') stroked = { text: String(a[0]), halo: String(t.strokeStyle) }
+        if (k === 'roundRect') plate = String(t.fillStyle)
         if (k === 'fillText') {
+          if (plate) plates.set(String(a[0]), plate)
+          plate = null
           if (stroked && stroked.text === String(a[0])) labels.push({ ...stroked, ink: String(t.fillStyle) })
           stroked = null
         }
@@ -115,6 +121,7 @@ const H = 800
 beforeEach(() => {
   localStorage.clear()
   labels = []
+  plates = new Map()
   feeds.sats = null
   fake.props = null
   ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = RO
@@ -225,12 +232,12 @@ const near = (dLat: number, dLon: number): LatLon => ({ lat: ME.lat + dLat, lon:
 const NOW = 1_790_000_000
 
 /** Only these layers on: nothing else letters a label or covers one. */
-function layers(on: string[]): void {
+function layers(on: string[], colorBy: 'need' | 'snr' = 'need'): void {
   const off = ['daynight', 'sunMoon', 'relief', 'muf', 'aurora', 'flare', 'pca', 'coast', 'states', 'grid', 'gridLabels', 'cqzones', 'coverage', 'rings', 'heat', 'openings', 'paths', 'txPaths', 'rxPaths']
   const table: Record<string, { visible: boolean }> = {}
   for (const k of off) table[k] = { visible: false }
   for (const k of ['sats', 'aprs', 'liveSpots', 'stations', 'dxped', 'ota']) table[k] = { visible: on.includes(k) }
-  localStorage.setItem('nexus.connect.intents', JSON.stringify({ dx: { layers: table } }))
+  localStorage.setItem('nexus.connect.intents', JSON.stringify({ dx: { layers: table, colorBy } }))
 }
 
 const station = (call: string, grid: string, over: Partial<Station> = {}): Station =>
@@ -278,7 +285,7 @@ async function mountGlobe(mode: Mode) {
     myGrid: MY_GRID,
     myCall: '',
     theme: mode as never,
-    stations: [station('ATNO1', 'EN61'), station('ZONE1', 'EN43'), station('BAND1', 'EN71'), station('MODE1', 'EM59'), station('CONF1', 'EN35'), station('SEL', 'EN62')],
+    stations: [station('ATNO1', 'EN61'), station('ZONE1', 'EN43'), station('BAND1', 'EN71'), station('MODE1', 'EM59'), station('CONF1', 'EN35'), station('SEL', 'EN65')],
     prop: snap({
       spots: [spot('SEL', near(-2, 3)), spot('OTHER', near(2, -3))],
       dxpeditions: { workableNow: [card('Atno', 20), card('NewBand', 80), card('NewMode', 150), card('Confirm', 220), card('Satisfied', 300)] } as never,
@@ -294,12 +301,12 @@ async function mountGlobe(mode: Mode) {
   return mountAndRedraw(props, mode, async () => {})
 }
 
-/** STREET SCALE: each station, spot and park is its grid square, lettered with its call. */
+/** STREET SCALE: each station, spot and park is its grid square, lettered with its call; the stations colored by need. */
 const STREET_LABELS: Record<string, Ink> = {
   WKD1: '--text-faint', // a station already worked and not needed
-  STR1: '--snr-strong', // stations neither worked nor needed, in their signal's colour
-  MAR1: '--snr-marginal',
-  WEAK1: '--snr-weak',
+  STR1: '--text-dim', // stations neither worked nor needed: heard, whatever their signal
+  MAR1: '--text-dim',
+  WEAK1: '--text-dim',
   ATNO2: 'fixed', // a needed station
   SEL: '--accent', // the selected station, and the selected spot
   HRD1: 'fixed', // a spot that heard me
@@ -309,6 +316,8 @@ const STREET_LABELS: Record<string, Ink> = {
   OLDP: '--text-faint', // a park already logged
   [MY_GRID]: '--accent', // the QTH's own square
 }
+/** The same colored by signal: every station in its signal's colour, needed and worked too. */
+const STREET_BY_SIGNAL: Record<string, Ink> = { ...STREET_LABELS, WKD1: '--snr-strong', STR1: '--snr-strong', MAR1: '--snr-marginal', WEAK1: '--snr-weak', ATNO2: '--snr-strong' }
 const PACK: StreetPack = {
   id: '20261004-streets-200km-4250n08900w',
   name: 'EN52 200 km',
@@ -330,8 +339,8 @@ const camera = (lon: number, lat: number, zoom: number): StreetCamera => ({
   project: ([x, y]) => [(mx(x) - mx(lon)) * 512 * 2 ** zoom + W / 2, (my(y) - my(lat)) * 512 * 2 ** zoom + H / 2],
   moving: false,
 })
-async function mountStreet(mode: Mode) {
-  layers(['liveSpots', 'stations', 'ota'])
+async function mountStreet(mode: Mode, colorBy: 'need' | 'snr' = 'need') {
+  layers(['liveSpots', 'stations', 'ota'], colorBy)
   const props: ComponentProps<typeof MapView> = {
     myGrid: MY_GRID,
     myCall: '',
@@ -425,6 +434,32 @@ describe('every label on the Globe (the APRS map, and Connect’s): 4.5:1 from i
   })
 })
 
+describe('in a crowd each station’s call stands on a plate', () => {
+  it('in its own halo’s ink, so it reads on it as on its halo: 4.5:1, in every theme', async () => {
+    const needs = new Map<string, NeedTag>([['ATNO1', 'NewEntity'], ['ZONE1', 'NewZone'], ['BAND1', 'NewBand'], ['MODE1', 'NewMode'], ['CONF1', 'Confirm']])
+    const named = [station('ATNO1', 'EN61'), station('ZONE1', 'EN43'), station('BAND1', 'EN71'), station('MODE1', 'EM59'), station('CONF1', 'EN35'), station('SEL', 'EN65')]
+    const crowd = Array.from({ length: 400 }, (_, i) => station(`X${i}`, `${'DEF'[i % 3]}${'MN'[i % 2]}${Math.floor(i / 10) % 10}${i % 10}`))
+    const redraw = await mountAndRedraw(
+      { myGrid: MY_GRID, myCall: '', theme: 'dark' as never, stations: [...crowd, ...named], prop: null, selectedCall: 'SEL', onSelectCall: () => {}, needByCall: needs, intent: 'dx', projection: 'globe' },
+      'dark',
+      async () => {},
+    )
+    const out: string[] = []
+    for (const mode of ALL_MODES) {
+      plates = new Map()
+      await redraw(mode)
+      for (const { call } of named) {
+        const l = labels.find((x) => x.text === call)
+        const plate = plates.get(call)
+        if (!l || !plate) out.push(`${mode}: ${call} ${l ? 'has no plate' : 'was not lettered'}`)
+        else if (plate !== l.halo) out.push(`${mode}: ${call} on a plate of ${plate}, its halo ${l.halo}`)
+        else if (contrast(own(l.ink)!, own(plate)!) < 4.5) out.push(`${mode}: ${call} in ${l.ink} on its plate ${plate}`)
+      }
+    }
+    expect(out).toEqual([])
+  })
+})
+
 describe('every label at street scale (the grid squares of stations, spots, parks and the QTH): 4.5:1 from its halo', () => {
   it('in every dark theme, on the halo the dark themes always drew', async () => {
     const r = await sweep(mountStreet, DARK_MODES, STREET_LABELS)
@@ -435,6 +470,18 @@ describe('every label at street scale (the grid squares of stations, spots, park
     const r = await sweep(mountStreet, LIGHT_MODES, STREET_LABELS)
     expect(r.faults).toEqual([])
     expect(r.lettered, 'labels lettered').toBeGreaterThanOrEqual(LIGHT_MODES.length * Object.keys(STREET_LABELS).length)
+  })
+})
+
+describe('the same with the stations colored by signal', () => {
+  const bySignal = (mode: Mode) => mountStreet(mode, 'snr')
+  it('in every dark theme, and in every light one', async () => {
+    for (const modes of [DARK_MODES, LIGHT_MODES]) {
+      const r = await sweep(bySignal, modes, STREET_BY_SIGNAL)
+      expect(r.faults).toEqual([])
+      expect(r.lettered, 'labels lettered').toBeGreaterThanOrEqual(modes.length * Object.keys(STREET_BY_SIGNAL).length)
+      cleanup()
+    }
   })
 })
 

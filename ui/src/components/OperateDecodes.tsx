@@ -1051,7 +1051,7 @@ export function OperateDecodes({
             >
               {t('operate.decodes.newestTop.label')}
             </button>
-            <CountryExcludePicker keys={countries.keys} onToggle={countries.toggle} paused={countries.paused} onPauseChange={countries.setPaused} entities={countries.entities} onToggleEntity={countries.toggleEntity} continents={countries.continents} onToggleContinent={countries.toggleContinent} hideNeeded={countries.hideNeeded} onHideNeededChange={countries.setHideNeeded} />
+            <CountryExcludePicker keys={countries.keys} onToggle={countries.toggle} paused={countries.paused} onPauseChange={countries.setPaused} entities={countries.entities} onToggleEntity={countries.toggleEntity} continents={countries.continents} onToggleContinent={countries.toggleContinent} hideNeeded={countries.hideNeeded} onHideNeededChange={countries.setHideNeeded} spotsToo={countries.spotsToo} onSpotsTooChange={countries.setSpotsToo} />
             <HideCallsPicker />
             <label className="od-sort">
               <span className="od-sort-label">{t('operate.decodes.sort.label')}</span>

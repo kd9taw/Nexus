@@ -4457,6 +4457,7 @@ export const EN = {
   'map.legend.zoneMode': 'zone/mode',
   'map.legend.confirm': 'confirm',
   'map.legend.worked': 'worked',
+  'map.legend.heard': 'heard',
   'map.legend.txPath': 'heard you',
   'map.legend.reach': 'reach, modeled: first hop',
   'map.legend.skip': 'skip zone',
@@ -5106,6 +5107,15 @@ export const EN = {
   'spots.column.comment': 'Comment',
   'spots.empty.filtered': 'No spots match the current filters — clear to see all.',
   'spots.empty': 'No spots yet — cluster/RBN spots appear here as they arrive.',
+  // The rows in countries hidden in Band Activity, while "Spots too" is on there: the note in the head, as
+  // `myBands.rows.*` says it of hidden bands. `{{count}}` is a row count.
+  'spots.hiddenCountries.note': '{{count}} in hidden countries',
+  'spots.hiddenCountries.show.title':
+    'Not shown: these are in countries you hide under Countries in Band Activity, where Spots too is on. Click to show them here.',
+  'spots.hiddenCountries.hide.title':
+    'Shown for now: these are in countries you hide under Countries in Band Activity, where Spots too is on. Click to hide them again.',
+  'spots.empty.countries':
+    'Everything left is in countries you have hidden. Click the count above to see it.',
   'spots.empty.worked': {
     one: '1 spot is hidden because you worked that station — turn Hide worked off to see it.',
     other:
@@ -5355,6 +5365,10 @@ export const EN = {
   // Under that tick, whether it is on or off (#822).
   'hideCountries.hideNeeded.hint':
     'New countries and new band slots then stay hidden too, here and in the Call Roster. A station calling you, the one you are working and a call whose country is unknown still show.',
+  // "Spots too" (operator, 2026-12-30): the same list on the Spots board, by its own switch.
+  'hideCountries.spotsToo': 'Spots too',
+  'hideCountries.spotsToo.hint':
+    'The Spots board then hides the same stations and says how many. Needed, the alerts and the maps still show them.',
   // In the picker while no country and no continent is ticked.
   'hideCountries.none': 'Nothing is hidden yet',
   'hideCountries.note.hideNeeded': 'A view filter only — decoding, logging and alerts are untouched.',
@@ -18636,6 +18650,13 @@ export const EN = {
   'frame.welcome.notes': 'Release notes',
   'frame.welcome.start': 'Start operating',
   'frame.welcome.again': 'You can open this again from {{help}} ▸ {{welcome}}.',
+  // The one question about beta versions (shell/BetaAsk.tsx). The operator's own words: they stay as they are.
+  'frame.betas.title': 'Want to try new features early?',
+  'frame.betas.what':
+    "Beta versions of Nexus bring new features before everybody gets them. They're less tested, so now and then something may not work right.",
+  'frame.betas.where': 'You can change this any time in Settings ▸ Nexus itself ▸ App updates.',
+  'frame.betas.yes': 'Yes, offer me betas',
+  'frame.betas.no': 'No, regular versions only',
   'osn.step.title': 'Open Spotting Network',
   'osn.step.what': 'The Open Spotting Network is an amateur radio research project, built from what operators decode and call on FT8 and FT4.',
   'osn.intro': 'The Open Spotting Network is an open amateur radio research and data project. It studies propagation, spotting activity and the chance that a call to a station ends in a contact, from what operators share. Nexus can take part.',

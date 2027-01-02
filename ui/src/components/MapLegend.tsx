@@ -6,16 +6,21 @@
 //
 // ⚠️ ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The band names on the MUF
 // ticks are technical tokens and stay here; every word is a catalog entry.
-import { useMemo } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import { sampleLut } from '../colormaps'
+import { HEARD_ON_LIGHT, needColor } from '../features/mapMarks'
 import { t } from '../i18n'
+import type { NeedTag } from '../types'
 
 /** `reach`: the Reach from here rings are drawn, so the legend says what they are, and that they are modelled.
- *  `glow`: the 3-D globe's stations are soft light, not dots, so each color's sample is a small glow there. */
-export function MapLegend({ reach = false, glow = false }: { reach?: boolean; glow?: boolean } = {}) {
-  const dot = (hex: string) => (
-    <span className={glow ? 'map-legend-dot glow' : 'map-legend-dot'} style={{ background: glow ? `radial-gradient(circle, ${hex} 0 18%, transparent 72%)` : hex }} />
+ *  `glow`: the 3-D globe's stations are soft light, not dots, so each color's sample is a small glow there.
+ *  `edge`: given on a light flat map, the dark edge of its marks: "heard" is a pale dot in it there, and the middle of
+ *  "confirm" is as dark as on the map, so that the two are not both a ring round a pale middle. */
+export function MapLegend({ reach = false, glow = false, edge }: { reach?: boolean; glow?: boolean; edge?: string } = {}) {
+  const sample = (ink: string, flat: CSSProperties = { background: ink }) => (
+    <span className={glow ? 'map-legend-dot glow' : 'map-legend-dot'} style={glow ? { background: `radial-gradient(circle, ${ink} 0 18%, transparent 72%)` } : flat} />
   )
+  const need = (tag: NeedTag) => sample(needColor(tag)!)
   const stops = useMemo(() => {
     return Array.from({ length: 6 }, (_, i) => {
       const [r, g, b] = sampleLut('inferno', i / 5)
@@ -25,24 +30,31 @@ export function MapLegend({ reach = false, glow = false }: { reach?: boolean; gl
   return (
     <div className="map-legend" aria-hidden="true">
       <span className="map-key">
-        {dot('#ff5d8f')}
+        {need('NewEntity')}
         <span>{t('map.legend.newDxcc')}</span>
       </span>
       <span className="map-key">
-        {dot('#f5a524')}
+        {need('NewBand')}
         <span>{t('map.legend.newBand')}</span>
       </span>
       <span className="map-key">
-        {dot('#b07cff')}
+        {need('NewZone')}
+        {need('NewMode')}
         <span>{t('map.legend.zoneMode')}</span>
       </span>
       <span className="map-key">
-        {dot('#4ea3ff')}
+        {/* Gray, as worked is: an open ring, the mark the flat map draws for it. */}
+        {sample(needColor('Confirm')!, { boxShadow: `inset 0 0 0 2px ${needColor('Confirm')}`, background: edge ?? 'transparent' })}
         <span>{t('map.legend.confirm')}</span>
       </span>
       <span className="map-key">
         <span className={glow ? 'map-legend-dot glow worked' : 'map-legend-dot worked'} />
         <span>{t('map.legend.worked')}</span>
+      </span>
+      {/* Neither needed nor worked: one pale ink on the flat maps, the globe's pale blue light on it. */}
+      <span className="map-key">
+        {sample(glow ? '#69a2df' : 'var(--text-dim)', edge ? { background: HEARD_ON_LIGHT, boxShadow: `0 0 0 1px ${edge}` } : undefined)}
+        <span>{t('map.legend.heard')}</span>
       </span>
       {/* TX/RX path lines. A new visual encoding with no key is the exact complaint that
           created this legend, and the dash pattern is half the encoding (CVD-safe), so the

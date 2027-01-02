@@ -1837,6 +1837,9 @@ pub(crate) enum FileFrom {
     /// is the file the mirror refused.
     Mirror {
         stamp: Option<tempo_core::logbook::mirror::FileStamp>,
+        /// What this window's last picture of the file held
+        /// ([`tempo_core::logbook::mirror::Status::pictured`]).
+        pictured: Option<i64>,
     },
     /// The database path: the file the launch read and could not take in at the attach
     /// ([`StationCore::take_in_at_attach`]) — taken in from the text the launch read, whatever
@@ -1865,8 +1868,8 @@ pub(crate) struct TakenIn {
     /// On the 1.13 path, the file's stamp as it was read and the id of every row it holds — what
     /// the lane is told it may now replace.
     file_ids: Option<(tempo_core::logbook::mirror::FileStamp, HashSet<RecordId>)>,
-    /// An import's `(added, merged)`, for the diagnostic log.
-    counts: Option<(usize, usize)>,
+    /// An import's `(added, merged, left out)`, for the diagnostic log.
+    counts: Option<(usize, usize, usize)>,
 }
 
 /// What [`StationCore::take_shared_log`] made of what was read.
@@ -1908,7 +1911,7 @@ impl FileTakeIn {
             _ => None,
         };
         let stamp = look_at_log_file(&path);
-        if let FileFrom::Mirror { stamp: refused } = &from {
+        if let FileFrom::Mirror { stamp: refused, .. } = &from {
             // Only the file the mirror refused: one that has changed again since is refused
             // again, and taken in on the next poll — never replaced on the strength of an older
             // read.
@@ -1956,8 +1959,13 @@ impl FileTakeIn {
                     },
                 )
             }
-            FileFrom::Mirror { .. } | FileFrom::Launch { .. } => plan_import(&plan, &text)
-                .map(|((added, _, merged), planned)| (planned, None, Some((added, merged)))),
+            FileFrom::Mirror { pictured, .. } => plan_mirror_take_in(&plan, &text, *pictured).map(
+                |((added, _, merged, left_out), planned)| {
+                    (planned, None, Some((added, merged, left_out)))
+                },
+            ),
+            FileFrom::Launch { .. } => plan_import(&plan, &text)
+                .map(|((added, _, merged), planned)| (planned, None, Some((added, merged, 0)))),
         };
         // Under a share's mount point may stand another log: nothing of it comes into this one.
         if let (FileFrom::Lane { lane, .. }, Some(folder), Ok((_, Some((stamp, ids)), _))) =
@@ -2531,6 +2539,70 @@ pub(crate) fn plan_import(
     plan_on_candidates(plan, calls, &ids, OpClass::Upgrade, |log| {
         let (added, skipped, merged) = log.import_adif(text);
         (added.len(), skipped, merged)
+    })
+}
+
+/// An import's `(added, skipped, merged)`, and the rows left out of it ([`plan_mirror_take_in`]).
+pub(crate) type MirrorCounts = (usize, usize, usize, usize);
+
+/// [`plan_import`] for a `log.adi` found written by something else mid-session, which leaves out one
+/// kind of row: a contact of this log exactly as this window's last picture of the file showed it
+/// (`pictured`, [`tempo_core::logbook::mirror::Status::pictured`]), corrected or deleted by this
+/// window since. Added, it would stand beside the corrected one, or be back whole.
+///
+/// ⛔ Every other row comes in as an import brings it: a contact counted twice can be deleted, one
+/// that is missing is never noticed. So a row that says anything else than the picture did (another
+/// program's contact or correction, a copied row), a contact the other window changed, and every
+/// failure to find out are an import's. The fourth count is the rows left out.
+///
+/// ⚠️ It reads the store: never under the Engine lock.
+pub(crate) fn plan_mirror_take_in(
+    plan: &LogPlan,
+    text: &str,
+    pictured: Option<i64>,
+) -> Result<(MirrorCounts, Planned), String> {
+    // Only a file that still begins as Nexus wrote it, which a program adding a contact leaves: an
+    // export somebody put there never does, and may hold the log as it was on purpose.
+    let pictured = pictured.filter(|_| tempo_core::logbook::mirror::begins_as_written(text));
+    let (calls, ids) = calls_and_ids(text);
+    plan_on_candidates(plan, calls, &ids, OpClass::Upgrade, |log| {
+        let crate::logstore::LogRows::Store(reads) = &plan.rows;
+        let now = std::time::Duration::ZERO;
+        // Read after the log's rows were: a change committed between the two is in this.
+        let changed = pictured
+            .and_then(|seq| reads.read(now, |db| db.history_changed_since(seq)).ok())
+            .map(|(changed, _)| changed)
+            .unwrap_or_default();
+        let left_out = std::cell::Cell::new(0);
+        let stale = |row: &QsoRecord| {
+            let (Some(id), Some(seq)) = (row.id, pictured) else {
+                return false;
+            };
+            // The log holds no such contact any more, so one it held then has changed since; a
+            // change the store has not taken yet is this window's own.
+            let stale = (changed.contains_key(&id) || plan.pending.row(id).is_some())
+                && reads
+                    .read(now, |db| {
+                        db.row_as_it_stood(row, seq, &|e| crate::loghistory::made_here(&e.run))
+                    })
+                    .is_ok_and(|(stood, _)| stood);
+            left_out.set(left_out.get() + usize::from(stale));
+            stale
+        };
+        let (added, skipped, merged) = log.import_adif_except(text, &stale);
+        (added.len(), skipped, merged, left_out.get())
+    })
+}
+
+/// What the diagnostic log says of a `log.adi` taken in: numbers, never a call. Nothing for a file
+/// that held nothing the log did not.
+pub(crate) fn taken_in_line(added: usize, merged: usize, left_out: usize) -> Option<String> {
+    (added + merged + left_out > 0).then(|| {
+        format!(
+            "log.adi, written by something other than Nexus, was taken in: {added} added, {merged} \
+             brought up to date, {left_out} left out (contacts as they were before Nexus changed \
+             or deleted them)"
+        )
     })
 }
 
@@ -5238,6 +5310,7 @@ impl StationCore {
                     path,
                     from: FileFrom::Mirror {
                         stamp: status.foreign_stamp,
+                        pictured: status.pictured,
                     },
                 }));
             }
@@ -5303,7 +5376,7 @@ impl StationCore {
                             lane.accept(stamp, ids, writes);
                         }
                     }
-                    FileFrom::Mirror { stamp } => {
+                    FileFrom::Mirror { stamp, .. } => {
                         if let Some(stamp) = stamp {
                             self.store.accept_log_file(stamp);
                             // Its contacts are in: the mirror replaces it now, whether or not it
@@ -5319,14 +5392,8 @@ impl StationCore {
                         }
                     }
                 }
-                if let Some((added, merged)) = counts.filter(|&(a, m)| a > 0 || m > 0) {
-                    tempo_core::applog::info(
-                        "logbook",
-                        &format!(
-                            "log.adi held contacts the logbook did not: {added} added, {merged} \
-                             brought up to date"
-                        ),
-                    );
+                if let Some(line) = counts.and_then(|(a, m, l)| taken_in_line(a, m, l)) {
+                    tempo_core::applog::info("logbook", &line);
                 }
                 Taken::Made
             }
