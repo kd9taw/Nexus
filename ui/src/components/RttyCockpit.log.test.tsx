@@ -169,6 +169,21 @@ describe('the RTTY cockpit can log a contact by hand', () => {
     expect(pane.style.minHeight).toBe('var(--cockpit-fill-min, 0)')
   })
 
+  // #711: the log form's Call box takes the Latin letter on the key pressed. Not here: this call and the Call box's
+  // are one field, and that one is transmitted, so what it holds is what was typed.
+  it('a letter of another keyboard layout stays as typed, in the strip and the Call box', async () => {
+    await renderCockpit()
+    const box = document.querySelector('[data-pane="log"] .le-call') as HTMLInputElement
+    act(() => {
+      fireEvent.keyDown(box, { key: 'ц', code: 'KeyW' })
+      fireEvent.change(box, { target: { value: 'ц' } })
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect([box.value, (document.querySelector('.rtty-hiscall') as HTMLInputElement).value]).toEqual(['Ц', 'Ц'])
+  })
+
   it('writes RTTY — the mode that was on the air', async () => {
     await renderCockpit()
     const pane = document.querySelector('[data-pane="log"]') as HTMLElement

@@ -7,7 +7,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, act, within, fireEvent } from '@testing-library/react'
 import { ContestView, FdClubSection } from './ContestView'
-import { exportLog, fdClubExport, getSettings, saveTextToDownloads } from '../api'
+import { contestIMoved, exportLog, fdClubExport, getSettings, saveTextToDownloads } from '../api'
+import { subscribeToasts } from '../toast'
 import { StreamInputDispatcher } from '../remote-native/stream-input'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import type { ClubLink, FdClubStatus, FieldDayStatus } from '../types'
@@ -24,6 +25,7 @@ vi.mock('../api', () => ({
   getSettings: vi.fn(async () => ({ ...defaultSettings })),
   setSettings: vi.fn(async () => ({})),
   setFdOperator: vi.fn(async () => ({})),
+  contestIMoved: vi.fn(async () => ({})),
   exportLog: vi.fn(async () => ''),
   fdClubExport: vi.fn(async () => ''),
   // The host's club log under its board: none listed here.
@@ -683,6 +685,45 @@ describe("where this laptop's club link stands", () => {
     expect(screen.getByText(/^Hosting on port 42073\. Positions join at:/)).toBeTruthy()
     expect(screen.getByText('192.168.1.10:42073 (Wi-Fi)')).toBeTruthy()
     expect(screen.getByText('1 other position connected.')).toBeTruthy()
+  })
+
+  // ⭐ ANOTHER CLASS OR SECTION THAN THE CLUB goes on the air under the club's call, and into its file.
+  const OTHER: ClubLink = {
+    ...LINK,
+    state: 'joined',
+    why: undefined,
+    otherExchange: { club: '3O WI', mine: '1H WI', logged: 2 },
+  }
+
+  it.each([
+    ['in Contest mode', fd(CLUB)],
+    ['before Contest mode is on', null],
+  ])('on another class or section, one press takes the club’s, %s', async (_when, fieldDay) => {
+    vi.mocked(contestIMoved).mockClear()
+    const saved = vi.fn()
+    render(<ContestView fieldDay={fieldDay} clubLink={OTHER} onSetMode={() => {}} onSettingsSaved={saved} />)
+    expect(screen.getByText(/The club is 3O WI, this computer is set to 1H WI\./)).toBeTruthy()
+    expect(screen.getByText(/^2 contacts logged on this computer were sent with another class/)).toBeTruthy()
+    // Nothing is changed by the line itself.
+    expect(contestIMoved).not.toHaveBeenCalled()
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Use 3O WI' })))
+    // The line stands until the next snapshot: the second click of a double click sends nothing more.
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Use 3O WI' })))
+    expect(vi.mocked(contestIMoved).mock.calls).toEqual([[[['CLASS', '3O'], ['SECTION', 'WI']]]])
+    expect(saved).toHaveBeenCalledTimes(1)
+  })
+
+  it('a refused press says so, and nothing is read as changed', async () => {
+    vi.mocked(contestIMoved).mockRejectedValueOnce('"WI" is not a fd_sections value')
+    const saved = vi.fn()
+    const said: string[] = []
+    const off = subscribeToasts((all) => said.push(...all.map((x) => x.message)))
+    render(<ContestView fieldDay={null} clubLink={OTHER} onSetMode={() => {}} onSettingsSaved={saved} />)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Use 3O WI' })))
+    off()
+    expect(said.join()).toContain('is not a fd_sections value')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Use 3O WI' }).disabled).toBe(false)
+    expect(saved).not.toHaveBeenCalled()
   })
 
   it('POSITIVE CONTROL: no club link, no line', () => {

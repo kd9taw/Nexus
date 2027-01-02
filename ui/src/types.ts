@@ -1835,6 +1835,14 @@ export type ModeRequest =
   | 'fieldday-run'
   | 'fieldday-sp'
 
+/** When, and on which band and mode, a B4 station was last worked (#753): on this band where the mark
+ *  says this band, on any where it says another. */
+export interface WorkedLast {
+  whenUnix: number
+  band: string
+  mode: string
+}
+
 export interface Station {
   call: string
   grid: string | null
@@ -1847,6 +1855,8 @@ export interface Station {
   /** Worked before ON THE CURRENT BAND (and mode when b4MatchMode is set) — WSJT-X's
    * stronger CallBand scope, shown as the solid B4 chip; call-anywhere is the hollow one. */
   workedBand?: boolean
+  /** The contact behind that mark. Absent: not worked, a contest's own mark, or an older station. */
+  workedLast?: WorkedLast
   /** Worked on the current band, but only before the B4 cutoff (Settings b4Since), so `workedBand`
    *  is false. A needed confirmation asks it beside `workedBand`: needs go by the whole log. */
   workedBandEarlier?: boolean
@@ -2182,6 +2192,9 @@ export interface RadioStatus {
    * the pass. Read by the Satellites screen's log strip, to which an empty `heldLogMode` says only that nothing is
    * known. Absent from an older station. */
   satSectionMode?: boolean
+  /** SSTV is the operating screen in use, on Phone's section (`operatingMode` 'phone'), which it has none of its
+   * own to name. Absent when it is not, and from an older station. */
+  sstv?: boolean
   /** The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
    * over CAT (#57). Display-only — the TX badge and meter pane light for it. */
   rigKeyed?: boolean
@@ -3714,6 +3727,8 @@ export interface DecodeRow {
   /** Worked before ON THE CURRENT BAND (and mode when b4MatchMode is set) — WSJT-X's
    * stronger CallBand scope, shown as the solid B4 chip; call-anywhere is the hollow one. */
   workedBand?: boolean
+  /** The contact behind that mark, as on a Station. */
+  workedLast?: WorkedLast
   /** Sender's DXCC entity name (country), resolved from the callsign. */
   country?: string | null
   /** Sender resolves to a DXCC entity never worked on ANY band — a true all-time new one (ATNO). */
@@ -4367,6 +4382,10 @@ export interface SpotRow {
   spotterConts?: string[]
   /** #174: the DXCC entity names of those voices, same order and rules. */
   spotterEntities?: string[]
+  /** #811: a voice for this spot is in the operator's own CQ zone, and in their own ITU zone. Optional and true
+   *  when it cannot be judged, as `spotterLocal`. */
+  spotterInMyCqZone?: boolean
+  spotterInMyItuZone?: boolean
   /** Set when this spot is a ONE-WAY transmission and so not workable: an NCDXF/IARU beacon
    * slot or a W1AW bulletin. Still displayed (an audible beacon is real propagation evidence)
    * but badged, and never painted with a need colour. Score suppression happens in the
@@ -5814,6 +5833,10 @@ export interface ClubLink {
    *  another call than the club's: each stays in this laptop's own log, never sent, and the club
    *  chip does not count it. Absent when there are none. */
   otherCall?: number
+  /** In a Field Day club this laptop is set to another class or section than the host: the club's
+   *  and this laptop's ("3O WI", "1H WI"), and how many contacts here were sent with another than
+   *  the club's. Absent when they agree, and with a host too old to say its own. */
+  otherExchange?: { club: string; mine: string; logged: number }
 }
 
 /** The host's line: whether the club is open, where a position joins it, and who is in. */
@@ -5915,7 +5938,8 @@ export interface FdClubStatus {
   keptOut?: { total: number; latest: { posName: string; call: string; reason: string }[] }
   /** The HOST's alone: each position whose newest contact sent another county (or state,
    *  province or section) than the club sends, named as its line on the board names it (its
-   *  name, else who is at it), with what it sent and what the club sends. A warning: its
+   *  name, else who is at it), with what it sent and what the club sends; in a Field Day club,
+   *  each position whose class or section differs, as it reports them. A warning: its
    *  contacts are still taken. Absent when there is none, and never on Remote. */
   otherLocation?: { posName: string; operator: string; sent: string; club: string }[]
   /** This laptop's own club code, for its club line: what the host compares with the code on
@@ -7801,6 +7825,9 @@ export interface AppSnapshot {
   link: LinkState
   /** Chat CQ run state (Tempo keep-calling loop): 'off' | 'calling' | 'paused'. */
   chatCq?: 'off' | 'calling' | 'paused'
+  /** Tempo still has something to send, its CQ run apart: a message, a confirmation, or its beacon
+   * while TX is on. Absent when it has not, and from an older station. */
+  chatBusy?: boolean
   stations: Station[]
   conversations: Conversation[]
   activePeer: string | null
@@ -7809,6 +7836,10 @@ export interface AppSnapshot {
   /** This laptop's club link, whatever the Field Day mode switch says; absent while club sync
    *  does not run. */
   clubLink?: ClubLink | null
+  /** Your contest exchange, for a screen whose text is typed (JS8, Tempo, SSTV) to put in it: what
+   *  RTTY's F2 sends for it. Here and not in `fieldDay` because Tempo runs outside the contest.
+   *  Absent with no contest on, no exchange, or a serial number in it, and on Remote. */
+  contestExchange?: string
   /** The most-recent RX slot's decoded signals (drives the live decode feed). */
   recentDecodes: DecodeRow[]
   /** What the earlier decode passes over `recentDecodes`' period found: with it, every station of the

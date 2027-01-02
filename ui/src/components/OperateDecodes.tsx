@@ -9,6 +9,7 @@ import { PaneCloseButton } from './panes/PaneCloseButton'
 import { useRovingList } from '../useRovingList'
 import { usePinnedScroll } from '../usePinnedScroll'
 import type { DecodeRow, LateDecodes, NeedAlert, Tier } from '../types'
+import { b4Last } from '../features/b4Last'
 import { resolveDecodeNeeds, isAwardNeed } from '../features/decodeNeeds'
 import type { NeedBandScopes } from '../features/needs'
 import { NEED_VISUALS, type NeedCat } from '../features/needVisuals'
@@ -1050,7 +1051,7 @@ export function OperateDecodes({
             >
               {t('operate.decodes.newestTop.label')}
             </button>
-            <CountryExcludePicker keys={countries.keys} onToggle={countries.toggle} paused={countries.paused} onPauseChange={countries.setPaused} entities={countries.entities} onToggleEntity={countries.toggleEntity} continents={countries.continents} onToggleContinent={countries.toggleContinent} hideNeeded={countries.hideNeeded} onHideNeededChange={countries.setHideNeeded} />
+            <CountryExcludePicker keys={countries.keys} onToggle={countries.toggle} paused={countries.paused} onPauseChange={countries.setPaused} entities={countries.entities} onToggleEntity={countries.toggleEntity} continents={countries.continents} onToggleContinent={countries.toggleContinent} hideNeeded={countries.hideNeeded} onHideNeededChange={countries.setHideNeeded} spotsToo={countries.spotsToo} onSpotsTooChange={countries.setSpotsToo} />
             <HideCallsPicker />
             <label className="od-sort">
               <span className="od-sort-label">{t('operate.decodes.sort.label')}</span>
@@ -1485,7 +1486,7 @@ const DecodeRowView = memo(function DecodeRowView({
           {d.worked && (
             <span
               className={`b4-chip${d.workedBand ? ' b4-band' : ''}`}
-              title={d.workedBand ? t('operate.b4.sameBand') : t('operate.b4.otherBand')}
+              title={b4Last(d) ?? (d.workedBand ? t('operate.b4.sameBand') : t('operate.b4.otherBand'))}
             >
               {DECODE_TOKENS.b4}
             </span>

@@ -95,6 +95,11 @@ pub fn command_in(
 /// step with those scripts. The mount is created when the AppImage starts, so no value the
 /// operator set before then can point inside it. Values that are not paths (`GDK_BACKEND=x11`,
 /// `GTK_THEME`) are left alone: they choose a look, not which libraries load.
+///
+/// Inside `$APPDIR` also means inside an EARLIER mount of this same AppImage ([`same_appimage`]).
+/// Nexus restarts itself after an update with the environment it has, so the new process inherits
+/// the old mount's entries, and that mount stays up while the new process runs (#835: no web page
+/// opened after **Install and restart**).
 pub fn host_env_changes(
     program: &OsStr,
     vars: impl IntoIterator<Item = (OsString, OsString)>,
@@ -111,15 +116,17 @@ pub fn host_env_changes(
     if Path::new(program).starts_with(appdir) {
         return Vec::new();
     }
+    let bundled =
+        |e: &Path| e.starts_with(appdir) || e.ancestors().any(|d| same_appimage(d, appdir));
     let mut changes = Vec::new();
     for (key, value) in &vars {
         let entries: Vec<_> = std::env::split_paths(value).collect();
-        if !entries.iter().any(|e| e.starts_with(appdir)) {
+        if !entries.iter().any(|e| bundled(e)) {
             continue;
         }
         let host: Vec<_> = entries
             .into_iter()
-            .filter(|e| !e.as_os_str().is_empty() && !e.starts_with(appdir))
+            .filter(|e| !e.as_os_str().is_empty() && !bundled(e))
             .collect();
         // `join_paths` fails only on an entry holding the separator, which `split_paths` cannot
         // produce; treat that impossibility as "nothing left" rather than keep a bundle path.
@@ -127,6 +134,21 @@ pub fn host_env_changes(
         changes.push((key.clone(), kept));
     }
     changes
+}
+
+/// Whether `dir` is a mount of the AppImage mounted at `appdir`, from this start or an earlier
+/// one. The AppImage runner names a mount `.mount_`, the start of the file's name, and six random
+/// characters, all in one folder.
+fn same_appimage(dir: &Path, appdir: &Path) -> bool {
+    let name = |p: &Path| p.file_name().map(|n| n.as_encoded_bytes().to_vec());
+    let (Some(dir_name), Some(app_name)) = (name(dir), name(appdir)) else {
+        return false;
+    };
+    let fixed = app_name.len().saturating_sub(6);
+    app_name.starts_with(b".mount_")
+        && dir.parent() == appdir.parent()
+        && dir_name.len() == app_name.len()
+        && dir_name[..fixed] == app_name[..fixed]
 }
 
 /// Run `cmd.exe` with `cmd_args` as its arguments under Windows' administrator prompt, wait for
@@ -350,6 +372,40 @@ mod appimage_env_tests {
             change(&c, "LD_LIBRARY_PATH"),
             Some(&Some("/tmp/.mount_NexusAb12x/usr/lib".into()))
         );
+    }
+
+    /// #835: after "Install and restart" a host program got the PREVIOUS start's bundle. The
+    /// restart hands the new AppImage this process's environment, the runner puts the new mount's
+    /// entries in front of the old one's, and the old mount stays up (measured with the published
+    /// 1.27.0-beta.3 runner: the browser's launcher died on the old bundle's libraries).
+    #[test]
+    fn a_restarted_appimage_hands_on_nothing_of_the_mount_before_it() {
+        let e = env(&[
+            ("APPDIR", "/tmp/.mount_Nexus_AgDEcj"),
+            (
+                "LD_LIBRARY_PATH",
+                "/tmp/.mount_Nexus_AgDEcj/usr/lib/:/tmp/.mount_Nexus_AoEnep/usr/lib/:/opt/sdr/lib",
+            ),
+            (
+                "PATH",
+                "/tmp/.mount_Nexus_AgDEcj/usr/bin/:/tmp/.mount_Nexus_AoEnep/usr/bin/:/usr/bin",
+            ),
+            // Only the old mount is left in this one: the runner does not set it again.
+            ("OWD", "/tmp/.mount_Nexus_AoEnep/usr"),
+            // Another program's AppImage, and a folder of the operator's, are not ours to judge.
+            (
+                "XDG_DATA_DIRS",
+                "/tmp/.mount_OtherPAoEnep/usr/share:/home/op/.mount_Nexus_AoEnep/share:/usr/share",
+            ),
+        ]);
+        let c = host_env_changes("xdg-open".as_ref(), e);
+        assert_eq!(
+            change(&c, "LD_LIBRARY_PATH"),
+            Some(&Some("/opt/sdr/lib".into()))
+        );
+        assert_eq!(change(&c, "PATH"), Some(&Some("/usr/bin".into())));
+        assert_eq!(change(&c, "OWD"), Some(&None));
+        assert_eq!(change(&c, "XDG_DATA_DIRS"), None, "nothing of ours in it");
     }
 
     /// Outside an AppImage nothing changes, whatever the environment holds.

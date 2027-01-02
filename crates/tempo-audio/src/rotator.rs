@@ -358,8 +358,10 @@ fn exchange_kept(
         Err(e) => (Err(e), false),
     };
     let (mut result, mut connected) = attempt();
+    let mut hung_up = false;
     if connected && dropped(&result) {
         let again = attempt();
+        hung_up = again.1 && dropped(&again.0);
         // Dropped again, or nobody there now: the first answer says what happened.
         if again.1 && !dropped(&again.0) {
             (result, connected) = again;
@@ -374,7 +376,14 @@ fn exchange_kept(
     }
     let heard = watch::heard(&result, connected, deadline_ms);
     watch::note(addr, line, heard, started.elapsed());
-    watch::note_controller(addr, watch::controller_failed(&result));
+    // rotctld 4.7.1 says `RPRT -6` by hanging up without a word ([`controller_streak`]).
+    let failed = if hung_up {
+        Some(true)
+    } else {
+        // rotctld answers this one from memory, with the link gone too: no sign of a good link.
+        watch::controller_failed(&result).filter(|failed| *failed || line != DUMP_STATE)
+    };
+    watch::note_controller(addr, failed);
     result
 }
 
@@ -686,16 +695,20 @@ pub fn mask_port(text: &str, port: &str) -> String {
     watch::mask_port(text, port)
 }
 
-/// How many answers in a row from the rotctld at `addr` were `RPRT -6`, an I/O error on its port to
-/// the controller: `0` once one was any other answer, `None` when rotctld has answered nothing since
-/// [`forget_controller`]. rotctld not answering at all, and `RPRT -5`, count neither way: a
-/// controller that is switched off answers `-5` as a link that may still heal does.
+/// How many commands in a row the rotctld at `addr` answered with `RPRT -6`, an I/O error on its
+/// port to the controller, or hung up on, on both connections Nexus makes for a command: `0` once
+/// one got any other answer, `None` when neither has happened since [`forget_controller`]. A rotctld
+/// that is not there or stays silent, and `RPRT -5`, count neither way: a controller that is
+/// switched off answers `-5` as a link that may still heal does. Nor does an answer to
+/// `\dump_state`, which rotctld gives from memory: every turn asks it first, and it used to end the
+/// count, so pressing only Turn never brought the rotator back.
 ///
-/// ⚠️ **What a dropped network link looks like** (measured on rotctld 4.6.5's GS-232B backend with
+/// ⚠️ **What a dropped network link looks like** (measured on rotctld's GS-232B backend with
 /// `127.0.0.1:<port>` in its `-r`): once the TCP connection under rotctld is gone, by a hang-up or
-/// a reset, rotctld stays up and answers EVERY command `RPRT -6`, and never connects again. Hamlib
-/// opens a network port once, when the rotator is opened. The supervisor in src-tauri restarts
-/// rotctld on this streak.
+/// a reset, rotctld stays up and never connects again. Hamlib opens a network port once, when the
+/// rotator is opened. 4.5.5 and 4.6.5 answer EVERY command `RPRT -6` from then on; 4.7.1, the one
+/// Nexus ships, closes the connection the command came on and says nothing. The supervisor in
+/// src-tauri restarts rotctld on this streak.
 pub fn controller_streak(addr: &str) -> Option<u32> {
     watch::controller_streak(addr)
 }
@@ -1098,16 +1111,13 @@ pub fn read_limits(addr: &str) -> std::io::Result<Option<Limits>> {
     }
 }
 
+/// The question what the rotator accepts.
+const DUMP_STATE: &str = "\\dump_state\n";
+
 /// [`read_limits`], with a hang-up still the `Err` it is: a rotctld that has declared before did
 /// not take it back by dropping a connection ([`declared_limits`]).
 fn ask_limits(addr: &str) -> std::io::Result<Option<Limits>> {
-    match exchange(
-        addr,
-        "\\dump_state\n",
-        POLL_DEADLINE_MS,
-        None,
-        dump_state_done,
-    ) {
+    match exchange(addr, DUMP_STATE, POLL_DEADLINE_MS, None, dump_state_done) {
         Ok(reply) => Ok(parse_limits(&reply)),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
@@ -3481,6 +3491,98 @@ pub(crate) mod tests {
         let e = stop(&addr).expect_err("dropped twice");
         done_with(&addr);
         assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof, "{e}");
+    }
+
+    #[test]
+    fn a_rotctld_that_hangs_up_on_every_command_counts_as_an_io_error() {
+        // rotctld 4.7.1, the one Nexus ships, once its link to the controller is gone: it takes the
+        // connection, reads the command and closes without a word. 4.6.5 answers `RPRT -6` there.
+        for drop in ["HANGUP", "RESET"] {
+            let (addr, _rx) = script(6, move |_| drop.to_string());
+            for n in 1..=3 {
+                read_position(&addr).expect_err("no position");
+                assert_eq!(controller_streak(&addr), Some(n), "{drop}, read {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_drop_the_second_connection_rescues_is_a_healthy_link() {
+        // Two reads dropped on both their connections, then one dropped once and answered.
+        let taken = std::sync::atomic::AtomicUsize::new(0);
+        let (addr, _rx) = script(6, move |cmd| {
+            if taken.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 5 {
+                "HANGUP".to_string()
+            } else {
+                g5500(cmd)
+            }
+        });
+        for _ in 0..2 {
+            read_position(&addr).expect_err("dropped twice");
+        }
+        assert_eq!(controller_streak(&addr), Some(2));
+        read_position(&addr).expect("answered on the second connection");
+        assert_eq!(controller_streak(&addr), Some(0));
+    }
+
+    #[test]
+    fn what_rotctld_says_from_memory_counts_neither_way() {
+        // With the link to the controller gone, rotctld still answers `\dump_state`, which every
+        // turn asks first. Only an answer that came from the rotator ends the count.
+        let works = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let now = works.clone();
+        let (addr, _rx, _end) = crowd(move |cmd| {
+            if cmd == "\\dump_state" || now.load(std::sync::atomic::Ordering::SeqCst) {
+                g5500(cmd)
+            } else {
+                "HANGUP".to_string()
+            }
+        });
+        let declares = || read_limits(&addr).expect("answered").expect("declared");
+        declares();
+        assert_eq!(controller_streak(&addr), None, "no evidence of a good link");
+        type Real = fn(&str) -> std::io::Result<()>;
+        let real: [Real; 3] = [
+            |a| read_position(a).map(|_| ()),
+            |a| point_azel(a, 200.0, 45.0),
+            stop,
+        ];
+        for good in real {
+            works.store(false, std::sync::atomic::Ordering::SeqCst);
+            for n in 1..=3 {
+                declares();
+                point_keeping(&addr, Some(200.0), None).expect_err("the link is gone");
+                assert_eq!(controller_streak(&addr), Some(n));
+            }
+            declares();
+            assert_eq!(controller_streak(&addr), Some(3));
+            works.store(true, std::sync::atomic::Ordering::SeqCst);
+            good(&addr).expect("the link is back");
+            assert_eq!(controller_streak(&addr), Some(0));
+        }
+    }
+
+    #[test]
+    fn a_rotctld_that_is_not_there_counts_neither_way() {
+        let (_held, addr) = refused_addr();
+        forget_controller(&addr);
+        for _ in 0..3 {
+            read_position(&addr).expect_err("nothing is listening");
+        }
+        assert_eq!(controller_streak(&addr), None);
+        // One that goes away with the command, as a rotctld that is being restarted does: nobody is
+        // there for the second connection.
+        let l = new_port();
+        let addr = l.local_addr().expect("its address").to_string();
+        forget_controller(&addr);
+        let served = std::thread::spawn(move || {
+            let (s, _) = l.accept().expect("the command's connection");
+            peek_line(&s);
+            drop(l);
+        });
+        read_position(&addr).expect_err("gone");
+        served.join().expect("the server");
+        assert_eq!(controller_streak(&addr), None);
     }
 
     #[test]

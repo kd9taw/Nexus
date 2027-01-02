@@ -35,3 +35,13 @@ export const oneLine = (s: string): string => s.replace(/[\r\n]+/g, ' ')
 
 /** `normaliseTyped` for a box that holds one line: a pasted line break lands as a space. */
 export const oneLineTyped = (el: HTMLTextAreaElement): string => normaliseTyped(el, oneLine)
+
+/** The Latin letter on a key whose layout types another script (#711), by the key's place on a US keyboard: Russian
+ *  ф is on A. Null where the layout types a Latin letter of its own, whatever key it is on, and for every key that
+ *  types no letter; but Greek types ; and : on Q. */
+export function latinOfKey(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'metaKey'>): string | null {
+  const letter = /^Key([A-Z])$/.exec(e.code)?.[1]
+  if (!letter || e.ctrlKey || e.altKey || e.metaKey) return null
+  const otherScript = /^\p{L}+$/u.test(e.key) && !/\p{Script=Latin}/u.test(e.key)
+  return otherScript || (letter === 'Q' && /^[;:]$/.test(e.key)) ? letter : null
+}

@@ -33,6 +33,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { closePanelWindow, openPanelWindow, setMode, type FdRulesetDto } from '../api'
 import { useContestSwitch } from '../contestSwitch'
 import { contestStartWarning } from '../features/contestLocation'
+import { contestSection } from '../features/contestMode'
 import { t } from '../i18n'
 import { pushToast, withErrorToast } from '../toast'
 import type { AppSnapshot, ModeRequest } from '../types'
@@ -100,7 +101,7 @@ export function ContestScreenWindow({
         fdActive={fdActive}
         fdRuleset={fdRuleset}
         tier={snap.link.tier}
-        section={snap.radio.operatingMode}
+        section={contestSection(snap.radio)}
         keyboardMode={snap.radio.keyboardMode}
         onSettingsSaved={settingsSaved}
         contestSwitch={contestSwitch}

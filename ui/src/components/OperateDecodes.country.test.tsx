@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
 import { OperateDecodes } from './OperateDecodes'
-import { COUNTRY_EXCLUDE_KEY } from '../features/countryExclude'
+import { COUNTRY_EXCLUDE_KEY, COUNTRY_EXCLUDE_SPOTS_KEY } from '../features/countryExclude'
 import type { DecodeRow } from '../types'
 
 vi.mock('../api', () => ({ openQrzPage: vi.fn() }))
@@ -225,11 +225,12 @@ describe('the picker', () => {
     return screen.getByRole('menu')
   }
 
-  it('offers the 18 countries, labelled with their prefixes, after the "even when new" switch', () => {
+  it('offers the 18 countries, labelled with their prefixes, after the two switches', () => {
     mount()
     const items = within(openMenu()).getAllByRole('menuitemcheckbox')
-    expect(items).toHaveLength(19)
+    expect(items).toHaveLength(20)
     expect(items[0].textContent).toBe("Hide them even when they're new to you")
+    expect(items[1].textContent).toBe('Spots too')
     const labels = items.map((i) => i.textContent)
     // The prefix is operator vocabulary; the entity behind it is what matches.
     expect(labels).toContain('Germany (DL)')
@@ -237,6 +238,19 @@ describe('the picker', () => {
     expect(labels).toContain('Slovenia (S5)')
     expect(labels).toContain('Mexico (XE)')
     expect(labels).toContain('Canada (VE)')
+  })
+
+  it('"Spots too" starts off, and ticking it stores the one switch the Spots board reads and changes nothing here', () => {
+    excludeGermany()
+    mount()
+    const item = () => within(screen.getByRole('menu')).getByRole('menuitemcheckbox', { name: 'Spots too' })
+    openMenu()
+    expect(item().getAttribute('aria-checked')).toBe('false')
+    expect(showsCall('DL1ABC')).toBe(false)
+    fireEvent.click(item())
+    expect(item().getAttribute('aria-checked')).toBe('true')
+    expect(localStorage.getItem(COUNTRY_EXCLUDE_SPOTS_KEY)).toBe('1')
+    expect(showsCall('DL1ABC')).toBe(false)
   })
 
   it('ticks a country and hides it, without closing the menu', () => {

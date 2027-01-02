@@ -52,6 +52,7 @@ import {
   previewFdRuleset,
   type ContestWindow,
   type CustomContest,
+  type CustomContestDef,
   type CustomContestPreview,
   type FdRulesetDto,
   type UnusableCustomContest,
@@ -64,7 +65,7 @@ import { ContestSoonLine, SOON_SECS, contestSoon, useContestSetupAsk, contestSta
 import { contestName, contestRoleWords, isFieldDay } from '../fdEvent'
 import { blockerText, startBlocker } from '../features/contestStart'
 import { locationWarningText } from '../features/contestLocation'
-import { stationMode, useKeyboardMode } from '../features/contestMode'
+import { contestSection, stationMode, useKeyboardMode } from '../features/contestMode'
 import { askMainToWorkIn, workInLabel, workInViewsFor, type WorkInView } from '../features/contestWorkIn'
 import { upperTyped } from '../typedInput'
 
@@ -241,8 +242,11 @@ export function ContestSetupWizard({
   onSaved,
   onWorkIn,
   editCustom,
+  buildFrom,
 }: {
   onClose: () => void
+  /** Open on the builder, a new contest started from this (the Calendar screen's "Build your own…"). */
+  buildFrom?: CustomContestDef
   /** Open on the builder, editing this one of the operator's contests (Settings' Edit…). */
   editCustom?: string
   /** Answers to start from over the saved settings: the quiet line's contest, or what Settings' form
@@ -275,7 +279,7 @@ export function ContestSetupWizard({
   // `stopped`: the save found no contest running (it was stopped elsewhere while this was open).
   const [started, setStarted] = useState<{ event: string; running: boolean; sends: string; stopped?: boolean } | null>(null)
   // The builder, when it is open: a new contest, or one of the operator's to edit.
-  const [builder, setBuilder] = useState<{ editing?: CustomContest; asNew?: boolean } | null>(null)
+  const [builder, setBuilder] = useState<{ editing?: CustomContest; asNew?: boolean; from?: CustomContestDef } | null>(buildFrom ? { from: buildFrom } : null)
   // A line on the pick step: what an export, import or delete did, or why it was refused.
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null)
   // An import whose contest is already here: the file, and the installed contest's name.
@@ -446,7 +450,7 @@ export function ContestSetupWizard({
   // Step 4: the station as it is now. Read-only; nothing here is a refusal.
   // PSK and JTTY are one section: the mode on the air is the snapshot's `keyboardMode`.
   const keyboardMode = useKeyboardMode(snap?.radio.operatingMode, snap?.radio.keyboardMode)
-  const mode = snap ? stationMode(snap.radio.operatingMode, snap.link?.tier, keyboardMode) : ''
+  const mode = snap ? stationMode(contestSection(snap.radio), snap.link?.tier, keyboardMode) : ''
   const banned = !!mode && (preview?.bannedModes ?? []).some((m) => m.toUpperCase() === mode.toUpperCase())
   // Where to work it instead: CW and Phone, or RTTY where the contest takes RTTY alone.
   const workInViews = workInViewsFor(preview?.bannedModes)
@@ -622,8 +626,9 @@ export function ContestSetupWizard({
       >
         <CustomContestBuilder
           editing={builder.editing}
+          from={builder.from}
           onAsNew={() => setBuilder((b) => (b ? { ...b, asNew: true } : b))}
-          onCancel={() => setBuilder(null)}
+          onCancel={() => (buildFrom ? onClose() : setBuilder(null))}
           onSaved={(id) => {
             setBuilder(null)
             setStep(0)
@@ -1093,6 +1098,7 @@ export function ContestSoonSetup({ onWorkIn }: { onWorkIn?: (view: WorkInView) =
  *  frame (App, a pop-out's shell), it opens the setup on the contest a panel's quiet line asked for. A panel cannot
  *  hold the setup, which writes the station's settings and enters a contest. */
 export function ContestSetupHost() {
-  const [event, done] = useContestSetupAsk()
+  const [event, done, build] = useContestSetupAsk()
+  if (build) return <ContestSetupWizard buildFrom={build} onClose={done} />
   return event != null ? <ContestSetupWizard initial={{ fdEvent: event }} onClose={done} /> : null
 }

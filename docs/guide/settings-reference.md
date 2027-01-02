@@ -1057,6 +1057,13 @@ configures each one on its own radio, and the pane follows the radio you are on.
   contacts are logged with no power. This is what you actually run, for the
   record — it commands nothing; the rig's power lives on the radio, or on the **RF power**
   slider of the Phone, RTTY, PSK and SSTV screens.
+- **Power logged with each contact** — **Measured**, the default, logs the highest power your
+  radio (or an amplifier Nexus reads) showed on your last over, and the Station power above
+  where nothing was measured. **My Station power** logs the Station power every time. Pick it
+  on SSB, where the measured figure goes up and down with your voice, and behind an amplifier
+  Nexus can't read, where the radio measures only its drive. While Station power is blank, the
+  measured power is logged either way; with **My Station power** picked, a line under the list
+  says so. It is kept for each radio and changes only the log.
 
 ---
 
@@ -2457,7 +2464,9 @@ club sync cannot run, a click still saves the address, and the sentence at the
 top of the section saying why also shows under the list. Under **Join event at**,
 right under what Find club events found, each laptop says where its
 join stands, and the host says where it is hosting and how many other
-positions are connected (the Contest screen says the same, with Contest mode on or off). On Windows,
+positions are connected (the Contest screen says the same, with Contest mode on or off). In a Field
+Day club, a laptop set to another class or section than the host says so there too, with a button
+that takes the club's. On Windows,
 **Allow Nexus through Windows Firewall** adds Nexus's three rules for club sync
 (the Host port, Find club events' UDP 42074 and the scoreboard's port) on
 Private and Public networks through one administrator prompt; the line beside
@@ -2466,7 +2475,8 @@ them out. Each
 position's contacts stream to the host as they're logged, and the host pushes
 back the club score, a live band board, and the club-wide dupe list that
 powers the while-typing dupe warning. **Event name** is what joining positions
-see; the name this station shows under on the band board is **Position name**,
+see; left blank, it is the host's callsign and the contest, such as "W9ABC Winter
+Field Day"; the name this station shows under on the band board is **Position name**,
 one section up. Contacts logged while the network is down are re-sent
 automatically on reconnect, and if the host PC dies you can enable hosting on
 any other position — everyone re-joins and nothing is lost. The host's Field
@@ -2593,8 +2603,9 @@ Alt+W right after puts the line back, while Ctrl+W, as in N1MM, cannot be undone
 
 What "worked before" means, everywhere it appears. The B4 chip on the roster and decode feed
 comes in two strengths: hollow — you have worked this callsign somewhere, on any band — and
-solid — you have worked them **on the band you are on now**. The log strip's **Dupe** badge uses
-the on-band scope.
+solid — you have worked them **on the band you are on now**. Rest the pointer on a chip for your
+last contact with them, its UTC date, band and mode: the last one on this band for a solid chip,
+the last one on any band for a hollow one. The log strip's **Dupe** badge uses the on-band scope.
 
 **Match mode too** (off by default, matching WSJT-X): when off, working a station on 40m marks
 them B4-on-band for 40m in every mode, and a 40m contact in any mode reads as a dupe on 40m.
@@ -3707,6 +3718,11 @@ programs use. Run N3FJP on the master computer and point Nexus at its IP and por
   default.
 - **Forward every QSO** — also push **every** logged QSO, not just contest contacts,
   to N3FJP ACLog. "N3FJP dedupes, so it's safe to run alongside the contest push."
+  When the other station gave a POTA or WWFF park, its number goes into ACLog's **Other1**
+  field, where N3FJP's own park setup keeps SIG_INFO, and the park's name goes in front of
+  "via Nexus" in **Comments** if your downloaded POTA park list has it. A contact with two
+  parks sends the first. If you use Other1 for something else, expect the park number there on
+  those contacts. Your own park is not sent.
 - **Connection test** — **Test N3FJP** saves, then tests the TCP link. "Run this
   at the club site before the event starts."
 

@@ -7,8 +7,8 @@
 // commits. So the commits ARE the picture's contract, and they are pinned here number for number
 // against the chain the waterfall has always run, written out independently below: the visible
 // window's median floor, smoothed across rows, parked `WF_PARK_DB` over the noise, G and Z on top
-// (`DIGITAL_WATERFALL_RANGE` 'parked'); our own FT transmission zeroed at the source with that
-// smoothing frozen through it; and an RF scope row never drawn on the audio axis (the RF-row
+// (`DIGITAL_WATERFALL_RANGE` 'parked'); nothing at all committed through our own FT transmission, with
+// that smoothing frozen through it; and an RF scope row never drawn on the audio axis (the RF-row
 // defence). The other rule the constant can name, the rig scope's auto range, is pinned the same
 // way, so flipping the constant is a ruling and not an experiment.
 //
@@ -21,6 +21,7 @@ import { Waterfall } from './Waterfall'
 import { getSpectrumRow } from '../api'
 import { agcRange, applyGainZero, flattenRow, MIN_SPAN, parkFloor, spanDb, WF_DB_SPAN, WF_FLOOR_PCT } from '../waterfall'
 import { autoRange } from '../spectrum/scaleRange'
+import { TX_HOLD_SETTLE_MS } from '../txHold'
 import type { DisplayRange, SpectrumFrame, SpectrumRenderer, SpectrumScene } from '../spectrum'
 
 // THE BUDGET (2026-10-09). The slowest case here, "one draw per committed row, and none while the source…", takes
@@ -115,22 +116,19 @@ async function until(test: () => boolean, what: string) {
 }
 
 /** The waterfall's chain, written out: what each served audio row must be committed as. */
-function expected(rows: { row: number[]; blank: boolean }[], gain = 0, zero = 0) {
+function expected(rows: number[][], gain = 0, zero = 0) {
   const view = { lo: 200, hi: 3000 } // the default Std view
   let agc = { floor: 0, ceil: 1, init: false }
   let auto = { floor: 0, ceil: 1 }
-  return rows.map(({ row, blank }) => {
+  return rows.map((row) => {
     const bins = new Float32Array(row.length)
     flattenRow(row, bins)
-    if (blank) bins.fill(0)
     const binHz = 4000 / row.length
     const vLo = Math.max(0, Math.floor((view.lo - 0) / binHz))
     const vHi = Math.min(row.length, Math.ceil((view.hi - 0) / binHz))
     const { floor, ceil } = agcRange(bins.slice(vLo, vHi), WF_FLOOR_PCT)
-    if (!blank) {
-      agc = agc.init ? { floor: agc.floor + (floor - agc.floor) * 0.1, ceil: agc.ceil + (ceil - agc.ceil) * 0.1, init: true } : { floor, ceil, init: true }
-      auto = autoRange(bins, WF_DB_SPAN, vLo, vHi)
-    }
+    agc = agc.init ? { floor: agc.floor + (floor - agc.floor) * 0.1, ceil: agc.ceil + (ceil - agc.ceil) * 0.1, init: true } : { floor, ceil, init: true }
+    auto = autoRange(bins, WF_DB_SPAN, vLo, vHi)
     const base = rule === 'auto' ? auto : parkFloor(agc.floor, agc.ceil)
     return { bins, range: applyGainZero(base.floor, base.ceil, gain, zero) }
   })
@@ -149,7 +147,7 @@ describe('the rows the waterfall commits', () => {
     const t0 = Date.now()
     render(<Waterfall transmitting={false} rxOffsetHz={1500} txOffsetHz={1000} theme="dark" rowMs={20} />)
     await until(() => commits.length === rows.length, 'every row committed')
-    const want = expected(rows.map((row) => ({ row, blank: false })))
+    const want = expected(rows)
     commits.forEach((c, i) => {
       expect([...c.frame.bins], `row ${i}: the flattened values`).toEqual([...want[i].bins])
       expect(c.range, `row ${i}: its range`).toEqual(want[i].range)
@@ -159,36 +157,17 @@ describe('the rows the waterfall commits', () => {
     })
     // CONTROL: the two rules really differ on these rows, so each case can only pass on its own.
     rule = which === 'parked' ? 'auto' : 'parked'
-    const other = expected(rows.map((row) => ({ row, blank: false })))
+    const other = expected(rows)
     rule = which
     expect(want[5].range).not.toEqual(other[5].range)
   })
 
-  it.each(['parked', 'auto'] as const)('%s: our own FT over is a dark band, and the range holds still through it', async (which) => {
-    rule = which
-    const rows = Array.from({ length: 6 }, (_, k) => audioRow(k))
-    const { rerender } = render(<Waterfall transmitting={false} rxOffsetHz={1500} txOffsetHz={1000} theme="dark" rowMs={20} txBlanks />)
-    const keyed = [false, false, true, true, false, false]
-    for (let i = 0; i < rows.length; i++) {
-      rerender(<Waterfall transmitting={keyed[i]} rxOffsetHz={1500} txOffsetHz={1000} theme="dark" rowMs={20} txBlanks />)
-      served.push({ row: rows[i], loHz: 0, hiHz: 4000, source: 'audio' })
-      await until(() => commits.length === i + 1, `row ${i} committed`)
-    }
-    const want = expected(rows.map((row, i) => ({ row, blank: keyed[i] })))
-    commits.forEach((c, i) => {
-      expect([...c.frame.bins], `row ${i}`).toEqual([...want[i].bins])
-      expect(c.range, `row ${i}`).toEqual(want[i].range)
-    })
-    expect([...commits[2].frame.bins].every((v) => v === 0), 'a keyed row is zeroed').toBe(true)
-    expect(commits[3].range, 'the range is frozen through the over').toEqual(commits[1].range)
-  })
-
-  it('a surface whose overs are long (no txBlanks) draws what it is served while keyed', async () => {
+  it('a surface whose overs are long (no txHolds) draws what it is served while keyed', async () => {
     const rows = [audioRow(1), audioRow(2)]
     served = rows.map((row) => ({ row, loHz: 0, hiHz: 4000, source: 'audio' }))
     render(<Waterfall transmitting rxOffsetHz={1500} txOffsetHz={1000} theme="dark" rowMs={20} />)
     await until(() => commits.length === 2, 'both rows committed')
-    const want = expected(rows.map((row) => ({ row, blank: false })))
+    const want = expected(rows)
     expect([...commits[1].frame.bins]).toEqual([...want[1].bins])
   })
 
@@ -216,6 +195,102 @@ describe('the rows the waterfall commits', () => {
     await until(() => commits.length === 4, 'the relabelled rows committed')
     // It asks for the AUDIO row and nothing else (the mocked api has no other spectrum command).
     expect(vi.mocked(getSpectrumRow)).toHaveBeenCalled()
+  })
+})
+
+// OUR OWN FT OVER HOLDS THE PICTURE STILL, AS WSJT-X DOES (#727). Until now it scrolled black rows, so an operator could
+// not see which spots were taken, or check their own TX spot, for as long as they transmitted. The station serves the last
+// real row again and again while the key is down (`SpectrumFeed::tx_hold`); its `transmitting` word falls only at the end of
+// the PERIOD, about 2 s after an FT8 over has played out, so the key up is read off the rows themselves (../txHold).
+describe('the picture through our own FT over', () => {
+  const view = (transmitting: boolean) => (
+    <Waterfall transmitting={transmitting} rxOffsetHz={1500} txOffsetHz={1000} theme="dark" rowMs={20} txHolds />
+  )
+  const audio = (row: number[]) => ({ row: [...row], loHz: 0, hiHz: 4000, source: 'audio' })
+  /** What the station answers from now on, every ask (a new array each time, as an IPC answer is). */
+  const serve = (row: () => number[]) =>
+    vi.mocked(getSpectrumRow).mockImplementation(() => Promise.resolve(audio(row())))
+  let k = 100
+  const fresh = () => audioRow(k++)
+  /** Quieter than the band by 40 dB or so: the radio's muted receiver. */
+  const muted = () => audioRow(k++).map((v) => v * 0.2)
+  /** Six live rows, then the key goes down and the station repeats the last of them. */
+  async function keyDown() {
+    const r = render(view(false))
+    const rows = Array.from({ length: 6 }, (_, i) => audioRow(i))
+    served = rows.map(audio)
+    await until(() => commits.length === 6, 'the live rows committed')
+    await settle(40)
+    serve(() => rows[5])
+    r.rerender(view(true))
+    return r
+  }
+
+  it.each(['parked', 'auto'] as const)('%s: nothing is drawn while the key is down: no black row, no copy of a row, no redraw', async (which) => {
+    rule = which
+    await keyDown()
+    const drawn = scenes.length
+    const asked = vi.mocked(getSpectrumRow).mock.calls.length
+    await settle(900)
+    expect(vi.mocked(getSpectrumRow).mock.calls.length, 'the rows were asked for all the while').toBeGreaterThan(asked + 5)
+    expect(commits.length, 'rows drawn under our own over').toBe(6)
+    expect(scenes.length, 'the still picture was drawn again').toBe(drawn)
+  })
+
+  it('goes on at the KEY UP, though the station still says transmitting to the end of the period: in the range it had, at the true time', async () => {
+    await keyDown()
+    await settle(300)
+    const up = Date.now()
+    serve(fresh)
+    await until(() => commits.length >= 10, 'rows drawn after the key up, the word still up')
+    const first = commits[6]
+    expect(first.frame.tMs - up, 'a row that still holds the mute was drawn').toBeGreaterThanOrEqual(TX_HOLD_SETTLE_MS - 20)
+    expect(first.frame.tMs - commits[5].frame.tMs, 'the time the over took is gone from the rows\' times').toBeGreaterThanOrEqual(300 + TX_HOLD_SETTLE_MS - 20)
+    expect(commits.map((c) => c.frame.seq)).toEqual(commits.map((_, i) => i + 1))
+    for (const c of commits.slice(6)) {
+      expect(c.frame.bins.some((v) => v > 0), 'a black row').toBe(true)
+      expect(c.range, 'the range moved while the station says transmitting').toEqual(commits[5].range)
+    }
+  })
+
+  it('the contrast learns nothing from a muted receiver, neither during the over nor at either end of it', async () => {
+    const r = await keyDown()
+    await settle(200)
+    // The receiver still muted in the first rows after the key up, then the band.
+    const up = Date.now()
+    serve(() => (Date.now() - up < TX_HOLD_SETTLE_MS - 150 ? muted() : fresh()))
+    await settle(60)
+    r.rerender(view(false))
+    await until(() => commits.length >= 7 && Date.now() - up > TX_HOLD_SETTLE_MS + 200, 'rows drawn after the over')
+    const want = commits[5].range
+    for (const c of commits.slice(6)) expect(Math.abs(c.range.floor - want.floor), 'the black point followed the mute').toBeLessThan(0.005)
+    // CONTROL: one muted row, learned from, moves it by more than that.
+    const learned = agcRange(muted(), WF_FLOOR_PCT)
+    const before = agcRange(Float32Array.from(audioRow(5)), WF_FLOOR_PCT)
+    expect(Math.abs(learned.floor - before.floor) * 0.1).toBeGreaterThan(0.005)
+  })
+
+  it('Stop TX: the word falls with the key, and the picture goes on soon after', async () => {
+    const r = await keyDown()
+    await settle(200)
+    serve(fresh)
+    const up = Date.now()
+    r.rerender(view(false))
+    await until(() => commits.length >= 8, 'rows drawn after the stop')
+    expect(commits[6].frame.tMs - up).toBeLessThan(TX_HOLD_SETTLE_MS + 1000)
+  })
+
+  it('rows that go on changing under the word (a key the station does not hold for) are not taken for a key up', async () => {
+    const r = render(view(false))
+    served = [audio(audioRow(1)), audio(audioRow(2))]
+    await until(() => commits.length === 2, 'the live rows committed')
+    serve(muted)
+    r.rerender(view(true))
+    await settle(TX_HOLD_SETTLE_MS + 400)
+    expect(commits.length).toBe(2)
+    serve(fresh)
+    r.rerender(view(false))
+    await until(() => commits.length >= 4, 'rows drawn once the word falls')
   })
 })
 

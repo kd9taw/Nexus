@@ -205,6 +205,19 @@ export function presetReply(hiscall: string, mycall: string): OverlayItem {
     treatment: 'plate',
   }
 }
+/** Your contest exchange, between the Reply's place and the 73's. */
+export function presetExchange(exchange: string): OverlayItem {
+  return {
+    id: newOverlayId(),
+    text: exchange,
+    cx: 0.5,
+    cy: 0.68,
+    size: 2,
+    style: 'crisp',
+    color: 'white',
+    treatment: 'plate',
+  }
+}
 
 /**
  * Draw every overlay item onto the transmit canvas, in raster coordinates.

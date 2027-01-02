@@ -16835,6 +16835,113 @@ fn contest_windows_at(now: u64) -> Vec<ContestWindowDto> {
         .collect()
 }
 
+/// One contest of the Calendar screen.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CalendarContestDto {
+    id: String,
+    name: String,
+    short: String,
+    sponsor: String,
+    /// The rules file's words: `CW`, `PH`, `RTTY`, `DIG`.
+    modes: Vec<String>,
+    /// Empty: the rules name none.
+    bands: Vec<String>,
+    url: String,
+    /// Nexus has rules for it, so the contest setup takes its id.
+    logged: bool,
+    /// The Nexus it needs, when this one is older.
+    needs_build: Option<String>,
+    /// What is sent, the sponsor's sentence with the date and the day that was read: of a contest
+    /// Nexus does not log. Empty for the others, whose rules say it.
+    exchange: String,
+    quote: String,
+    read: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CalendarRunDto {
+    id: String,
+    start_unix: u64,
+    end_unix: u64,
+    /// The sponsor itself names this date; else it is worked out from the rule.
+    published: bool,
+}
+
+#[derive(serde::Serialize)]
+struct ContestCalendarDto {
+    /// The contests with a run among `runs`.
+    contests: Vec<CalendarContestDto>,
+    runs: Vec<CalendarRunDto>,
+}
+
+/// ⭐ **What the Calendar screen shows between two moments**: the contests Nexus logs and those of
+/// its own list, each by its sponsor's rule
+/// ([`tempo_core::contest_calendar::runs_between`]). Read-only, and nothing is asked of any server.
+#[tauri::command]
+fn contest_calendar_between(from_unix: u64, to_unix: u64) -> ContestCalendarDto {
+    use tempo_core::contest::PointsRule;
+    use tempo_core::contest_calendar::{listed, runs_between};
+    /// The longest span answered: a year and a month.
+    const MAX_SPAN: u64 = 400 * 86_400;
+    let to_unix = to_unix.min(from_unix.saturating_add(MAX_SPAN));
+    let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect();
+    let (mut contests, mut runs) = (Vec::<CalendarContestDto>::new(), Vec::new());
+    for (id, w) in runs_between(from_unix, to_unix) {
+        let row = listed().iter().find(|c| c.id == id);
+        let rules = tempo_core::fd_rules::ruleset_at(id, w.start_unix);
+        runs.push(CalendarRunDto {
+            id: id.to_string(),
+            start_unix: w.start_unix,
+            end_unix: w.end_unix,
+            published: rules.is_none() && row.is_some_and(|c| c.published.contains(&w)),
+        });
+        if contests.iter().any(|c| c.id == id) {
+            continue;
+        }
+        if let Some(rs) = rules {
+            // A VHF contest's rules name its bands only where they price them.
+            let bands: Vec<&str> = match rs.scoring.qso_points {
+                PointsRule::ByBandGroup(rows) if rs.bands.is_empty() => {
+                    rows.iter().flat_map(|p| p.bands).copied().collect()
+                }
+                _ => rs.bands.to_vec(),
+            };
+            contests.push(CalendarContestDto {
+                id: id.to_string(),
+                name: rs.meta.name.to_string(),
+                short: rs.meta.short.to_string(),
+                sponsor: rs.meta.sponsor.to_string(),
+                modes: words(rs.meta.modes),
+                bands: words(&bands),
+                url: rs.meta.rules_url.to_string(),
+                logged: true,
+                needs_build: rs.too_new().map(str::to_string),
+                exchange: String::new(),
+                quote: String::new(),
+                read: String::new(),
+            });
+        } else if let Some(c) = row {
+            contests.push(CalendarContestDto {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                short: c.short.clone(),
+                sponsor: c.sponsor.clone(),
+                modes: c.modes.clone(),
+                bands: c.bands.clone(),
+                url: c.url.clone(),
+                logged: false,
+                needs_build: None,
+                exchange: c.exchange.clone(),
+                quote: c.quote.clone(),
+                read: c.read.clone(),
+            });
+        }
+    }
+    ContestCalendarDto { contests, runs }
+}
+
 /// [`get_fd_ruleset`]'s answer for one engine: the ruleset facts plus the role, exchange,
 /// refusal or warning the saved settings would start the contest with.
 fn fd_ruleset_preview(eng: &tempo_app::engine::Engine) -> FdRulesetDto {
@@ -28913,6 +29020,20 @@ mod file_in_dir_tests {
         );
     }
 
+    /// Winter Field Day names its file for the call alone, so the day's second export, or the
+    /// club's file after the station's own, asks for a name that is taken: the first file stays as
+    /// it is, and the path given back, which the screen shows, is the second's own.
+    #[test]
+    fn a_second_file_of_the_same_name_leaves_the_first_alone_and_says_its_own_name() {
+        let f = Folder::with_file("twice", "other.log");
+        let save = |text: &str| super::save_beside(&f.0, "K4SCO-4.log", text.as_bytes());
+        let (first, second) = (save("own").unwrap(), save("club").unwrap());
+        assert_eq!(first, f.0.join("K4SCO-4.log").display().to_string());
+        assert_eq!(second, f.0.join("K4SCO-4 (2).log").display().to_string());
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "own");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "club");
+    }
+
     #[test]
     fn a_file_moved_away_is_none_and_not_an_error() {
         let f = Folder::with_file("moved", "other.adi");
@@ -29835,8 +29956,9 @@ fn rotctld_tick(
     want.then(|| reconcile_rotctld(owner, st, spawn))
 }
 
-/// Answers in a row of `RPRT -6` from the integrated rotctld that make its network link stuck
-/// ([`StuckLink`]): three polls, about six seconds with a Rotor box open. `RPRT -5` never counts
+/// Commands in a row that the integrated rotctld answered `RPRT -6`, or hung up on, that make its
+/// network link stuck ([`StuckLink`]): three polls, about six seconds with a Rotor box open.
+/// `RPRT -5` never counts
 /// (`tempo_audio::rotator::controller_streak` says why).
 const STUCK_AFTER: u32 = 3;
 /// The wait after a restart of a stuck rotctld before the next one, doubling each time it is still
@@ -29850,8 +29972,9 @@ const STUCK_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(300)
 /// With `a.b.c.d:port` in the Port box (a serial server, or a controller's own network port)
 /// rotctld opens that TCP connection once, when it opens the rotator. When a NAT, the ISP or the
 /// serial server drops it, rotctld stays up and answers every command `RPRT -6` (measured on
-/// rotctld 4.6.5), and the supervisor, which restarted only a rotctld that had EXITED, left it
-/// there until Nexus was restarted. A new rotctld opens a new connection.
+/// rotctld 4.5.5 and 4.6.5) or hangs up on it (4.7.1, the one Nexus ships), and the supervisor,
+/// which restarted only a rotctld that had EXITED, left it there until Nexus was restarted. A new
+/// rotctld opens a new connection.
 ///
 /// The rules, pure with the clock passed in: the first restart after [`STUCK_AFTER`] answers in a
 /// row; another one only after [`STUCK_RETRY_FIRST`], doubling to [`STUCK_RETRY_MAX`], so a far end
@@ -29928,6 +30051,11 @@ fn network_port(port: &str) -> bool {
     })
 }
 
+/// Hamlib's two models of the GRBLTRK, by serial port and by network; either may have a network
+/// Port box. Hamlib sends it `G0 X0 Y0` each time it opens it (`grbltrk.c`, 4.5.5 to 4.7.1), so a
+/// new rotctld turns the mast to 0/0. No other backend of 4.7.1 sends a move when it opens.
+const GRBLTRK: [u32; 2] = [2401, 2402];
+
 /// Restart the running integrated rotctld when its link to a network Port box is stuck
 /// ([`StuckLink`]). `streak` is asked for the daemon's address: in the app,
 /// `tempo_audio::rotator::controller_streak`.
@@ -29935,7 +30063,8 @@ fn network_port(port: &str) -> bool {
 /// Only Hamlib's own rotctld, and only one whose Port box is a network address: both read from the
 /// RUNNING daemon and the params it was started with, not from settings that may have been edited
 /// since. A serial port does not get stuck the way a TCP connection does, and the PstRotatorAz
-/// link is Nexus's own, holds no connection, and keeps its UDP target in the same Port box.
+/// link is Nexus's own, holds no connection, and keeps its UDP target in the same Port box. A
+/// [`GRBLTRK`] is left alone too: the restart itself would turn the mast, with nobody there.
 fn restart_if_stuck(
     owner: &mut RotctldOwner,
     st: &Settings,
@@ -29946,7 +30075,7 @@ fn restart_if_stuck(
     let (daemon, params) = owner.daemon.as_ref()?;
     let hamlib = matches!(daemon, RotDaemon::Hamlib(_));
     let (port, addr) = (params.1.clone(), format!("127.0.0.1:{}", params.3));
-    if !(hamlib && network_port(&port)) {
+    if !(hamlib && network_port(&port)) || GRBLTRK.contains(&params.0) {
         owner.stuck = StuckLink::new();
         return None;
     }
@@ -29980,8 +30109,8 @@ fn rotctld_reconnect_lines(port: &str, restarts: Option<u32>) -> (String, String
     let screen = match restarts {
         None => format!(
             "rotctld lost its network connection to the rotator at {port}: it answered {} \
-             commands in a row with an I/O error, and Hamlib does not connect again on its own, \
-             so Nexus is restarting rotctld. If the new rotctld connects and the connection \
+             commands in a row with an I/O error or closed the connection, and Hamlib does not \
+             connect again on its own, so Nexus is restarting rotctld. If the new rotctld connects and the connection \
              fails again, Nexus restarts it after {} s, then at longer and longer intervals, up \
              to {} minutes apart. If it cannot connect at all, it stops, and Nexus starts it \
              again as it does any rotctld that stops (it checks every {} s).",
@@ -30151,7 +30280,7 @@ fn reconcile_rotctld(
     // the only route back. It cannot run away, either: a save, a radio switch and startup call
     // this, and the supervisor calls it every ROTCTLD_RETRY while the daemon is down. The one
     // time the supervisor calls it with a daemon that was LIVE is [`restart_if_stuck`], which has
-    // already killed it: a rotctld whose network link answers only `RPRT -6`, so nothing it was
+    // already killed it: a rotctld whose network link is gone, so nothing it was
     // sent could reach the controller anyway, and that restart is backed off ([`StuckLink`]). A
     // `P` the controller took before the link dropped is a go-to that ends at its target; the
     // kill sends the controller nothing.
@@ -31020,9 +31149,10 @@ mod rotctld_supervisor_tests {
     /// A GS-232B controller on the network, as a serial server or the controller's own network
     /// port gives one: it answers `C2` with its position on every connection it accepts, and
     /// `drop_link` hangs up on every connection it holds (a NAT, the ISP or the serial server
-    /// dropping it) while it goes on listening.
+    /// dropping it) while it goes on listening. `heard` is every other command it was sent.
     struct NetworkController {
         port: u16,
+        heard: std::sync::Arc<Mutex<Vec<String>>>,
         accepted: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         held: std::sync::Arc<Mutex<Vec<std::net::TcpStream>>>,
     }
@@ -31035,7 +31165,8 @@ mod rotctld_supervisor_tests {
             let port = l.local_addr().expect("its port").port();
             let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let held = std::sync::Arc::new(Mutex::new(Vec::<std::net::TcpStream>::new()));
-            let (count, keep) = (accepted.clone(), held.clone());
+            let heard = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+            let (count, keep, hears) = (accepted.clone(), held.clone(), heard.clone());
             std::thread::spawn(move || {
                 for sock in l.incoming() {
                     let Ok(mut sock) = sock else { return };
@@ -31043,6 +31174,7 @@ mod rotctld_supervisor_tests {
                     if let Ok(copy) = sock.try_clone() {
                         keep.lock().expect("the held list").push(copy);
                     }
+                    let hears = hears.clone();
                     std::thread::spawn(move || {
                         let mut pending = Vec::new();
                         let mut buf = [0u8; 256];
@@ -31055,8 +31187,13 @@ mod rotctld_supervisor_tests {
                                 let cmd =
                                     String::from_utf8_lossy(&pending[..end]).trim().to_string();
                                 pending.drain(..=end);
-                                if cmd == "C2" && sock.write_all(b"AZ=123  EL=045\r\n").is_err() {
-                                    return;
+                                if cmd == "C2" {
+                                    if sock.write_all(b"AZ=123  EL=045\r\n").is_err() {
+                                        return;
+                                    }
+                                } else if !cmd.is_empty() {
+                                    // Hamlib sends an empty line behind each of these.
+                                    hears.lock().expect("the commands").push(cmd);
                                 }
                             }
                         }
@@ -31065,6 +31202,7 @@ mod rotctld_supervisor_tests {
             });
             NetworkController {
                 port,
+                heard,
                 accepted,
                 held,
             }
@@ -31145,6 +31283,42 @@ mod rotctld_supervisor_tests {
     }
 
     #[test]
+    fn a_grbltrk_on_the_network_is_never_restarted() {
+        if !rotctld_here() {
+            return;
+        }
+        // Hamlib sends it `G0 X0 Y0` each time it opens it: a restart would turn the mast to 0/0
+        // with nobody there. Neither form of the lost link may do that.
+        for model in [2401, 2402] {
+            for says in ["", "RPRT -6\n"] {
+                let tcp = three_reads_from_one_that_says(says);
+                let addr = format!("127.0.0.1:{tcp}");
+                assert_eq!(tempo_audio::rotator::controller_streak(&addr), Some(3));
+                let hamlib = tempo_audio::rigctld_proc::spawn_rotctld(1, "", 9600, daemon_port());
+                let mut owner = owner();
+                let params = (model, "192.168.1.50:4001".to_string(), 9600, tcp);
+                owner.daemon = Some((RotDaemon::Hamlib(hamlib.expect("rotctld")), params));
+                let none = |_: u32, _: &str, _: u32, _: u16| -> std::io::Result<RotDaemon> {
+                    panic!("model {model}, {says:?}: rotctld was started again")
+                };
+                let st = station(daemon_port(), model);
+                assert_eq!(rotctld_tick(&mut owner, &st, none), None);
+                let (left, _) = owner.daemon.as_mut().expect("the daemon is still there");
+                assert!(left.is_alive(), "model {model}, {says:?}: still running");
+            }
+        }
+        // Another rotator with the same Port box is restarted.
+        let tcp = daemon_port();
+        let rotctld = tempo_audio::rigctld_proc::spawn_rotctld(1, "", 9600, tcp).expect("rotctld");
+        assert!(restarted_for_a_stuck_link(
+            RotDaemon::Hamlib(rotctld),
+            603,
+            "192.168.1.50:4001",
+            tcp
+        ));
+    }
+
+    #[test]
     fn a_pstrotatoraz_link_is_never_restarted_for_io_errors() {
         if !rotctld_here() {
             return;
@@ -31193,6 +31367,11 @@ mod rotctld_supervisor_tests {
             // A string literal broken across lines without its `\` keeps the indentation.
             assert!(!screen.contains("  "), "a run of spaces: {screen:?}");
         }
+        let lost = rotctld_reconnect_lines("203.0.113.9:4001", None).0;
+        assert!(
+            lost.contains("3 commands in a row with an I/O error or closed the connection"),
+            "{lost}"
+        );
         assert!(rotctld_reconnect_lines("203.0.113.9:4001", Some(1))
             .0
             .ends_with("after 1 restart."));
@@ -31284,8 +31463,9 @@ mod rotctld_supervisor_tests {
         if !rotctld_here() {
             return;
         }
-        // Measured on rotctld 4.6.5: once the TCP connection under it is gone, rotctld stays up
-        // and answers every command `RPRT -6`, and never connects again. Only a new rotctld does.
+        // Measured on rotctld 4.5.5, 4.6.5 and 4.7.1: once the TCP connection under it is gone,
+        // rotctld stays up and never connects again. Only a new rotctld does. Up to 4.6.5 it answers
+        // every command `RPRT -6`; 4.7.1 closes the connection the command came on without a word.
         let controller = NetworkController::start();
         let port = daemon_port();
         let mut st = station(port, 603);
@@ -31309,7 +31489,9 @@ mod rotctld_supervisor_tests {
         controller.drop_link();
         for _ in 0..3 {
             let e = tempo_audio::rotator::read_position(&addr).expect_err("the link is down");
-            assert!(e.to_string().contains("RPRT -6"), "{e}");
+            use std::io::ErrorKind::{ConnectionReset, UnexpectedEof};
+            let closed = matches!(e.kind(), UnexpectedEof | ConnectionReset);
+            assert!(closed || e.to_string().contains("RPRT -6"), "{e}");
         }
         // The process is alive and stuck. The supervisor starts a new one, which connects again.
         assert_eq!(
@@ -31347,6 +31529,139 @@ mod rotctld_supervisor_tests {
         );
         assert!(tempo_audio::rotator::read_position(&addr).is_ok());
         assert_eq!(controller.accepted(), 3);
+    }
+
+    #[test]
+    fn after_the_restart_no_move_goes_out_by_itself_and_stop_works() {
+        use tempo_audio::rotator::{asked_now, read_position, stop_twice, turn_by_hand};
+        if !rotctld_here() {
+            return;
+        }
+        let controller = NetworkController::start();
+        let port = daemon_port();
+        let mut st = station(port, 603);
+        st.rotator_port = format!("127.0.0.1:{}", controller.port);
+        st.rotator_baud = 9600;
+        let addr = format!("127.0.0.1:{port}");
+        let heard = || controller.heard.lock().expect("the commands").clone();
+        let moves = || heard().iter().filter(|c| c.starts_with('W')).count();
+        let mut owner = owner();
+        assert_eq!(sync_rotctld_owned(&mut owner, &st), RotctldSync::Started);
+        listening(port);
+        turn_by_hand(&addr, asked_now(), false, Some(200.0), None).expect("the link is up");
+        within_10_s("the turn never reached the rotator", || moves() == 1);
+
+        // The link goes with that turn under way, and the operator presses another one.
+        controller.drop_link();
+        turn_by_hand(&addr, asked_now(), false, Some(300.0), None).expect_err("the link is down");
+        for _ in 0..3 {
+            read_position(&addr).expect_err("the link is down");
+        }
+        assert_eq!(
+            rotctld_tick(&mut owner, &st, spawn_settled),
+            Some(RotctldSync::Started)
+        );
+        for _ in 0..3 {
+            read_position(&addr).expect("answering again");
+            assert_eq!(rotctld_tick(&mut owner, &st, spawn_settled), None);
+        }
+        assert_eq!(moves(), 1, "neither turn is sent again: {:?}", heard());
+        assert!(!heard().iter().any(|c| c == "S"), "{:?}", heard());
+        stop_twice(&addr, asked_now()).expect("STOP works again");
+        within_10_s("STOP never reached the rotator", || {
+            heard().last().is_some_and(|c| c == "S")
+        });
+        assert_eq!(moves(), 1, "{:?}", heard());
+    }
+
+    #[test]
+    fn pressing_only_turn_brings_a_network_rotator_back() {
+        use tempo_audio::rotator::{asked_now, read_position, turn_by_hand};
+        if !rotctld_here() {
+            return;
+        }
+        // No Rotor pane open. Each turn first asks `\dump_state`, which rotctld answers from
+        // memory with the link gone.
+        let controller = NetworkController::start();
+        let port = daemon_port();
+        let mut st = station(port, 603);
+        st.rotator_port = format!("127.0.0.1:{}", controller.port);
+        st.rotator_baud = 9600;
+        let addr = format!("127.0.0.1:{port}");
+        let mut owner = owner();
+        assert_eq!(sync_rotctld_owned(&mut owner, &st), RotctldSync::Started);
+        listening(port);
+        let turn = || turn_by_hand(&addr, asked_now(), false, Some(200.0), None);
+        turn().expect("the link is up");
+        controller.drop_link();
+        for _ in 0..3 {
+            turn().expect_err("the link is down");
+        }
+        assert_eq!(
+            rotctld_tick(&mut owner, &st, spawn_settled),
+            Some(RotctldSync::Started)
+        );
+        read_position(&addr).expect("answering again");
+    }
+
+    /// A rotctld that takes every connection and hangs up on its command, as 4.7.1 does once its
+    /// network link is gone, after three position reads from it. Its TCP port.
+    fn hangs_up_on_three_reads() -> u16 {
+        three_reads_from_one_that_says("")
+    }
+
+    /// The same, with `says` first: `RPRT -6` is what Hamlib up to 4.6.5 answers there.
+    fn three_reads_from_one_that_says(says: &'static str) -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let port = l.local_addr().expect("its port").port();
+        let addr = format!("127.0.0.1:{port}");
+        tempo_audio::rotator::forget_controller(&addr);
+        std::thread::spawn(move || {
+            use std::io::{BufRead, Write};
+            for mut s in l.incoming().take(6).flatten() {
+                let _ = std::io::BufReader::new(&s).read_line(&mut String::new());
+                let _ = s.write_all(says.as_bytes());
+            }
+        });
+        for _ in 0..3 {
+            tempo_audio::rotator::read_position(&addr).expect_err("no position");
+        }
+        port
+    }
+
+    #[test]
+    fn a_rotctld_that_hangs_up_on_every_command_is_restarted_whatever_hamlib_is_here() {
+        if !rotctld_here() {
+            return;
+        }
+        // The process is Hamlib's dummy; what answers on the port it is recorded with hangs up.
+        let hamlib = tempo_audio::rigctld_proc::spawn_rotctld(1, "", 9600, daemon_port());
+        let mut owner = owner();
+        let params = |tcp| (603, "192.168.1.50:4001".to_string(), 9600, tcp);
+        let tcp = hangs_up_on_three_reads();
+        owner.daemon = Some((RotDaemon::Hamlib(hamlib.expect("rotctld")), params(tcp)));
+        let st = station(daemon_port(), 1);
+        assert_eq!(
+            rotctld_tick(&mut owner, &st, spawn_settled),
+            Some(RotctldSync::Started)
+        );
+    }
+
+    #[test]
+    fn the_operators_own_rotctld_is_never_restarted() {
+        // The same three hang-ups from a rotctld Nexus did not start: External rotctld in Settings.
+        let addr = format!("127.0.0.1:{}", hangs_up_on_three_reads());
+        let mut st = station(daemon_port(), 603);
+        st.rotator_port = "192.168.1.50:4001".to_string();
+        st.rotator_host = addr.clone();
+        let mut owner = owner();
+        owner.external = Some(addr.clone());
+        let none = |_: u32, _: &str, _: u32, _: u16| -> std::io::Result<RotDaemon> {
+            panic!("nothing is started")
+        };
+        assert_eq!(tempo_audio::rotator::controller_streak(&addr), Some(3));
+        assert_eq!(rotctld_tick(&mut owner, &st, none), None);
+        assert!(owner.daemon.is_none());
     }
 
     /// A rotctld-compatible server, one command per connection as Nexus sends them: `p` and every
@@ -39365,6 +39680,8 @@ fn panel_default_inner(slug: &str) -> (f64, f64) {
         "spots" => (960.0, 660.0),
         // The Logbook: its toolbar on one line (English, from 1240 wide) over a screenful of contacts.
         "logbook" => (1280.0, 720.0),
+        // The contest calendar: the month beside the picked contest.
+        "calendar" => (1280.0, 720.0),
         "waterfall" => (900.0, 300.0), // a wide, short monitoring strip
         // The received-picture viewer. Opens big enough to show the widest raster Nexus
         // decodes (PD-290 is 800×616) at 1:1 with its details strip beside the picture,
@@ -39461,6 +39778,7 @@ async fn open_panel_window(
         "contestlog" => "Nexus — Contest logger".to_string(),
         "contestscreen" => "Nexus — Contest screen".to_string(),
         "pota" => "Nexus — POTA / SOTA".to_string(),
+        "calendar" => "Nexus — Contest Calendar".to_string(),
         "activation" => "Nexus — Activation".to_string(),
         "operatemap" => "Nexus — Map".to_string(),
         "waterfall" => "Nexus — Waterfall".to_string(),
@@ -41018,6 +41336,11 @@ struct SpotRow {
     spotter_conts: Vec<String>,
     /// #174: the DXCC entity of every voice, same order and rules — "spotted from France only".
     spotter_entities: Vec<String>,
+    /// #811: at least one voice for this spot is in the operator's own CQ zone, and in their own
+    /// ITU zone. Flags for the panel, with `spotter_local`'s rules: true where it cannot be judged,
+    /// and for a row with no voice.
+    spotter_in_my_cq_zone: bool,
+    spotter_in_my_itu_zone: bool,
     /// Set when this spot is a ONE-WAY transmission — an NCDXF/IARU beacon slot or a W1AW
     /// bulletin — and therefore not workable. The row is still shown (an audible beacon is
     /// real propagation evidence); the UI badges it and never paints a need colour on it.
@@ -41246,6 +41569,8 @@ fn program_spot_row(
         spotter_local: true,
         spotter_conts: Vec::new(),
         spotter_entities: Vec::new(),
+        spotter_in_my_cq_zone: true,
+        spotter_in_my_itu_zone: true,
         worked_ago_secs: None,
         worked_today_utc: false,
         worked_band: false,
@@ -41283,21 +41608,39 @@ fn click_tci_spot(
 
 /// #174: where the voices for one spot are — `(continent codes, DXCC entities)` of the spotter
 /// and then each corroborator, each list de-duplicated in first-seen order. A voice that does
-/// not resolve adds nothing. Uses `spotter_origin`, the resolver behind `spotter_local`, so the
-/// two answers about one spot can never disagree.
-fn spot_voice_origins(spotter: &str, corroborators: &[String]) -> (Vec<String>, Vec<String>) {
+/// not resolve adds nothing. Uses `spotter_place`, the resolver behind `spotter_local`, so the
+/// two answers about one spot can never disagree. With them, each voice's `(CQ, ITU)` zones.
+#[allow(clippy::type_complexity)]
+fn spot_voice_origins(
+    spotter: &str,
+    corroborators: &[String],
+) -> (Vec<String>, Vec<String>, Vec<(u8, u8)>) {
     let mut conts: Vec<String> = Vec::new();
     let mut entities: Vec<String> = Vec::new();
+    let mut zones: Vec<(u8, u8)> = Vec::new();
     let voices = std::iter::once(spotter).chain(corroborators.iter().map(String::as_str));
-    for (cont, entity) in voices.filter_map(propagation::needalert::spotter_origin) {
-        if !conts.iter().any(|c| c == cont) {
-            conts.push(cont.to_string());
+    for at in voices.filter_map(propagation::needalert::spotter_place) {
+        if !conts.iter().any(|c| c == at.cont) {
+            conts.push(at.cont.to_string());
         }
-        if !entities.iter().any(|e| e == entity) {
-            entities.push(entity.to_string());
+        if !entities.iter().any(|e| e == at.entity) {
+            entities.push(at.entity.to_string());
         }
+        zones.push((at.cq_zone, at.itu_zone));
     }
-    (conts, entities)
+    (conts, entities, zones)
+}
+
+/// My own `(CQ, ITU)` zones for the Spots panel's zone filters: the ones in Settings ▸ Contesting
+/// where set, else the ones my call is listed in; 0 for one neither gives.
+fn my_zones(settings: &tempo_app::settings::Settings) -> (u8, u8) {
+    let listed = propagation::needalert::spotter_place(&settings.mycall);
+    let (cq, itu) = listed.map_or((0, 0), |at| (at.cq_zone, at.itu_zone));
+    let own = |set: u32, listed: u8| u8::try_from(set).ok().filter(|z| *z != 0).unwrap_or(listed);
+    (
+        own(settings.contest_cq_zone, cq),
+        own(settings.contest_itu_zone, itu),
+    )
 }
 
 fn read_all_spots(
@@ -41374,6 +41717,7 @@ fn read_spots_with(
     let (
         class,
         my_call,
+        mine,
         roster_grids,
         b4_since,
         last_worked,
@@ -41398,6 +41742,7 @@ fn read_spots_with(
             .as_ref()
             .map(|e| e.settings().mycall.clone())
             .unwrap_or_default();
+        let mine = eng.as_ref().map_or((0, 0), |e| my_zones(e.settings()));
         let grids: std::collections::HashMap<String, String> = eng
             .as_ref()
             .map(|e| {
@@ -41471,6 +41816,7 @@ fn read_spots_with(
         (
             class,
             my_call,
+            mine,
             grids,
             b4_since,
             last_worked,
@@ -41540,8 +41886,11 @@ fn read_spots_with(
                     _ => OperatingMode::Digital,
                 },
             );
-            let (spotter_conts, spotter_entities) =
+            let (spotter_conts, spotter_entities, zones) =
                 spot_voice_origins(&cs.spotter, &cs.corroborators);
+            // Nobody reports hearing it (a FreeDV station): no voice to place, so never hidden.
+            let unheard = cs.spotter.is_empty() && fdv.is_some();
+            let (my_cq, my_itu) = mine;
             let last = last_worked.get(&cs.dx_call).copied();
             let (worked_ago_secs, worked_today_utc) =
                 spot_worked(last.filter(|&t| t >= b4_since), now);
@@ -41614,7 +41963,7 @@ fn read_spots_with(
                 licensed,
                 // A FreeDV station nobody reports hearing has no voice on any continent, and is
                 // never hidden for it, like a program's spot.
-                spotter_local: cs.spotter.is_empty() && fdv.is_some() || {
+                spotter_local: unheard || {
                     // Every voice for this spot, the spotter first — one on my continent is
                     // enough, exactly as on the Needed board.
                     let mut voices: Vec<&str> = vec![cs.spotter.as_str()];
@@ -41623,6 +41972,10 @@ fn read_spots_with(
                 },
                 spotter_conts,
                 spotter_entities,
+                spotter_in_my_cq_zone: unheard || my_cq == 0 || zones.iter().any(|z| z.0 == my_cq),
+                spotter_in_my_itu_zone: unheard
+                    || my_itu == 0
+                    || zones.iter().any(|z| z.1 == my_itu),
                 beacon: propagation::beacons::classify(&cs.dx_call, freq),
                 worked_ago_secs,
                 worked_today_utc,
@@ -52973,6 +53326,62 @@ mod upload_record_tests {
             );
         }
 
+        /// #814: what N3FJP is sent of a contact's park, over the wire, through the worker's own push.
+        #[test]
+        fn a_park_contact_reaches_n3fjp_with_its_park() {
+            let _one = one_at_a_time();
+            let n3fjp_port = free_port();
+            let n3fjp = listen(n3fjp_port);
+            let engine = engine(n3fjp_port);
+            let parks = tempo_core::pota::ParkIndex::parse_csv(
+                "reference,name\nUS-4567,Pepper State Park\nUS-9999,My Own Park\n",
+            );
+            let _ = crate::N3FJP_PARKS.set(std::sync::Arc::new(std::sync::Mutex::new(parks)));
+            let sent = |tags: &str| {
+                let rec = tempo_core::logbook::parse_adif(&format!(
+                    "<CALL:5>K1PRK<QSO_DATE:8>20261014<TIME_ON:6>120000<BAND:3>20m<MODE:2>CW{tags}<EOR>"
+                ))
+                .pop()
+                .unwrap();
+                let on = ConnectorToggles {
+                    qrz_on: false,
+                    clublog_on: false,
+                    eqsl_on: false,
+                    hrdlog_on: false,
+                    wrl_on: false,
+                    n3fjp_on: true,
+                    cloudlog_on: false,
+                };
+                let dto = crate::LoggedQso::from(rec.clone());
+                crate::auto_push_one(&engine, dto, &rec, on, legs::N3FJP, &mut |_| true);
+                arrived_next(&n3fjp).concat()
+            };
+            let named = "<fldComments>Pepper State Park, via Nexus</fldComments>";
+            let plain = "<fldComments>via Nexus</fldComments>";
+
+            let pota = sent("<SIG:4>POTA<SIG_INFO:7>US-4567");
+            assert!(pota.contains("<fldOther1>US-4567</fldOther1>"), "{pota}");
+            assert!(pota.contains(named), "{pota}");
+            // A two-fer: one park in the field, as SIG_INFO holds one.
+            let two = sent("<SIG:4>POTA<POTA_REF:15>US-4567,US-9999");
+            assert!(two.contains("<fldOther1>US-4567</fldOther1>"), "{two}");
+            assert!(two.contains(named), "{two}");
+            // WWFF has a number and no name list here.
+            let wwff = sent("<SIG:4>WWFF<SIG_INFO:9>KFF-4567A");
+            assert!(wwff.contains("<fldOther1>KFF-4567A</fldOther1>"), "{wwff}");
+            assert!(wwff.contains(plain), "{wwff}");
+            // No park of theirs: a summit, my own park, or nothing at all.
+            for none in [
+                "<SOTA_REF:10>W4C/CM-001",
+                "<MY_SIG:4>POTA<MY_SIG_INFO:7>US-9999",
+                "",
+            ] {
+                let line = sent(none);
+                assert!(!line.contains("fldOther1"), "{none}: {line}");
+                assert!(line.contains(plain), "{none}: {line}");
+            }
+        }
+
         /// Run `during` as each leg starts, until the test clears it.
         fn on_each_leg(during: impl FnMut(u8) + 'static) {
             crate::LEG_UNDER_WAY.with(|hook| *hook.borrow_mut() = Some(Box::new(during)));
@@ -54852,7 +55261,31 @@ mod n3fjp_operator_tests {
     }
 }
 
-fn n3fjp_push_qso_impl(dto: &LoggedQso, engine: &SharedEngine) -> Result<(), String> {
+/// The station's park list, for the names [`n3fjp_park`] sends. Set once at startup.
+static N3FJP_PARKS: std::sync::OnceLock<SharedParks> = std::sync::OnceLock::new();
+
+/// The park of the other station's that N3FJP is sent with a contact (#814): a POTA or WWFF one,
+/// or one with no program recorded, never a summit and never my own. Of a two-fer the first, as
+/// `SIG_INFO` names one. The park list holds POTA parks, so another program's has no name.
+fn n3fjp_park(ota: &tempo_core::logbook::Ota) -> Option<tempo_net::n3fjp::N3fjpPark> {
+    let program = ota.their_program.as_deref().unwrap_or("").trim();
+    if !["", "POTA", "WWFF"].contains(&program.to_ascii_uppercase().as_str()) {
+        return None;
+    }
+    let number = tempo_core::logbook::hot::park_refs(ota.their_ref.as_deref()?).next()?;
+    let name = N3FJP_PARKS
+        .get()
+        .and_then(|parks| parks.lock().ok()?.lookup(&number))
+        .map(|park| park.name)
+        .filter(|name| !name.trim().is_empty());
+    Some(tempo_net::n3fjp::N3fjpPark { number, name })
+}
+
+fn n3fjp_push_qso_impl(
+    dto: &LoggedQso,
+    rec: &tempo_core::logbook::QsoRecord,
+    engine: &SharedEngine,
+) -> Result<(), String> {
     let (host, port, mycall) = {
         let eng = engine_lock(engine);
         let s = eng.settings();
@@ -54885,6 +55318,7 @@ fn n3fjp_push_qso_impl(dto: &LoggedQso, engine: &SharedEngine) -> Result<(), Str
         // ordinary QSO into ACLog, which carries none.
         exchange: Vec::new(),
         serial_sent: None,
+        park: n3fjp_park(&rec.ota),
     };
     tempo_net::n3fjp::push_qso(&host, port, &push)
 }
@@ -57021,7 +57455,7 @@ fn auto_push_one(
         }
     }
     if n3fjp_on && owes(legs::N3FJP) {
-        let (part, ok, transient) = match n3fjp_push_qso_impl(&dto, engine) {
+        let (part, ok, transient) = match n3fjp_push_qso_impl(&dto, rec, engine) {
             Ok(()) => {
                 conn_log("N3FJP", "ok", format!("auto-forward {call}"));
                 ("N3FJP ✓".to_string(), true, false)
@@ -62736,6 +63170,7 @@ const LAUNCHER_PROBE: std::time::Duration = std::time::Duration::from_millis(400
 /// what the detached spawn was avoiding in the first place.
 #[cfg(target_os = "linux")]
 fn spawn_launcher(program: &str, args: &[&str], url: &str) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     let mut child = tempo_core::process::command(program)
         .args(args)
@@ -62743,6 +63178,8 @@ fn spawn_launcher(program: &str, args: &[&str], url: &str) -> Result<(), String>
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        // A signal meant for Nexus's terminal does not reach the browser.
+        .process_group(0)
         .spawn()
         .map_err(|e| format!("{program}: {e}"))?;
     let deadline = std::time::Instant::now() + LAUNCHER_PROBE;
@@ -62752,6 +63189,8 @@ fn spawn_launcher(program: &str, args: &[&str], url: &str) -> Result<(), String>
             Ok(Some(status)) => return Err(format!("{program} exited with {status}")),
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
+                    // Reaped when it does exit.
+                    std::thread::spawn(move || child.wait());
                     return Ok(());
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -62870,6 +63309,23 @@ fn open_url_checked(url: &str) -> Result<(), String> {
         }
     }
     Err(format!("no launcher opened it ({})", refusals.join("; ")))
+}
+
+/// Open a web page in the operator's browser, and say so when it did not open. On Linux the
+/// launcher's own verdict is read ([`open_url_checked`]), which takes up to [`LAUNCHER_PROBE`]:
+/// call it from an `async` command. Windows and macOS report a real error through the plugin.
+fn open_web_page(app: &tauri::AppHandle, url: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let result = {
+        let _ = app;
+        open_url_checked(&url)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let result = open_on_host(app, url);
+    if let Err(e) = &result {
+        tempo_core::applog::warn("browser", &format!("a web page did not open: {e}"));
+    }
+    result
 }
 
 /// Open the download page (GitHub Releases) in the operator's default browser: with the `version`
@@ -63055,10 +63511,10 @@ fn qrz_url(call: &str) -> Option<String> {
 
 /// Open a station's QRZ.com profile in the operator's default browser (the roster /
 /// logbook "who is this?" affordance).
-#[tauri::command]
+#[tauri::command(async)]
 fn open_qrz_page(app: tauri::AppHandle, call: String) -> Result<(), String> {
     let url = qrz_url(&call).ok_or("no callsign")?;
-    open_on_host(&app, url)
+    open_web_page(&app, url)
 }
 
 /// The native title bar's theme, from the operator's theme pick: `"light"`, `"dark"`, or
@@ -63103,10 +63559,10 @@ fn dxped_page_url(call: &str, url: Option<&str>) -> Option<String> {
 
 /// Open a DXpedition's webpage — the calendar's "tell me more about this
 /// operation" affordance.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_dxped_page(app: tauri::AppHandle, call: String, url: Option<String>) -> Result<(), String> {
     let target = dxped_page_url(&call, url.as_deref()).ok_or("no page to open")?;
-    open_on_host(&app, target)
+    open_web_page(&app, target)
 }
 
 /// Fire an OS notification (Pounce's "new one" alert). Routed through Rust — the
@@ -63148,7 +63604,7 @@ fn os_notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), S
 /// Rust commands, like [`open_qrz_page`], rather than widen the webview's ACL). The scheme
 /// is validated HERE, same principle as [`dxped_page_url`]: this is the trust boundary that
 /// hands a UI-supplied string (some of it third-party feed data) to the operator's browser.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
     if !(lower.starts_with("http://") || lower.starts_with("https://"))
@@ -63156,7 +63612,7 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     {
         return Err("not an http(s) URL".to_string());
     }
-    open_on_host(&app, url)
+    open_web_page(&app, url)
 }
 
 /// Open the system's own sound settings, for the button under the receive level: Nexus opens the
@@ -64664,6 +65120,7 @@ pub fn run() {
     // Local park directory — load the cached CSV (if any) so offline search works from launch.
     let parks: SharedParks = Arc::new(Mutex::new(tempo_core::pota::ParkIndex::default()));
     load_parks_cache(&parks);
+    let _ = N3FJP_PARKS.set(parks.clone());
     // Seed the imported hunted-parks worked-set (POTA "Hunted Parks.CSV") so new-park flags
     // are right from launch — including CW hunts the log can't know about.
     load_hunted_parks_cache(&engine);
@@ -67521,6 +67978,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_fd_ruleset,
         preview_fd_ruleset,
         contest_windows,
+        contest_calendar_between,
         list_contests,
         contest_domains,
         list_custom_contests,
@@ -68549,13 +69007,13 @@ mod tests {
     #[test]
     fn a_spots_voices_resolve_to_deduplicated_continents_and_countries() {
         let corroborators = ["F5ABC", "DK1ABC-#", "???", "W3LPL-#"].map(str::to_string);
-        let (conts, entities) = super::spot_voice_origins("DL8LAS", &corroborators);
+        let (conts, entities, _) = super::spot_voice_origins("DL8LAS", &corroborators);
         assert_eq!(conts, ["EU", "NA"]);
         assert_eq!(
             entities,
             ["Fed. Rep. of Germany", "France", "United States"]
         );
-        let (conts, entities) = super::spot_voice_origins("???", &[]);
+        let (conts, entities, _) = super::spot_voice_origins("???", &[]);
         assert!(conts.is_empty() && entities.is_empty());
     }
 
@@ -71011,6 +71469,43 @@ mod tests {
         }
     }
 
+    /// ⭐ The Calendar screen's answer: both kinds of contest in one list, told apart, each run once,
+    /// the first weekend of January 2027 as the sponsors have it.
+    #[test]
+    fn the_calendar_answers_both_kinds_of_contest() {
+        // 2027-01-02 00:00 to 2027-01-08 00:00 UTC.
+        let (from, to) = (1_798_848_000, 1_799_366_400);
+        let got = super::contest_calendar_between(from, to);
+        let contest = |id: &str| got.contests.iter().find(|c| c.id == id).unwrap();
+        let runs = |id: &str| {
+            let of = got.runs.iter().filter(|r| r.id == id);
+            of.map(|r| (r.start_unix, r.end_unix, r.published))
+                .collect::<Vec<_>>()
+        };
+        let sat_1800 = from + 18 * 3600;
+        let roundup = contest("arrlrtty");
+        assert!(roundup.logged && roundup.url.starts_with("https://"));
+        assert_eq!(roundup.name, "ARRL RTTY Roundup");
+        assert_eq!(runs("arrlrtty"), [(sat_1800, sat_1800 + 30 * 3600, false)]);
+        let kids = contest("arrl_kids_day_jan");
+        assert!(!kids.logged && !kids.quote.is_empty() && !kids.read.is_empty());
+        assert_eq!(runs("arrl_kids_day_jan").len(), 1);
+        // A weekly test is one contest with each of its sessions.
+        assert_eq!(runs("cwt").len(), 4);
+        assert_eq!(got.contests.iter().filter(|c| c.id == "cwt").count(), 1);
+        for r in &got.runs {
+            assert!(r.start_unix < to && r.end_unix > from, "{}", r.id);
+            contest(&r.id);
+        }
+        // A VHF contest says its bands, though its rules name them only by their points.
+        let all = super::contest_calendar_between(from, from + 365 * 86_400);
+        let vhf = all.contests.iter().find(|c| c.id == "arrlvhf_jan").unwrap();
+        assert!(vhf.bands.iter().any(|b| b == "2m") && !vhf.bands.iter().any(|b| b == "10m"));
+        // However far it is asked, the answer covers at most 400 days.
+        let far = super::contest_calendar_between(from, u64::MAX);
+        assert!(far.runs.iter().all(|r| r.start_unix < from + 400 * 86_400));
+    }
+
     /// ⭐ An operator's own contest is listed with its window, as every rules-data contest is.
     #[test]
     fn contest_windows_lists_a_custom_contest() {
@@ -71995,6 +72490,33 @@ mod tests {
             super::spawn_launcher("nexus-no-such-launcher-exists", &[], url).is_err(),
             "a launcher that is not installed is not a success either"
         );
+    }
+
+    /// #835: a click on QRZ opened nothing and said nothing, because on Linux the launcher's
+    /// refusal was never read. Every command that opens a web page reads it. Source-scanned:
+    /// under test is which opener the commands call, and a real call would start a browser.
+    #[test]
+    fn every_command_that_opens_a_web_page_says_when_it_did_not() {
+        let src = include_str!("lib.rs");
+        for sig in [
+            "fn open_qrz_page(",
+            "fn open_dxped_page(",
+            "fn open_external_url(",
+        ] {
+            let at = src
+                .find(&format!("\n{sig}"))
+                .unwrap_or_else(|| panic!("{sig} is defined"));
+            let body = &src[at..at + src[at..].find("\n}\n").expect("its end")];
+            assert!(body.contains("open_web_page(&app, "), "{sig}");
+            // The verdict takes up to LAUNCHER_PROBE, which the window's own thread must not wait.
+            assert!(
+                src[..at].ends_with("#[tauri::command(async)]"),
+                "{sig} runs off the UI thread"
+            );
+        }
+        let at = src.find("\nfn open_web_page").expect("the opener");
+        let body = &src[at..at + src[at..].find("\n}\n").expect("its end")];
+        assert!(body.contains("open_url_checked("));
     }
 
     /// The roster's State-or-Province column and the log record's ADIF `STATE` both come from
@@ -75188,6 +75710,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -75264,6 +75787,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: true,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -75341,6 +75865,7 @@ mod tests {
             presence: tempo_app::dto::Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,
@@ -88298,6 +88823,63 @@ mod tests {
         let k1abc = rows.iter().find(|r| r.call == "K1ABC").expect("K1ABC row");
         assert_eq!(k1abc.worked_ago_secs, None, "control: never worked");
         assert!(!k1abc.worked_today_utc);
+    }
+
+    /// #811: a spot says whether anyone in my CQ zone, and in my ITU zone, reported it: the spotter or
+    /// another voice. My zones are the ones I set, else my call's; unknown ones hide nothing.
+    #[test]
+    fn a_spot_says_whether_my_own_zones_heard_it() {
+        use tempo_net::cluster::{ClusterSpot, SpotBuffer};
+        let flags = |mycall: &str, cq: u32, itu: u32| {
+            let mut e = tempo_app::engine::Engine::new(mycall, "EN52", 0);
+            let mut s = e.settings().clone();
+            (s.contest_cq_zone, s.contest_itu_zone) = (cq, itu);
+            e.apply_settings(s);
+            let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+            let mut buf = SpotBuffer::new(100);
+            // CQ 5 / ITU 8, CQ 4 / ITU 7, and CQ 14 / ITU 28 with CQ 4 / ITU 8 beside it.
+            for (call, spotter, others) in [
+                ("K1ONE", "W3LPL-#", vec![]),
+                ("K1TWO", "K0ABC", vec![]),
+                ("K1TRE", "DL8LAS", vec!["W9ABC-#".to_string()]),
+                ("K1FAR", "JA1ABC", vec![]),
+            ] {
+                buf.push(ClusterSpot {
+                    spotter: spotter.into(),
+                    dx_call: call.into(),
+                    freq_khz: 14_025.0,
+                    comment: String::new(),
+                    time_utc: None,
+                    received_unix: 0,
+                    corroborators: others,
+                    rbn: false,
+                });
+            }
+            let spots: crate::SharedSpots = std::sync::Arc::new(std::sync::Mutex::new(buf));
+            let rows = crate::read_spots_with(&spots, &[], &engine, false, &|| None).expect("rows");
+            ["K1ONE", "K1TWO", "K1TRE", "K1FAR"].map(|call| {
+                let r = rows.iter().find(|r| r.call == call).expect("row");
+                (r.spotter_in_my_cq_zone, r.spotter_in_my_itu_zone)
+            })
+        };
+        let (yes, no) = (true, false);
+        // W9 is CQ 4, ITU 8.
+        assert_eq!(
+            flags("W9XYZ", 0, 0),
+            [(no, yes), (yes, no), (yes, yes), (no, no)]
+        );
+        // The zones I set win over my call's: a W9 living in Japan.
+        assert_eq!(
+            flags("W9XYZ", 25, 45),
+            [(no, no), (no, no), (no, no), (yes, yes)]
+        );
+        // One set, the other from the call.
+        assert_eq!(
+            flags("W9XYZ", 5, 0),
+            [(yes, yes), (no, no), (no, yes), (no, no)]
+        );
+        // No zone known: nothing is called far.
+        assert_eq!(flags("", 0, 0), [(yes, yes); 4]);
     }
 
     /// A station last worked before the B4 cutoff reads as not worked, so no period beside Hide

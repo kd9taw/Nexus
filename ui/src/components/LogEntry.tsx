@@ -48,6 +48,7 @@ import { CALL_HISTORY_SOURCE, SCP_SOURCE, useCallHistory, useScpList } from '../
 import { scpLine } from '../features/scp'
 import { callCardTrigger } from './CallCard'
 import { applyFill, contestLogFill, EMPTY_FILL, historyFill, loggedQthFill, offerFill, typedIn, type FillSource, type FillState } from '../features/callHistoryFill'
+import { classKnown, classLetters } from '../features/fieldDayExchange'
 import { fdFieldOk, fdSlotValue, fdVerdict, receivedCaption, slotCaption, slotTitle } from '../features/contestSlots'
 import { locationWarningText } from '../features/contestLocation'
 import { contestUnsavedText } from '../features/contestUnsaved'
@@ -61,7 +62,7 @@ import { esmPress, type EsmCaret, type EsmRole, type EsmStrip } from '../feature
 import { ENTRY_CHANGED, ENTRY_LOGGED, useSharedEntry, type StripContent } from '../features/contestEntryShare'
 import type { EsmHost } from '../features/esmHost'
 import { esmRefusalText, esmStepName } from '../features/esmWords'
-import { contestRoleWords, isFieldDay } from '../fdEvent'
+import { contestName, contestRoleWords, isFieldDay } from '../fdEvent'
 import { azimuthLabel, azimuthTo, isValidLoggedGrid } from '../grid'
 import { baseCall, sameCall } from '../callsign'
 import { placeCode, placeName } from '../features/otaStates'
@@ -69,7 +70,7 @@ import { RecallPanel } from './RecallPanel'
 import { ContestScoreChip } from './ContestScoreChip'
 import { pushToast, withErrorToast } from '../toast'
 import { isStreamInput } from '../remote-native/stream-input'
-import { normaliseTyped, oneLineTyped, upperTyped } from '../typedInput'
+import { latinOfKey, normaliseTyped, oneLineTyped, upperTyped } from '../typedInput'
 import { IotaPrefillField, iotaInvalid, iotaToLog, useIotaIslandPick, useIotaPrefill } from './Iota'
 import { withIotaIsland } from '../features/iotaGroups'
 import { useQsyWipe } from '../features/qsyWipe'
@@ -377,6 +378,9 @@ interface Props {
    * never filled straight back, which is what keeps a keystroke typed during the round trip.
    */
   onCallChange?: (call: string) => void
+  /** That field's call is TRANSMITTED (a macro's His Call in CW, RTTY and PSK), so the Call box holds exactly what
+   *  was typed: no Latin letter for a key of another keyboard layout (`latinOfKey`). */
+  callIsSent?: boolean
   /**
    * The call this strip would log, trimmed and uppercased, for the Rotor box beside its cockpit
    * (the bearing to it, and Point). Reported however the call got there, a fill included, once it
@@ -589,6 +593,7 @@ export function LogEntry({
   logOffsetHz,
   startedAt,
   onCallChange,
+  callIsSent = false,
   onEntryCall,
   onCallTyped,
   onMacroFields,
@@ -2390,8 +2395,11 @@ export function LogEntry({
   //
   // A QSO party's QTH box is judged by the call's country too (`logEntity`): from a station in the
   // USA or Canada a value must be on the contest's lists, where a DX station may send its country.
-  const fdBadField = fdReceives.find((f) => !fdFieldOk(f, fdValue(f), fdLineDomain(f), logEntity))
+  const fdBadField = fdReceives.find((f) => !fdFieldOk(f, fdValue(f), fdLineDomain(f), logEntity, fieldDay?.event))
   const fdExchangeOk = fdBadField === undefined
+  // A class this Field Day does not have (3A in winter) is usually a slip, but it is what the other
+  // station sends: said under the boxes, never a refusal.
+  const fdOddClass = fdReceives.find((f) => f.key === 'CLASS' && !classKnown(fieldDay?.event, fdValue(f)))
 
   // GRID GATE. A blank grid is normal and logs fine — most HF contacts have none.
   // A grid that is NOT a Maidenhead locator is refused at the commit, the same
@@ -2871,6 +2879,8 @@ export function LogEntry({
     }
   }
 
+  // The key going down in the Call box, when its layout types another script: what it types, and the letter meant.
+  const otherScriptKey = useRef<{ typed: string; latin: string } | null>(null)
   // Enter in the CALL field: on a fresh call (not yet enriched, no name typed) do the QRZ lookup
   // first — like Tab — so a single Enter pulls the callbook; once enriched, Enter logs as usual.
   const onCallEnter = (e: React.KeyboardEvent) => {
@@ -3072,7 +3082,7 @@ export function LogEntry({
    *  new call in S&P send the exchange and log the last station's. */
   const esmGiven = (f: ContestFieldSpec): boolean => {
     const v = fdValue(f)
-    if (!fdFieldOk(f, v, fdLineDomain(f), logEntity)) return false
+    if (!fdFieldOk(f, v, fdLineDomain(f), logEntity, fieldDay?.event)) return false
     const fill = fillRef.current
     return (
       fill.typed[f.key] === true ||
@@ -3727,6 +3737,16 @@ export function LogEntry({
             {fdLineDupes && t('logEntry.countyLine.dupeFor', { counties: countyList(fdLineCounties((d) => d === 'club')) })}
           </div>
         )}
+        {/* One line at a time here: whatever stops the log, or a dupe, speaks first. */}
+        {slotFree && logCall.trim() !== '' && fdExchangeOk && fdOddClass && !fdOwnDupe && !fdClubDupe && (
+          <div className="le-fd-hint" role="status">
+            {t('logEntry.fd.oddClass', {
+              contest: contestName(fieldDay?.event || 'arrlfd'),
+              value: fdValue(fdOddClass).trim().toUpperCase(),
+              letters: classLetters(fieldDay?.event || 'arrlfd'),
+            })}
+          </div>
+        )}
         {slotFree && wveMissingQth && (
           <div className="le-fd-hint" role="status">
             {t('logEntry.contest.qthMissing', { call: fdTypedCall })}
@@ -3817,7 +3837,10 @@ export function LogEntry({
           value={logCall}
           onChange={(e) => {
             humanCallEditRef.current = true
-            const next = upperTyped(e.target)
+            const other = (e.nativeEvent as InputEvent).isComposing ? null : otherScriptKey.current
+            const next = normaliseTyped(e.target, (s) =>
+              (other ? s.split(other.typed).join(other.latin) : s).toUpperCase(),
+            )
             // #383: a park the operator typed follows the call as they type it. Typed before any
             // call, it belongs to the first call typed after it; typed mid-call, to the call being
             // finished. Only a keystroke here moves it, so a clicked spot is a new station.
@@ -3828,7 +3851,11 @@ export function LogEntry({
             setLogCall(next)
           }}
           onBlur={onCallBlur}
-          onKeyDown={onCallEnter}
+          onKeyDown={(e) => {
+            const latin = callIsSent ? null : latinOfKey(e.nativeEvent)
+            otherScriptKey.current = latin ? { typed: e.key, latin } : null
+            onCallEnter(e)
+          }}
           placeholder={t('logEntry.call.placeholder')}
           autoComplete="off"
           spellCheck={false}

@@ -36,7 +36,7 @@ export function closedText(log: readonly FieldDayQso[], whenUnix: number): strin
 }
 
 /** The modes on the air the form offers besides the contact's own — ADIF mode names, tokens. */
-export const EDIT_MODES = ['CW', 'USB', 'LSB', 'FM', 'AM', 'RTTY', 'FT8', 'FT4'] as const
+export const EDIT_MODES = ['CW', 'USB', 'LSB', 'FM', 'AM', 'RTTY', 'FT8', 'FT4', 'SSTV'] as const
 
 /** What the form holds: the call, each received slot's box by slot id, the band, and the mode
  *  picked (`''` keeps the contact's). */
@@ -85,13 +85,14 @@ export function bandOptions(q: FieldDayQso | undefined, bands: readonly string[]
  *  refuse to log, in the order the boxes are shown and named as they are captioned for `role`,
  *  and a county line given another number of counties than the contact has. `entity` is the
  *  country file's answer for the form's call, which the strip's rule for a QSO party's QTH box
- *  reads. */
+ *  reads, and `event` the session's contest, whose sections beside the list a Field Day's box takes. */
 export function editOf(
   form: EditForm,
   rows: readonly FieldDayQso[],
   receives: readonly ContestFieldSpec[],
   role?: string,
   entity?: string | null,
+  event?: string,
 ): { edit: ContestContactEdit } | { why: string } {
   const call = form.call.replace(/\s+/g, '').toUpperCase()
   if (call === '') return { why: t('contest.edit.needCall') }
@@ -100,7 +101,7 @@ export function editOf(
   for (const f of receives) {
     const raw = form.fields[f.key] ?? ''
     const domain = countyLineDomain(f.domains)
-    if (!fdFieldOk(f, raw, domain, entity)) return { why: fdVerdict(f, raw, domain, role) }
+    if (!fdFieldOk(f, raw, domain, entity, event)) return { why: fdVerdict(f, raw, domain, role) }
     const value = fdSlotValue(f, raw, domain)
     if (domain && isCountyLine(value)) {
       const read = readCountyLine(domain, value)

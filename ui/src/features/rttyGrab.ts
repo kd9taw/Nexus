@@ -1,5 +1,6 @@
 // THE RTTY GRAB — double-click a word in Decoded text and it lands where it belongs: a callsign
-// in the Call box and the log strip, and (inside a contest) a zone or a QTH in the exchange.
+// in the Call box and the log strip, and (inside a contest) a zone, a QTH or a Field Day class in
+// the exchange.
 // This is the pure half: a string, an offset into it, and a verdict. The DOM half — which
 // character the pointer is over — lives in the cockpit, because it needs a real layout.
 //
@@ -153,14 +154,28 @@ export interface GrabContext {
    * double-clicked, callsigns included, a QTH. A grab fills only what can be recognised.
    */
   knownCode?: (domain: string | undefined, value: string) => boolean
+  /** Is `value` a class as sent in the running contest (`fdEvent.isFdClass`: the two Field Days)?
+   *  The session says only that its CLASS slot is a pattern, not which one. */
+  isClass?: (value: string) => boolean
 }
+
+/** The bands a two-figure class ending in M (Winter Field Day's mobile) reads as. */
+const BAND_LIKE = /^([1-468]0|1[257])M$/
 
 /** Classify one token. `null` is "not something the grab fills" — the caller does nothing and
  *  says nothing. */
 export function classifyGrab(raw: string, ctx: GrabContext = {}): GrabResult | null {
   const t = clean(raw)
-  if (!t || KEYWORDS.has(t) || isRst(t)) return null
+  if (!t || KEYWORDS.has(t)) return null
   const slots = ctx.slots ?? []
+  // A FIELD DAY CLASS, before the report: 12O also reads as 129 on the letters plane. Nobody gives a
+  // report that starts with 1 or 2 here, so from 3 up the word is the report (59O is 599), and a band (40M) is
+  // left to the operator. Figures as printed only: EA for 3A is two letters that could be anything.
+  const cls = slots.find((s) => s.key === 'CLASS')
+  if (cls && ctx.isClass?.(t) && !BAND_LIKE.test(t) && !(isRst(t) && t[0] >= '3')) {
+    return { kind: 'exchange', slot: cls.key, value: t }
+  }
+  if (isRst(t)) return null
   const n = slots.length > 0 ? numberOf(t) : null
   const digits = /^[0-9]+$/.test(t)
   // A number fills a numeric slot only when EXACTLY ONE of them accepts it: two slots that

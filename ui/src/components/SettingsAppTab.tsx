@@ -212,7 +212,7 @@ export function SettingsFeatures({
                 toggle: what the Contest screen reveals is driven by the Contest mode switch
                 (settings.fdActive), and that switch lives on the Contest screen and on the
                 Contesting tab only, so it has no row here — and a category with no row left
-                (Contesting) shows no group. */}
+                shows no group. */}
             {FEATURE_CATEGORY_ORDER.map((cat) => {
               // A `hidden` feature (Mail, hidden until it works: useFeatures) has no switch either,
               // unless this launch was started with NEXUS_MAIL_DEV=1.

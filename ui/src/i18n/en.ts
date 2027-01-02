@@ -2994,6 +2994,8 @@ export const EN = {
   'logEntry.fd.needClass': 'Enter their Field Day class to log.',
   'logEntry.fd.badSection':
     'Section "{{section}}" isn\'t a known ARRL/RAC section — required to log.',
+  // Under the log line's boxes: the OTHER station's class is none this Field Day has. It warns only.
+  'logEntry.fd.oddClass': '{{contest}} has no class {{value}} ({{letters}}). Check it; you can still log it.',
   'logEntry.fd.logged': 'Logged {{call}} {{exchange}} ({{mode}})',
   'logEntry.fd.failed': 'FD log failed',
   // ⭐ FOUR OWN-DUPE SENTENCES, ONE PER SHAPE OF `DupeRule`. `contestDupe` applies exactly
@@ -5066,6 +5068,9 @@ export const EN = {
   'spots.filter.local.hidden': 'Heard on my continent · {{count}} hidden',
   'spots.filter.local.title':
     'Show only spots someone on your continent actually heard. A station reported solely from another continent says nothing about a path from your station — the same test the Needed board uses. Turn it off for the worldwide cluster feed.',
+  'spots.filter.zone.label': 'Heard in my {{zone}} zone',
+  'spots.filter.zone.hidden': 'Heard in my {{zone}} zone · {{count}} hidden',
+  'spots.filter.zone.title': "Show only spots someone in your own {{zone}} zone heard. Your zone is the one set in Settings ▸ Contests, or the one your callsign gives. A spotter's zone comes from its callsign, so one away from home can be placed wrong.",
   'spots.filter.privileges.label': 'My privileges',
   'spots.filter.privileges.title':
     'Show only spots you may transmit to under your license class (Settings ▸ You). Open class sees everything either way.',
@@ -5101,6 +5106,15 @@ export const EN = {
   'spots.column.comment': 'Comment',
   'spots.empty.filtered': 'No spots match the current filters — clear to see all.',
   'spots.empty': 'No spots yet — cluster/RBN spots appear here as they arrive.',
+  // The rows in countries hidden in Band Activity, while "Spots too" is on there: the note in the head, as
+  // `myBands.rows.*` says it of hidden bands. `{{count}}` is a row count.
+  'spots.hiddenCountries.note': '{{count}} in hidden countries',
+  'spots.hiddenCountries.show.title':
+    'Not shown: these are in countries you hide under Countries in Band Activity, where Spots too is on. Click to show them here.',
+  'spots.hiddenCountries.hide.title':
+    'Shown for now: these are in countries you hide under Countries in Band Activity, where Spots too is on. Click to hide them again.',
+  'spots.empty.countries':
+    'Everything left is in countries you have hidden. Click the count above to see it.',
   'spots.empty.worked': {
     one: '1 spot is hidden because you worked that station — turn Hide worked off to see it.',
     other:
@@ -5350,6 +5364,10 @@ export const EN = {
   // Under that tick, whether it is on or off (#822).
   'hideCountries.hideNeeded.hint':
     'New countries and new band slots then stay hidden too, here and in the Call Roster. A station calling you, the one you are working and a call whose country is unknown still show.',
+  // "Spots too" (operator, 2026-12-30): the same list on the Spots board, by its own switch.
+  'hideCountries.spotsToo': 'Spots too',
+  'hideCountries.spotsToo.hint':
+    'The Spots board then hides the same stations and says how many. Needed, the alerts and the maps still show them.',
   // In the picker while no country and no continent is ticked.
   'hideCountries.none': 'Nothing is hidden yet',
   'hideCountries.note.hideNeeded': 'A view filter only — decoding, logging and alerts are untouched.',
@@ -6559,7 +6577,7 @@ export const EN = {
   // The exports. Cabrillo and ADIF are the file formats' own names and stay in the sentence.
   'fieldDay.export.busy': 'Exporting…',
   'fieldDay.export.cabrillo.label': 'Export Cabrillo',
-  'fieldDay.export.cabrillo.title': 'Export the {{contest}} log as Cabrillo (.cbr), for submission to the sponsor',
+  'fieldDay.export.cabrillo.title': 'Export the {{contest}} log as Cabrillo (.{{ext}}), for submission to the sponsor',
   'fieldDay.export.adif.label': 'Export ADIF',
   'fieldDay.export.adif.title': 'Export the {{contest}} log as ADIF (.adi)',
   'fieldDay.export.summary.label': 'Summary',
@@ -6750,6 +6768,9 @@ export const EN = {
   'fieldDay.mode.needs.one': 'The station cannot enter {{contest}} until your {{field}} is set.',
   'fieldDay.mode.needs.two':
     'The station cannot enter {{contest}} until your {{first}} and {{second}} are set.',
+  // A class of yours the picked Field Day does not have, in the setup and in Settings. `{{letters}}`
+  // are the event's own class letters, invariant, as `{{value}}` is what was typed.
+  'fieldDay.class.unknown': '{{contest}} has no class {{value}}. Your class is the number of transmitters and one of these letters: {{letters}}.',
   'fieldDay.mode.needs.open': 'Open in Settings',
   // The Cabrillo lines the sponsor requires and the entry has left out (`cabrilloMissing`), named
   // before the export. {{lines}} is the list, each the Settings control that fills it and the
@@ -6851,6 +6872,14 @@ export const EN = {
     one: "{{count}} contact was logged on another call than the club's, so it stays in this laptop's own log and is not sent to the club.",
     other: "{{count}} contacts were logged on another call than the club's, so they stay in this laptop's own log and are not sent to the club.",
   },
+  // A laptop in a Field Day club set to another class or section than its host: "3O WI" and "1H WI"
+  // are what goes on the air. Then how many contacts here were sent with another one, and the button.
+  'fieldDay.club.link.otherExchange': 'The club is {{club}}, this computer is set to {{mine}}.',
+  'fieldDay.club.link.otherExchange.logged': {
+    one: '{{count}} contact logged on this computer was sent with another class or section. It stays as it was sent.',
+    other: '{{count}} contacts logged on this computer were sent with another class or section. They stay as they were sent.',
+  },
+  'fieldDay.club.link.otherExchange.take': 'Use {{club}}',
   // A joined laptop's link in the host board's words, with when it last heard the host
   // (`fieldDay.club.heard.*`); Reconnecting and Lost name the address it is trying.
   'fieldDay.club.link.heard': 'Connected to the host, heard {{ago}}.',
@@ -10879,8 +10908,11 @@ export const EN = {
   'settings.digital.clockCheck.label': 'Clock check (NTP)',
   'settings.digital.clockCheck.hint':
     'Measure your PC clock against public NTP servers and CORRECT for it: TempoFast/TempoDeep are slot-timed to UTC, and Nexus shifts its own transmit and decode windows by the measured offset so they land on the true UTC grid even when the clock is off. The top bar shows what is being applied. Turn off for fully-offline operation (no network calls) — the last measurement then keeps steering until it ages out.',
-  'settings.digital.stationPowerWithAmp.label': "An amplifier Nexus can't read is inline: log my Station power",
-  'settings.digital.stationPowerWithAmp.hint': "For this radio. Nexus logs the power the radio measures, and behind an amplifier it can't read (an Icom IC-PW2, say) that is only the radio's drive. Turn this on and contacts log the Station power above instead. Logging only: your power and keying are unchanged.",
+  'settings.digital.stationPowerWithAmp.label': 'Power logged with each contact',
+  'settings.digital.stationPowerWithAmp.hint': "For this radio. The measured power is the highest your last over showed, so on SSB it goes up and down with your voice, and behind an amplifier Nexus can't read (an Icom IC-PW2, say) it is only the radio's drive. Pick My Station power and contacts log the Station power above instead; while that box is blank they log the measured power. Logging only: your power and keying are unchanged.",
+  'settings.digital.loggedPower.measured': 'Measured',
+  'settings.digital.loggedPower.station': 'My Station power',
+  'settings.digital.loggedPower.noStation': 'Until you enter your Station power above, the measured power is logged.',
   'settings.digital.stationPower.label': 'Station power (W)',
   'settings.digital.stationPower.hint':
     'Your transmit power in watts — logged on every contact as its power (ADIF TX_PWR), and unlocks the Journey miles-per-watt & QRP feats. Leave blank if unknown.',
@@ -13315,6 +13347,8 @@ export const EN = {
   'tempo.messages.empty': 'No messages yet — say hello.',
   'tempo.composer.quickReplies.aria': 'Quick replies',
   'tempo.composer.fdExchange.title': 'Send your Winter Field Day exchange (class + section)',
+  'contest.exchange.fillMessage': 'Put your contest exchange, {{exchange}}, in the message. Nothing is sent.',
+  'contest.exchange.fillPicture': 'Put your contest exchange, {{exchange}}, on the picture as text. Nothing is sent.',
   'tempo.composer.placeholder.broadcast': 'Broadcast to all (DE {{call}}…)',
   'tempo.composer.placeholder.direct': 'Message {{peer}}…',
   'tempo.composer.aria.broadcast': 'Broadcast to all on frequency',
@@ -14198,6 +14232,8 @@ export const EN = {
   'operate.row.ignored.title': 'Ignored this session (Alt-double-click to restore)',
   'operate.b4.sameBand': 'Worked before on this band',
   'operate.b4.otherBand': 'Worked before (another band)',
+  'operate.b4.sameBand.last': 'Worked before on this band, last on {{date}} ({{band}} {{mode}})',
+  'operate.b4.otherBand.last': 'Worked before, last on {{date}} ({{band}} {{mode}})',
 
   // ── Operate ▸ the WSJT-X Tx1–Tx6 message machine ────────────────────────────────────
   // The six rows are named `Tx 1`…`Tx 6` in the code — WSJT-X's own slot names, and the
@@ -18181,6 +18217,69 @@ export const EN = {
     'Program your radios — local repeaters to a channel list: CHIRP CSV, rig memories, or tune-now.',
   'features.card.label': 'Report card',
   'features.card.oneLine': 'How strongly your station is heard and how well it hears, from the Open Spotting Network.',
+  // The contest calendar (components/CalendarView, CalendarReminder).
+  'features.calendar.label': 'Calendar',
+  'features.calendar.oneLine': 'Which contests are on now and next, and the setup for those Nexus logs.',
+  'nav.calendar.label': 'Calendar',
+  'nav.calendar.title': 'Calendar — which contests are on now and which come next',
+  'calendar.title': 'Contest calendar',
+  'calendar.sub': '{{day}} UTC · {{count}} on the air now',
+  'calendar.view.aria': 'List or month',
+  'calendar.view.list': 'List',
+  'calendar.view.month': 'Month',
+  'calendar.popOut.label': '⧉ Pop out',
+  'calendar.popOut.title': 'Open the contest calendar in its own window',
+  'calendar.filter.aria': 'Which contests to show',
+  'calendar.filter.all': 'All',
+  'calendar.filter.starred': '★ Starred',
+  'calendar.filter.phone': 'Phone',
+  'calendar.filter.digital': 'Digital',
+  'calendar.filter.vhf': 'VHF and up',
+  'calendar.filter.short': 'Short tests',
+  'calendar.filter.short.title': 'Contests under four hours, such as the weekly CW tests. One that is on the air now is always listed.',
+  'calendar.group.next': 'Starting in the next 24 hours',
+  'calendar.busy': 'why the bands are busy: {{modes}}',
+  'calendar.until': 'until {{when}}',
+  'calendar.startsIn': 'starts in {{time}}',
+  'calendar.onNow': 'On the air now · started {{ago}} ago · {{left}} left',
+  'calendar.starts.in': 'Starts in {{time}}',
+  'calendar.over': 'It is over',
+  'calendar.mark.logged': 'Nexus logs it',
+  'calendar.mark.none': 'No rules in Nexus',
+  'calendar.detail.aria': 'The picked contest',
+  'calendar.starts': 'Starts',
+  'calendar.ends': 'Ends',
+  'calendar.exchange': 'Exchange',
+  'calendar.inNexus': 'In Nexus',
+  'calendar.inNexus.logged': 'Checks the exchange as you type, shows dupes and multipliers, keeps the score and writes the Cabrillo file.',
+  'calendar.inNexus.none': 'Not built in. Nexus does not check its exchange, count its multipliers or write its log file by itself.',
+  'calendar.setUp': 'Set up…',
+  'calendar.setUp.aria': 'Set up {{contest}}…',
+  'calendar.setUp.hint': 'Set up opens the contest setup on this contest: your exchange first, then the Contest screen. Nothing transmits.',
+  'calendar.rules': 'Rules ↗',
+  'calendar.build': 'Build your own…',
+  'calendar.build.hint': 'Build your own opens the contest builder with this name, date and modes filled in. You choose the exchange from the rules.',
+  'calendar.remind': 'Remind me one hour before and at the start.',
+  'calendar.remind.hint': 'A line in the top bar. No window opens and nothing sounds.',
+  'calendar.from': 'Where the date comes from.',
+  'calendar.from.published': 'The sponsor names this date. Its rule:',
+  'calendar.from.rule': 'Worked out in Nexus from the sponsor’s rule:',
+  'calendar.from.logged': 'Worked out in Nexus from the same contest rules it logs by.',
+  'calendar.from.read': '(rules read {{date}}).',
+  'calendar.from.old': 'That is over a year ago: look at the sponsor’s page first.',
+  'calendar.from.offline': 'No outside calendar is read, and no internet is needed.',
+  'calendar.empty': 'No contest matches the switches above.',
+  'calendar.failed': 'The calendar could not be read.',
+  'calendar.more': 'Show 60 more days',
+  'calendar.pick': 'Pick a contest to see when it runs.',
+  'calendar.month.prev': 'Previous month',
+  'calendar.month.next': 'Next month',
+  'calendar.month.today': 'today',
+  'calendar.reminder.on': 'now',
+  'calendar.reminder.say': '{{contest}} starts at {{time}}',
+  'calendar.reminder.sayOn': '{{contest}} is on now',
+  'calendar.reminder.open': 'Open the contest calendar',
+  'calendar.reminder.away': 'Put this reminder away',
   'features.awards.label': 'Awards',
   'features.awards.oneLine':
     'Journey + official awards — firsts, sub-award ladders, DXCC/WAZ/WAS progress.',

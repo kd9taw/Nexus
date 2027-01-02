@@ -228,6 +228,14 @@ export function saveWatchlist(filters: WatchFilter[]): void {
   }
 }
 
+// Changed in another window: announced here as a change made here is, so App hands the station the list
+// and no open manager saves an older copy over it.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE_KEY) window.dispatchEvent(new Event(WATCHLIST_CHANGED))
+  })
+}
+
 /** Save the list whole and announce it, the way the Settings manager does, so every reader
  *  (App's copy for the station, the lists' marks, an open manager) picks it up. */
 function commitWatchlist(next: WatchFilter[]): void {

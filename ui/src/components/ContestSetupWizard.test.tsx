@@ -270,6 +270,22 @@ describe('the steps', () => {
     expect(writes()).toEqual([])
   })
 
+  it('a class saved from the other Field Day is not taken over: the step says which letters, and Next waits for one', async () => {
+    station = { ...station, fdEvent: 'wfd', fdClass: '3A', fdSection: 'WI' }
+    await open()
+    next()
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Winter Field Day has no class 3A. Your class is the number of transmitters and one of these letters: H, I, O, M.',
+    )
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true)
+    fireEvent.change(screen.getByLabelText('WFD Class and Category'), { target: { value: '2o' } })
+    await screen.findByText('You send: 2O WI')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false)
+    expect(writes()).toEqual([])
+  })
+
   it('entry: the lines this contest writes — its entry classes, club, operators, email — and no band', async () => {
     station = { ...station, contestQthCounty: 'COOK' }
     await open()
@@ -894,7 +910,7 @@ describe('a portable call in Field Day and RTTY Roundup messages', () => {
   const anyHint = /sign without/
   /** The exchange step for `event`, signing `call`, once the preview has answered. */
   const sendsStep = async (call: string, event: string) => {
-    station = { ...station, mycall: call, fdEvent: event, fdClass: '1D', fdSection: 'WI', contestQthCounty: 'COOK' }
+    station = { ...station, mycall: call, fdEvent: event, fdClass: event === 'wfd' ? '1O' : '1D', fdSection: 'WI', contestQthCounty: 'COOK' }
     render(<ContestSetupWizard onClose={() => {}} startAt="sends" />)
     await screen.findByText(/^You send: /)
   }

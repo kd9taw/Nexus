@@ -1140,3 +1140,373 @@
 [data-viewport='xxxl'] .contest-screen-beside > .pane-splitter.contest-seam {
   display: none;
 }
+
+/* ── CALENDAR (components/CalendarView) ───────────────────────────────────────────────────────────────────────
+   The headline is the toolbar. Under it, from a laptop-sized window up, the list or the month beside the picked
+   contest, each a pane that scrolls in its own body. Narrower than that, the two stack and the page scrolls, the
+   picked contest last. The filters are the DXpeditions time line's (`.dxt-filter`). */
+.evcal-page.section-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+}
+[data-viewport='md'] .evcal-page.section-page,
+[data-viewport='lg'] .evcal-page.section-page,
+[data-viewport='xl'] .evcal-page.section-page,
+[data-viewport='xxl'] .evcal-page.section-page,
+[data-viewport='xxxl'] .evcal-page.section-page {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 30%);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.evcal-page > .section-bar {
+  grid-column: 1 / -1;
+}
+.evcal-page > .pane-frame > .evcal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0;
+}
+.evcal-page :is(h2, h3, p, ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.evcal-page small,
+.evcal-dim {
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+}
+.evcal-views,
+.evcal-turn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.evcal-turn b {
+  min-width: 9em;
+  text-align: center;
+}
+.evcal-gap {
+  width: var(--space-2);
+}
+.evcal-page .dx-none {
+  padding: var(--space-3);
+}
+
+/* The list: mark, name, modes, times, what to do. */
+.evcal-group > h3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  padding: var(--space-2) 10px 4px;
+  border-bottom: var(--hairline, 1px) solid var(--border);
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+.evcal-group.now > h3 {
+  color: var(--accent);
+}
+.evcal-group > h3 > small {
+  font-weight: 400;
+}
+.evcal-group > ul {
+  list-style: none;
+}
+.evcal-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) calc(84px * var(--text-scale)) minmax(0, 1.1fr) calc(122px * var(--text-scale));
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border);
+  cursor: pointer;
+}
+.evcal-row:hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.evcal-row.selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.evcal-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.evcal-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.evcal-modes > span {
+  padding: 0 4px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+}
+.evcal-when {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+/* How much of it has gone. */
+.evcal-gone {
+  height: 3px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) calc(var(--gone) * 100%), var(--border) 0);
+}
+.evcal-act {
+  justify-self: end;
+  text-align: right;
+}
+.evcal-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--text-dim);
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.evcal-mark.logged {
+  border-color: var(--state-good);
+  background: var(--state-good);
+  color: var(--bg);
+}
+.evcal-page .evcal-setup {
+  border-color: var(--state-good);
+  font-weight: 600;
+}
+.evcal-rules {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.evcal-rules.host > small {
+  margin-left: var(--space-1);
+  font-weight: 400;
+}
+.evcal-more {
+  display: block;
+  margin: var(--space-2) auto;
+}
+
+/* The month: each week is seven columns, the day's numbers over the bars; a bar spans the days it runs. */
+.evcal-month {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.evcal-week {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto minmax(44px, 1fr);
+  border-bottom: var(--hairline, 1px) solid var(--border);
+}
+.evcal-week.names {
+  flex: none;
+  grid-template-rows: auto;
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+.evcal-week.names > span {
+  padding: 4px 6px;
+}
+/* A day's cell runs the week's whole height, behind the bars. */
+.evcal-day {
+  grid-row: 1 / 3;
+  padding: 2px 6px;
+  border-left: var(--hairline, 1px) solid var(--border);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+.evcal-day.out {
+  color: var(--text-dim);
+  background: color-mix(in srgb, var(--text-dim) 6%, transparent);
+}
+.evcal-day.today {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.evcal-day > small {
+  margin-left: 4px;
+}
+.evcal-bars {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  align-content: start;
+  gap: 2px 0;
+  padding-bottom: 4px;
+}
+.evcal-week:not(.names)::before {
+  content: '';
+  grid-row: 1;
+  grid-column: 1;
+  height: calc(var(--fs-label) * 1.6);
+}
+.evcal-page .evcal-bar {
+  min-width: 0;
+  min-height: 0;
+  margin: 0 3px;
+  padding: 1px 6px;
+  overflow: hidden;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: 4px;
+  background: var(--panel, var(--bg));
+  color: var(--text);
+  font-size: var(--fs-label);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.evcal-page .evcal-bar.logged {
+  border-color: var(--state-good);
+  font-weight: 600;
+}
+.evcal-page .evcal-bar.short {
+  border-style: dashed;
+  color: var(--text-dim);
+}
+.evcal-page .evcal-bar[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* The picked contest. */
+.evcal-page > .evcal-detail > .evcal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 10px 12px;
+}
+.evcal-detail .evcal-body > * {
+  flex: none;
+}
+.evcal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+.evcal-page .evcal-head > h2 {
+  color: var(--text);
+  font-size: var(--fs-title);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.evcal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: 999px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+.evcal-badge.logged {
+  border-color: var(--state-good);
+}
+.evcal-page .evcal-state {
+  padding: 6px 10px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+.evcal-page .evcal-state.on {
+  border-color: var(--accent);
+}
+.evcal-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px var(--space-3);
+}
+.evcal-facts > dt {
+  color: var(--text-dim);
+}
+.evcal-ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.evcal-remind {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.evcal-remind small {
+  display: block;
+}
+.evcal-detail .evcal-from {
+  margin-top: auto;
+  padding-top: var(--space-2);
+  border-top: var(--hairline, 1px) solid var(--border);
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+  line-height: 1.4;
+}
+
+/* The reminder in the top bar (components/CalendarReminder), in the operator chip's box or the status lane's: the
+   time is whole, the name takes the room there is. */
+.evcal-chip.evcal-chip {
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 0 4px;
+  border: var(--hairline, 1px) solid var(--accent);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: calc(11px * var(--text-scale));
+}
+.evcal-chip > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.evcal-chip > .evcal-chip-open {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.evcal-chip-open > :is(svg, b) {
+  flex: none;
+}
+.evcal-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-viewport='xs'] .evcal-chip > .evcal-chip-away,
+[data-viewport='xs'] .evcal-chip-open > svg {
+  display: none;
+}

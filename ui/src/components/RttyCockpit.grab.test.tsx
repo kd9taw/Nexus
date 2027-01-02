@@ -323,14 +323,14 @@ const CQ_WW = [
 ]
 const CONTEST_TEXT = 'W1AW 599 14 WI\r\n'
 
-async function renderContest(receives: unknown[] = CQ_WW, text = CONTEST_TEXT) {
+async function renderContest(receives: unknown[] = CQ_WW, text = CONTEST_TEXT, event = 'cqwwrtty') {
   state.current = { ...state.current, text, charConf: Array.from(text, () => 95) } as RttyState
   const contestSnap = {
     ...snap,
     fieldDay: {
       running: true,
       state: 'run',
-      event: 'cqwwrtty',
+      event,
       qsoCount: 0,
       sections: 0,
       points: 0,
@@ -418,5 +418,45 @@ describe('grab an exchange value from Decoded text', () => {
       ['QTH', 'WI'],
     ])
     expect(contestLog.mock.calls[0][2], 'the scoring class RTTY logs under').toBe('DIG')
+  })
+
+  const FIELD_DAY = [
+    { key: 'CLASS', kind: 'pattern', required: true },
+    { key: 'SECTION', kind: 'enum', required: true, domain: 'fd_sections' },
+  ]
+
+  it.each([
+    ['wfd', 'W1AW DE W1H 1H WI', '1H', '2A'],
+    ['arrlfd', 'W1AW DE W1H 2A WI', '2A', '1H'],
+  ])('%s: a class lands in the Class box, over what was typed only on the double-click', async (event, text, sent, typed) => {
+    await renderContest(FIELD_DAY, text, event)
+    await act(async () => {
+      fireEvent.change(box('Class'), { target: { value: typed } })
+    })
+    // The text with the class in it is on screen, and a double-click on the call beside it fills
+    // the call: what was typed stands.
+    caretAt(text.indexOf('W1H') + 1)
+    await doubleClick()
+    await waitFor(() => expect(fdCall().value).toBe('W1H'))
+    expect(box('Class').value).toBe(typed)
+    caretAt(text.indexOf(` ${sent} `) + 2)
+    await doubleClick()
+    await waitFor(() => expect(box('Class').value).toBe(sent))
+    caretAt(text.indexOf('WI'))
+    await doubleClick()
+    await waitFor(() => expect(box('Section').value).toBe('WI'))
+    expect(box('Class').value).toBe(sent)
+    expect(fdCall().value, 'a class is not a callsign').toBe('W1H')
+    expect(contestLog, 'a double-click logs nothing').not.toHaveBeenCalled()
+  })
+
+  it('the other Field Day’s class fills nothing', async () => {
+    await renderContest(FIELD_DAY, 'W1AW 2A WI', 'wfd')
+    caretAt('W1AW 2'.length)
+    await doubleClick()
+    await new Promise((r) => setTimeout(r, 600))
+    expect(box('Class').value).toBe('')
+    expect(callBox().value).toBe('')
+    expect(pushToast).not.toHaveBeenCalled()
   })
 })
