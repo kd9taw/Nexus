@@ -36,6 +36,12 @@
 // the focus, and through an over that begins then the same message stays and covers no transmit control either. PROBE_SET=plugin runs it in every corner, and at 1920×1080 and below the floor as well
 // (there the layout is best effort: a message with less room than it needs scrolls, and only check 1 holds). And with Large
 // text on Phone and CW in the bottom corners, 1366×768 and 1920×1080, where the gap over the dock is lower than the message.
+// THE RECEIVE LEVEL LINE (components/RxLevelLine): the app's own too, in its longest words (German, an IC-905), on every
+// screen that decodes at the floor, with normal and Large text. Every control, pane, strip and dock is measured with a good
+// level and again with the line up: none may have moved. The line is whole, covers no transmit control, has one button and
+// its ✕, takes no focus, and is gone once an over begins. Its minute of receiving is run through in seconds (the page's
+// 1 s timers tick every 50 ms). A strip pushed down by hand must be seen to move, or the check could not fail.
+// PROBE_SET=level runs it alone; PROBE_SHOTS saves its pages.
 // THE CONTROL, at one page: Phone, the floor, bottom left, one toast, with the column forced back to the bare
 // corner (16 px, no height cap). The probe must see the toast over PTT; if it does not, the check cannot
 // fail and the probe says so instead of passing.
@@ -90,6 +96,10 @@ const PLUG_SCREENS = process.env.PROBE_SCREENS?.split(',') ?? ['operate', 'phone
 // PROBE_LANG=de (any of the nine) says it in that language; PROBE_SCREENS=aprs,cw runs those screens alone.
 const PLUG_LANG = process.env.PROBE_LANG ?? 'en'
 const PLUGGED = [{ portName: 'COM9', vid: 0x1a86, pid: 0x7523, product: '', chip: 'CH340', suggestedModel: null, looksLike: [], purposeUnknown: true }]
+const LEVEL_SCREENS = (process.env.PROBE_SCREENS?.split(',') ?? ['operate', 'chat', 'cw', 'rtty', 'psk', 'jtty', 'js8', 'sstv', 'aprs']).filter((s) => s !== 'phone')
+const LEVEL_RADIO = { rigModel: 3090, rigModelName: 'Icom IC-905', rigConn: 'serial', audioIn: 'Microphone (IC-905 USB Audio)' }
+/** What must stand still: every control, and every pane, strip and dock, outside the pop-up column. */
+const STANDING = 'button, input, select, textarea, canvas, table, [class*="cockpit"], [class*="pane"], [class*="strip"], [class*="dock"], [class*="shell-"]'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // The CAT notice's words as the app says them for the stub's radio, checked against the en catalogue so the two cannot drift.
 const CAT_WORDS = 'is not answering CAT'
@@ -221,7 +231,7 @@ const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { js8: true, jtty: true, rtty: true, psk: true, sstv: true, aprs: true, chat: true } })
 
-async function run(screen, size, corner, n, control, scale = 'auto', then = null, big = false, rtty = null, cat = null, plug = false, text = 'normal') {
+async function run(screen, size, corner, n, control, scale = 'auto', then = null, big = false, rtty = null, cat = null, plug = false, text = 'normal', level = null) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -240,6 +250,10 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
   }
   try {
     await call('Emulation.setDeviceMetricsOverride', metrics(size))
+    if (level) {
+      await call('Page.enable')
+      await call('Page.addScriptToEvaluateOnNewDocument', { source: 'const every = window.setInterval; window.setInterval = (fn, ms, ...a) => every(fn, ms === 1000 ? 50 : ms, ...a)' })
+    }
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
     const store = {
@@ -252,11 +266,12 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
       'nexus.shell.lookSeen': '1',
       // …and has answered the Open Spotting Network step.
       'nexus.shell.osnSeen': '1',
-      'probe.settings': JSON.stringify({ popupCorner: corner, ...(cat ? { rigModel: 3073, rigModelName: 'Icom IC-7300' } : {}) }),
+      'probe.settings': JSON.stringify({ popupCorner: corner, ...(cat ? { rigModel: 3073, rigModelName: 'Icom IC-7300' } : {}), ...(level ? LEVEL_RADIO : {}) }),
       'nexus-ui-scale-mode': scale,
       'nexus-text-size': text,
       ...(rtty ? { 'probe.rtty': JSON.stringify(rtty) } : {}),
       ...(cat ? { 'probe.catDown': '1' } : {}),
+      ...(level ? { 'probe.level': '1', 'nexus.locale': process.env.PROBE_LANG ?? 'de', 'nexus.workspace': screen === 'chat' ? 'msg' : 'dx' } : {}),
       ...(plug ? { 'probe.usb': JSON.stringify(PLUGGED), 'nexus.locale': PLUG_LANG, 'nexus.workspace': screen === 'chat' ? 'msg' : 'dx' } : {}),
     }
     await evaluate(`localStorage.clear(); ${Object.entries(store).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
@@ -290,6 +305,27 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
       await sleep(600)
       const keyed = { ...(await evaluate(MEASURE(0, false))), same: await evaluate(`document.querySelector('.ui-toast.button-row')?.dataset.before === '1'`) }
       return { ...m, ...more, keyed }
+    }
+    if (level) {
+      await evaluate(`window.__stood = [...document.querySelectorAll(${JSON.stringify(STANDING)})].filter((e) => !e.closest('.ui-toast-viewport')).map((e) => [e, e.getBoundingClientRect()])
+        window.__moved = () => window.__stood.filter(([e, was]) => { const r = e.getBoundingClientRect(); return !e.isConnected || ['left', 'top', 'width', 'height'].some((k) => Math.abs(r[k] - was[k]) > 0.5) })
+          .map(([e]) => (e.className || e.tagName) + ' ' + (e.textContent ?? '').slice(0, 20))
+        window.__probeLevel('loud'); 1`)
+      const said = await until(`document.querySelector('.ui-toast')?.textContent.includes('IC-905')`)
+      if (!said) return { error: 'the level line never appeared' }
+      await sleep(600)
+      const m = await evaluate(MEASURE(0, false))
+      const more = await evaluate(`(() => { const t = document.querySelector('.ui-toast'); const b = t.getBoundingClientRect()
+        const cut = [...t.querySelectorAll('button')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < b.left || r.right > b.right || r.bottom > b.bottom || !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })
+        return { buttons: t.querySelectorAll('button').length, cut: cut.map((e) => e.textContent), stood: window.__stood.length, moved: window.__moved(), tall: Math.round(b.height), focused: t.contains(document.activeElement), view: document.querySelector('.shell-section.active')?.dataset.section ?? null } })()`)
+      if (level.shots) {
+        const shot = await call('Page.captureScreenshot', { format: 'png' })
+        await writeFile(join(level.shots, `level-${screen}-${text}.png`), Buffer.from(shot.data, 'base64'))
+      }
+      const pushed = await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-txstrip, .cockpit-qso { margin-top: 20px !important }'; document.head.append(s); const n = window.__moved().length; s.remove(); return n })()`)
+      await evaluate(`window.__probeKey(); 1`)
+      await sleep(600)
+      return { ...m, ...more, pushed, inOver: await evaluate(`document.querySelectorAll('.ui-toast').length`) }
     }
     return await evaluate(MEASURE(n, control, then, big))
   } finally {
@@ -412,6 +448,32 @@ try {
           console.log(`${faults.length ? 'RED ' : 'ok  '} ${at}: column ${m.column}, ${m.tall} px tall, buttons ${m.widths.join('+')}, scrollbar ${m.bar}, ${m.controls} TX controls${faults.length ? '\n     ' + faults.join('\n     ') : ''}`)
     }
   }
+  if (SET === 'all' || SET === 'level')
+    for (const text of ['normal', 'large'])
+      for (const screen of LEVEL_SCREENS) {
+        const at = `${screen} ${LAPTOP.name} bottom-right, the receive level line${text === 'normal' ? '' : `, ${text} text`}`
+        const m = await run(screen, LAPTOP, 'bottom-right', 0, false, 'auto', null, false, null, null, false, text, { shots: process.env.PROBE_SHOTS ?? null })
+        if (m.error) {
+          undrawn++
+          console.log(`NOT DRAWN ${at}: ${m.error}`)
+          continue
+        }
+        const faults = []
+        if (m.shown !== 1) faults.push(`${m.shown} toast(s) shown, not the one line`)
+        if (!m.inside) faults.push(`the column is not inside the window (${m.column})`)
+        if (m.view !== screen) faults.push(`the screen drawn is ${m.view}`)
+        if (m.clipped) faults.push(`the line ${m.clipped[0]} px tall is clipped by a ${m.clipped[1]} px column`)
+        if (m.buttons !== 2) faults.push(`${m.buttons} buttons, not its one and ✕`)
+        for (const c of m.cut) faults.push(`its button "${c}" is cut or covered`)
+        if (m.focused) faults.push('it took the focus')
+        if (m.controls === 0) faults.push('no transmit control found on the page (the probe would see nothing)')
+        for (const c of m.covered) faults.push(`the line covers ${c}`)
+        for (const c of m.moved.slice(0, 8)) faults.push(`moved: ${c}`)
+        if (m.pushed === 0) faults.push('CONTROL: a strip pushed down by 20 px was not seen to move')
+        if (m.inOver !== 0) faults.push('it is still there in an over')
+        if (faults.length) red++
+        console.log(`${faults.length ? 'RED ' : 'ok  '} ${at}: column ${m.column}, ${m.tall} px tall, ${m.stood} things stood still, ${m.controls} TX controls, control moved ${m.pushed}${faults.length ? '\n     ' + faults.join('\n     ') : ''}`)
+      }
   const c = await run('phone', SIZES[0], 'bottom-left', 1, true)
   if (c.error || c.covered.length === 0) {
     red++

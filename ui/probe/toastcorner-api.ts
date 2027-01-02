@@ -27,7 +27,13 @@ let listener: ((s: any) => void) | null = null
 
 // `probe.usb` (JSON): the devices just plugged in, for the plug-in message's pages. It is the desktop app's alone.
 const usb: any[] = JSON.parse(localStorage.getItem('probe.usb') ?? '[]')
-export function isTauri(): boolean { return usb.length > 0 }
+// `probe.level`: the receive level line's pages, the desktop app's alone too. The level is good until the probe says
+// otherwise (`__probeLevel`).
+const levelPage = localStorage.getItem('probe.level') === '1'
+let level = 'good'
+;(window as any).__probeLevel = (state: string) => { level = state }
+export async function getRxLevelAdvice(): Promise<any> { return { state: level, byGain: false } }
+export function isTauri(): boolean { return usb.length > 0 || levelPage }
 export async function newUsbDevices(): Promise<any> { return usb }
 export function subscribeSnapshot(fn: (s: any) => void): () => void { listener = fn; return () => { listener = null } }
 export async function getSnapshot(): Promise<any> { return snapshot }

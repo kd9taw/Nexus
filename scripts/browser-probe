@@ -223,7 +223,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         with the dock folded under one large notice (RTTY also with an auto
                         QSO running), where no toast covers the keep row (Send, Esc/Stop,
                         the TX latch) or any stop control, Abort included, at any scroll
-                        position; with the column
+                        position; the receive level line on every screen that decodes, where
+                        nothing on the page may move as it comes (PROBE_SET=level); with the column
                         forced back to the bare corner as a control that must be caught
                         (ui/probe/toastcorner-probe.mjs; it builds nothing)
   --desktop updatebanner the update banner in the real app, on every screen that draws a stop control, in all

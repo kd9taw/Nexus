@@ -1816,6 +1816,10 @@ fn build_rx_stream<T: DeviceSample + Send + 'static>(
                 let g = f32::from_bits(taps.rx_gain.load(Ordering::Relaxed));
                 let mut sum_sq = 0.0f32;
                 let mut n = 0usize;
+                // Before the samples go out: once the meter thread has them, their loudest is known too.
+                if taps.raw_peak.wanted() {
+                    taps.raw_peak.note(loudest(data));
+                }
                 for frame in data.chunks(ch) {
                     // Fold to mono by AVERAGING the channels (× RX gain). Averaging keeps the signal
                     // phase-coherent across the whole FT8 window no matter how the rig's codec lays
@@ -1838,9 +1842,6 @@ fn build_rx_stream<T: DeviceSample + Send + 'static>(
                     }
                 }
                 update_rx_meter(&taps.rx_level, sum_sq, n);
-                if taps.raw_peak.wanted() {
-                    taps.raw_peak.note(loudest(data));
-                }
                 record_rx_drops(dropped);
             },
             err,

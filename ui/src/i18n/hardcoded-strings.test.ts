@@ -241,6 +241,7 @@ const MIGRATED = [
   'components/SettingsHelp.tsx',
   // The sentence under the receive level, born catalogued. It stops nothing.
   'components/RxAdvice.tsx',
+  'components/RxLevelLine.tsx',
   'components/SettingsSaving.tsx',
   'components/ServiceLine.tsx',
   'settings/helpSearch.ts',

@@ -56,6 +56,7 @@ const HERE: Record<string, readonly SettingName[]> = {
     'settings.audio.output.label',
     'settings.audio.spectrum.label',
     'settings.audio.rxLevel.label',
+    'rxLine.label',
   ],
   'rig-advanced': [
     'settings.rigControl.civLog.label',

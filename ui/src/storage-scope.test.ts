@@ -344,6 +344,8 @@ const SHARED = [
   'nexus.callCard.hover',
   // "Wipe an unlogged call when I QSY" (features/qsyWipe): the same kind of standing preference.
   'nexus.logLine.qsyWipe',
+  // "Level advice while operating" (features/rxLevelLine): the same kind of standing preference.
+  'nexus.audio.levelLine',
   // Prose language: the same preference in every window, for the same reason units are. A
   // pop-out band map reading a different language than the window that spawned it would be
   // the shape of bug this list exists to prevent.

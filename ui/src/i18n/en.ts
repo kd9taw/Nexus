@@ -9983,6 +9983,10 @@ export const EN = {
   "rxAdvice.notYet.test": "Press Test CAT to hear the input picked above.",
   "rxAdvice.soundSettings": "Sound settings",
   "rxAdvice.soundSettings.failed": "Could not open this computer's sound settings",
+  // The same advice as one line while operating (components/RxLevelLine), and its switch.
+  "rxLine.nothing": "No sound arrives. Check the cable, the radio and the input device.",
+  "rxLine.label": "Level advice while operating",
+  "rxLine.hint": "On: when the receive level has been wrong for a minute, one line in the pop-up corner of the FT, CW and digital screens says so and what to turn. It never shows while you transmit. Close it with × and it stays away until you start Nexus again. For this computer, whichever radio is in use.",
   // The computer microphone for Phone, per radio (crates/tempo-app/src/engine/pc_mic.rs).
   'settings.computerSound.legend': 'This computer: microphone and headphones',
   'settings.audio.pcMic.title': 'Computer microphone (Phone)',

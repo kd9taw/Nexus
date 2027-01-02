@@ -570,6 +570,19 @@ while another radio is picked.
   changes nothing there or on the radio. After picking another input, press **Apply and test**:
   the level is the applied input's until then. The setup wizard shows the same meter and sentence
   under its sound cards.
+- **Level advice while operating** — on as shipped. When the level has been wrong for a whole
+  minute of receiving, the same sentence comes up as one line in the pop-up corner of the FT,
+  Tempo, CW, RTTY, PSK, JTTY, JS8, SSTV and APRS screens. Its one button, **Open Settings**,
+  brings you here. It never shows while you transmit, and the time you transmit does not count;
+  one good reading starts the minute again. While you call CQ in FT8 or FT4 it comes up as a receive
+  period begins, so there is time to read it and close it. It goes away by itself once the level is right.
+  Close it with **×** and it stays away until you start Nexus again. In CW, and where the radio
+  reports a filter under 1500 Hz, it never says "Too quiet": less noise comes through, and a level
+  that is right for FT8 reads low there. It says nothing of a radio that
+  does not answer CAT, of little or no sound on FM (a closed squelch), or where the sentence above
+  judges nothing: audio over TCI or from a Flex itself, or no input picked. The switch is this
+  computer's, for every radio, and works at once, without **Apply**. A computer driving another
+  station, and a browser on Nexus Remote, never show the line.
 - **RX Gain** — "Boost a quiet interface until RX Level reads around 30 dB — the
   meter responds as you release the slider. Leave at ×1.0 unless the meter reads
   low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much.
