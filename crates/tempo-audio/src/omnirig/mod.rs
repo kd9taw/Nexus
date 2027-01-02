@@ -1231,6 +1231,9 @@ pub struct OmniBackend {
     /// The last `t` was answered while OmniRig did not have the radio online: with what it last read,
     /// or "off" ([`OmniDaemon::ptt_unread`]).
     ptt_unread: AtomicBool,
+    /// The last `m` was answered with the mode last read or sent, or "USB": OmniRig gave none
+    /// ([`OmniDaemon::mode_unread`]).
+    mode_unread: AtomicBool,
 }
 
 /// `m` locked, whatever a panicking holder left.
@@ -1257,6 +1260,7 @@ impl OmniBackend {
             last_tx: Mutex::new(None),
             split_unread: AtomicBool::new(false),
             ptt_unread: AtomicBool::new(false),
+            mode_unread: AtomicBool::new(false),
         }
     }
 
@@ -1833,6 +1837,7 @@ impl RigBackend for OmniBackend {
 
     fn mode(&self) -> (String, u32) {
         let read = self.link.call(|c| c.mode()).ok().flatten();
+        self.mode_unread.store(read.is_none(), Ordering::Relaxed);
         let mut cache = self
             .last_mode
             .lock()
@@ -2257,6 +2262,12 @@ impl OmniDaemon {
     /// `CivDaemon::ptt_unread`.
     pub fn ptt_unread(&self) -> bool {
         self.backend.ptt_unread.load(Ordering::Relaxed)
+    }
+
+    /// The last mode read says nothing of the radio: a rig file need not read one
+    /// ([`OmniBackend::mode_unread`]).
+    pub fn mode_unread(&self) -> bool {
+        self.backend.mode_unread.load(Ordering::Relaxed)
     }
 
     /// The last split read answered on only because OmniRig has not read the radio's split yet.

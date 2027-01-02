@@ -533,6 +533,8 @@ pub struct CivBackend {
     restore_unanswered: AtomicBool,
     /// The last PTT read drew no answer ([`CivDaemon::ptt_unread`]).
     ptt_unread: AtomicBool,
+    /// Nor did the last mode read ([`CivDaemon::mode_unread`]).
+    mode_unread: AtomicBool,
 }
 
 /// The operator's filter memories a mode change can land in, for [`CivBackend::fil_memory`]: an
@@ -623,6 +625,7 @@ impl CivBackend {
             gate: Arc::new(TxGate::new(held)),
             restore_unanswered: AtomicBool::new(false),
             ptt_unread: AtomicBool::new(false),
+            mode_unread: AtomicBool::new(false),
         }
     }
 
@@ -1978,6 +1981,7 @@ impl RigBackend for CivBackend {
         };
         let st = self.h.state();
         let read_ok = reply.is_some(); // Main selected and the `04` answered
+        self.mode_unread.store(!read_ok, Ordering::Relaxed);
         let (mode, _filter) = match reply {
             Some(m) => m,
             // By name, a failed read serves Main's last by-name reading — never the cache,
@@ -2815,6 +2819,11 @@ impl CivDaemon {
     /// take it for the radio's word.
     pub fn ptt_unread(&self) -> bool {
         self.civ.ptt_unread.load(Ordering::Relaxed)
+    }
+
+    /// The same for the last `m`: it was answered with the mode of before, or "USB".
+    pub fn mode_unread(&self) -> bool {
+        self.civ.mode_unread.load(Ordering::Relaxed)
     }
 
     /// Does this daemon send an unanswered unkey once more before it answers (a shared bus,

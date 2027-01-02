@@ -3077,7 +3077,8 @@ pub struct TxLockReason {
 pub enum TxLockAlso {
     /// The same signal on the upper side of the dial.
     Usb,
-    /// …or on the lower one: RADEV2 is always USB, and below 10 MHz the gate checks LSB too.
+    /// …or on the lower one: below 10 MHz the gate checks LSB too where USB is picked, and in RADEV2
+    /// until the radio has said that it is on USB.
     Lsb,
     /// The dial itself, where the soundcard keyer's tone stands beside it.
     Dial,

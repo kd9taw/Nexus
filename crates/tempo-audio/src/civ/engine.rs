@@ -977,6 +977,8 @@ pub(crate) mod tests_support {
         /// Fault injection — swallow the next N by-name dial/mode READ replies (`25`/`26`
         /// above): a lost CI-V reply, so the read times out while the rig's state stands.
         pub drop_dial_reads: u32,
+        /// Fault injection — swallow the next N mode READ replies (`04`), the same way.
+        pub drop_mode_reads: u32,
         /// The dials this radio TAKES on a `05` write, Hz inclusive. Empty (the default) takes
         /// every dial, which is what every existing test expects. Otherwise a dial outside them
         /// is answered NG (`FA`) and the radio stays where it was: this fixture's model of a
@@ -1251,6 +1253,10 @@ pub(crate) mod tests_support {
                     r.main_hz = hz;
                 }
                 None // ack
+            }
+            (0x04, _) if r.drop_mode_reads > 0 => {
+                r.drop_mode_reads -= 1;
+                Some((SILENT, Vec::new()))
             }
             (0x04, _) => {
                 let m = if r.sel_sub { r.sub_mode } else { r.main_mode };
@@ -1772,6 +1778,7 @@ pub(crate) mod tests_support {
                         dial_by_band: addr == 0x98, // `25`/`26` name MAIN/SUB on the IC-7610 only
                         ten_ghz_12_digits: addr == 0xAC, // the IC-905's 10 GHz band
                         drop_dial_reads: 0,
+                        drop_mode_reads: 0,
                         covers_hz: Vec::new(),
                         drop_dial_writes: 0,
                         drop_mode_writes: 0,

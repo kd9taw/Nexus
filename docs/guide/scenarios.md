@@ -143,7 +143,8 @@ says which. Work down the list:
    *An edge:* the dial is right and your signal would reach past the end of your
    segment, so tune a little the way it says. Nexus also checks the other sideband
    of the dial in some places, and says so when only that is past the edge: below
-   10 MHz it checks LSB too, so a General in RADEV2 on 3.800 reads it.
+   10 MHz it checks LSB too, so a General in USB on 3.800 reads it. In RADEV2 you read
+   it only until your radio has reported that it is on USB, or if it never does.
    Until you set a US class Nexus assumes **Open**, and locks nothing for your
    license. Under split, the message names the frequency it is judging — the
    *transmit* one, which is not the one you are listening on. In FT8, FT4, FT2 and JS8 the

@@ -322,6 +322,26 @@ fn every_stop_ends_an_over_on_that_tick() {
     }
 }
 
+/// ⛔ On 3.800 a General talks on the radio's word that it is on USB. The word changes under the over,
+/// or is gone: off the air on that tick.
+#[test]
+fn an_over_ends_when_the_radio_is_no_longer_on_usb_at_an_edge() {
+    let ways: [(&str, Do); 3] = [
+        ("LSB", |s| s.e.observe_rig_mode("PKTLSB".into())),
+        ("the link is down", |s| s.e.clear_rig_mode()),
+        ("set again", |s| s.e.clear_rig_mode_for_retune()),
+    ];
+    for (what, way) in ways {
+        let mut e = ready();
+        e.set_license_class("general");
+        e.set_frequency(3.800, "80m", "USB");
+        e.observe_rig_mode("PKTUSB".into());
+        let mut s = Over::keyed(e);
+        way(&mut s);
+        s.off_at_once(what);
+    }
+}
+
 /// ⛔ Whatever locks the transmitter keeps FreeDV off the air as it keeps the computer microphone in
 /// USB: set before the press, and set under the over.
 #[test]

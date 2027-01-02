@@ -463,8 +463,9 @@ pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
         ch("80m-2", "HF", 3.640, "USB", "80 m · FreeDV 3.640", extra),
         ch("80m-3", "HF", 3.690, "USB", "80 m · FreeDV 3.690", extra),
         ch("80m-4", "HF", 3.694, "USB", "80 m · FreeDV 3.694", extra),
-        // ⚠️ A US General's phone begins at this dial, so the signal is theirs. The gate refuses them
-        // anyway: below 10 MHz Phone's own side is LSB, and it judges that passband beside the
+        // ⚠️ A US General's phone begins at this dial, so the signal is theirs, and in RADEV2 the gate
+        // allows it once the radio says that it is on USB. With USB picked, as for FreeDV's own app, it
+        // refuses them: below 10 MHz Phone's own side is LSB, and it judges that passband beside the
         // picked USB one, down to 3.7972.
         ch(
             "80m-5",
@@ -474,7 +475,7 @@ pub fn freedv_band_plan(us_station: bool) -> Vec<BandChannel> {
             "80 m · FreeDV 3.800",
             "a FreeDV channel (FreeDV's own frequency list) - not in Europe, Africa or the rest of \
              IARU Region 1: 80 m ends at 3.800 there and this signal is above it; not for a US \
-             General: Nexus also judges the LSB side, which reaches below 3.800",
+             General with USB picked: Nexus also judges the LSB side, which reaches below 3.800",
         ),
         ch(
             "60m",

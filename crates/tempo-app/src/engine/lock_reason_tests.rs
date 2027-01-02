@@ -232,7 +232,8 @@ fn near_an_edge_the_signal_sent_and_the_class_are_named_as_they_are() {
         facts(&at("general", "phone", 7.176, None)),
         (PastAnEdge, None, TuneUp, Some(7.175), true, None)
     );
-    // RADEV2 is always USB: from 3.800 it goes up, inside General phone. The gate also checks LSB.
+    // RADEV2 is always USB: from 3.800 it goes up, inside General phone. The gate also checks LSB until
+    // the radio has said that it is on USB.
     for dial in [3.800, 7.177] {
         let mut e = at("general", "phone", dial, None);
         e.freedv_link().provide(true);
@@ -443,7 +444,7 @@ fn tidy(mhz: f64) -> f64 {
     (mhz * 1e7).round() / 1e7
 }
 
-fn lawful(class: LicenseClass, mode: TxLockMode, (lo, hi): (f64, f64)) -> bool {
+pub(super) fn lawful(class: LicenseClass, mode: TxLockMode, (lo, hi): (f64, f64)) -> bool {
     let (lo, hi) = (tidy(lo), tidy(hi));
     law(class, mode)
         .iter()

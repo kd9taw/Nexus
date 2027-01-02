@@ -241,6 +241,9 @@ mod phone_usb_only_tests;
 /// A contest picked while Contest mode is on, switched on Save exactly as off-and-on switches it.
 #[cfg(test)]
 mod pick_switch_tests;
+/// RADEV2 is judged on the sideband it is sent on, by the radio's own word.
+#[cfg(test)]
+mod radev2_side_tests;
 /// Test CAT for a radio that is not the one in use: a read-only look through the radio monitor.
 pub mod radio_probe;
 mod radio_requests;
@@ -6942,6 +6945,8 @@ pub struct Engine {
     /// can only refuse an outside key that no reading would, so the window a retune opens is
     /// judged on the last one rather than on none.
     gate_rig_mode: Option<String>,
+    /// That reading is not the radio's own word now ([`Self::mark_rig_mode_unread`]).
+    rig_mode_unread: bool,
     /// Rig CAT DSP-function states, per `[nb, nr, notch(ANF), comp, vox]`, from the radio-loop
     /// poll. `None` = the rig doesn't support that func (hide the toggle); `Some(bool)` =
     /// supported + current on/off. Observed-only, same `None = can't do it` idiom as `rig_smeter_db`.
@@ -10259,6 +10264,7 @@ impl Engine {
             tx_extras: tx_extras::TxExtras::default(),
             rig_mode: None,
             gate_rig_mode: None,
+            rig_mode_unread: false,
             rig_funcs: [None; 7],
             rig_rx_ranges: None,
             rig_refused_dial_mhz: None,
@@ -12213,6 +12219,8 @@ impl Engine {
         // active — a fail-CLOSED bug, and the inverse of what the gate is for.
         self.rig_rx_ranges = None;
         self.rig_refused_dial_mhz = None;
+        // The mode last read is the other radio's.
+        self.mark_rig_mode_unread();
         // The FT-710 scope state belongs to the RADIO too, and for a sharper reason than the
         // ranges above: only one radio in a roster is an FT-710, so carrying it across a switch
         // shows the outgoing rig's sweep mode and derived FIX start under a rig that has neither.
@@ -13985,10 +13993,13 @@ impl Engine {
             Some(sb) => sb,
             None => self.band_pick_default(band, om).map(|(_, sb)| sb)?,
         };
-        (self.emission_allowed(om, dial, &sideband)
+        let licensed = match self.radev2_in(om) {
+            true => self.radev2_licensed(dial),
+            false => self.emission_allowed(om, dial, &sideband),
+        };
+        (licensed
             && self.recall_fits_the_radio(band, om, dial)
-            && self.recall_fits_the_ft_window(band, om, dial)
-            && (!self.radev2_in(om) || self.radev2_licensed(dial)))
+            && self.recall_fits_the_ft_window(band, om, dial))
         .then_some((dial, sideband))
     }
 
@@ -18966,7 +18977,16 @@ impl Engine {
         if !m.is_empty() {
             self.rig_mode = Some(m.to_string());
             self.gate_rig_mode = Some(m.to_string());
+            self.rig_mode_unread = false;
         }
+    }
+
+    /// The mode last read is not the radio's word now: its connection answered from memory, the radio
+    /// left the question unanswered or did not take the mode Nexus sent it, or another radio is in use.
+    /// Until it is read again the license check of RADEV2 goes by both sides of the dial
+    /// ([`Self::radev2_side_read`]). Nothing else asks: for everything else the reading stands.
+    pub fn mark_rig_mode_unread(&mut self) {
+        self.rig_mode_unread = true;
     }
 
     /// Drop the last S-meter reading so the UI reverts to "—" — called when CAT goes
@@ -39060,7 +39080,9 @@ contact yourself."
     /// sides of the carrier: USB at the very bottom of a General's 40 m segment stays refused,
     /// exactly as before, although its own passband is legal. That is the cost of this fix only
     /// ever refusing more than before; dropping the convention term for a pick is a separate
-    /// decision, not a defect. Digital pays the same cost: a data uplink whose commanded side is
+    /// decision, not a defect. It was made for RADEV2 alone (operator, 2027-01-01), and there on
+    /// the radio's word, not on the pick ([`Self::radev2_side_read`]).
+    /// Digital pays the same cost: a data uplink whose commanded side is
     /// legal stays refused where its stored side is not.
     ///
     /// ⭐ AND IN KEYBOARD AND RTTY, the other two sections that key a soundcard signal beside the
@@ -39185,7 +39207,11 @@ contact yourself."
                 // recall — both follow a band change, which drops the cockpit's pick — and the
                 // key-time gate judges the mode the rig is actually in on top of it
                 // (`emission_in_use_allowed`).
-                let lsb = crate::bandplan::phone_is_lsb(dial);
+                // ⛔ For RADEV2 it is the side the radio says it is on, not the convention's: below
+                // 10 MHz that is a side it is never sent on (`radev2_side_read`).
+                let lsb = self
+                    .radev2_side_read()
+                    .unwrap_or_else(|| crate::bandplan::phone_is_lsb(dial));
                 self.phone_emission_allowed(dial, if lsb { "LSB" } else { "USB" })
             }
             // CW: the carrier sits at the dial.
