@@ -12907,7 +12907,7 @@ export const ZH_HANT: PartialCatalog = {
   "frame.welcome.again": "可隨時從「{{help}} ▸ {{welcome}}」再次開啟。",
   "frame.betas.title": "想搶先試用新功能嗎？",
   "frame.betas.what": "Nexus 的測試版會在所有人用上之前帶來新功能。測試版經過的測試較少，因此偶爾可能有些地方無法正常運作。",
-  "frame.betas.where": "您可以隨時在 設定 ▸ Nexus 本身 ▸ 應用更新 中變更。",
+  "frame.betas.where": "你可以隨時在 設定 ▸ Nexus 本身 ▸ 應用更新 中變更。",
   "frame.betas.yes": "是，向我提供測試版",
   "frame.betas.no": "否，僅使用正式版",
   "setup.about.welcome": "歡迎使用 Nexus。接下來的步驟會詢問你本人、你的台站和電台的情況，每一步都可以略過。",
