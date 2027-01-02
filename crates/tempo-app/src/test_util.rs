@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use tempo_core::logbook::QsoRecord;
 
-use crate::engine::{engine_lock, Engine};
+use crate::engine::{engine_lock, Engine, PendingUpload};
 use crate::logstore::{Freshness, LogRows};
 use crate::station::StationCore;
 
@@ -116,6 +116,15 @@ impl StoredLog for Mutex<Engine> {
 impl StoredLog for StationCore {
     fn log_handles(&self) -> LogRows {
         self.log_rows()
+    }
+}
+
+impl Engine {
+    /// The uploads waiting on the queue, oldest first, looked at where they are: nothing is taken
+    /// off and put back, as [`Engine::take_pending_uploads`] and a requeue of each would, which
+    /// compares every one put back with all the others.
+    pub fn waiting_uploads(&self) -> impl Iterator<Item = &PendingUpload> {
+        self.station().pending_uploads.iter()
     }
 }
 

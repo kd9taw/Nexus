@@ -99176,14 +99176,15 @@ mod keyring_locked_tests {
             while self.now < to {
                 self.tick();
                 let next = if self.skip {
-                    let queue = owing(&self.engine);
-                    let changed = queued != Some(queue.len());
-                    queued = Some(queue.len());
-                    let soonest = queue
-                        .iter()
+                    // Only looked at, not taken off and put back ([`owing`]): this is asked at every
+                    // tick of every walk, and was two thirds of the walks' time.
+                    let due: Vec<i64> = engine_lock(&self.engine)
+                        .waiting_uploads()
                         .map(|p| p.retry_after_unix)
-                        .min()
-                        .unwrap_or(i64::MAX / 2);
+                        .collect();
+                    let changed = queued != Some(due.len());
+                    queued = Some(due.len());
+                    let soonest = due.into_iter().min().unwrap_or(i64::MAX / 2);
                     let at = if changed {
                         self.now + 2
                     } else {
@@ -99884,32 +99885,51 @@ mod keyring_locked_tests {
     }
 
     /// Walk `seeds` walks of `steps` steps; every failure names its seed and how it got there. What
-    /// the walks reached, summed ([`Walker::reached`]).
+    /// the walks reached, summed ([`Walker::reached`]). Two walks run side by side, each on a thread
+    /// of its own: its keyring, its network and what it sent are its thread's.
     fn walk(seeds: std::ops::Range<u64>, steps: usize, long: bool) -> (Vec<String>, [usize; 11]) {
         let mut failed = Vec::new();
         let mut reached = [0; 11];
-        for seed in seeds {
-            let mut dice = Dice(seed);
-            let mut w = Walker::new(true);
-            for _ in 0..steps {
-                w.step(&mut dice, long);
-            }
-            w.finish();
-            let errors = w.verdict();
-            stop_sending();
-            for (sum, n) in reached.iter_mut().zip(w.reached) {
-                *sum += n;
-            }
-            if !errors.is_empty() {
-                let trail = w.trail[w.trail.len().saturating_sub(40)..].join("\n  ");
-                failed.push(format!(
-                    "seed {seed}: {} errors, first: {}\n  last steps:\n  {trail}",
-                    errors.len(),
-                    errors[..errors.len().min(4)].join(" | ")
-                ));
+        for pair in seeds.collect::<Vec<_>>().chunks(2) {
+            let walked: Vec<_> = std::thread::scope(|s| {
+                let under_way: Vec<_> = pair
+                    .iter()
+                    .map(|&seed| s.spawn(move || walk_seed(seed, steps, long)))
+                    .collect();
+                under_way
+                    .into_iter()
+                    .map(|w| w.join().expect("the walk came to its end"))
+                    .collect()
+            });
+            for (failure, n) in walked {
+                failed.extend(failure);
+                for (sum, n) in reached.iter_mut().zip(n) {
+                    *sum += n;
+                }
             }
         }
         (failed, reached)
+    }
+
+    /// One walk of [`walk`]: how it failed, if it did, and what it reached.
+    fn walk_seed(seed: u64, steps: usize, long: bool) -> (Option<String>, [usize; 11]) {
+        let mut dice = Dice(seed);
+        let mut w = Walker::new(true);
+        for _ in 0..steps {
+            w.step(&mut dice, long);
+        }
+        w.finish();
+        let errors = w.verdict();
+        stop_sending();
+        let failure = (!errors.is_empty()).then(|| {
+            let trail = w.trail[w.trail.len().saturating_sub(40)..].join("\n  ");
+            format!(
+                "seed {seed}: {} errors, first: {}\n  last steps:\n  {trail}",
+                errors.len(),
+                errors[..errors.len().min(4)].join(" | ")
+            )
+        });
+        (failure, w.reached)
     }
 
     /// ⭐ THE PROPERTY. Whatever the operator, the keyring and the network do, in any order, over
