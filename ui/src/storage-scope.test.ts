@@ -425,6 +425,9 @@ const SHARED = [
   // DXpeditions' "On the air too" on its time line (components/dxped/DxpedTimeline): how the operator reads the
   // calendar, not how a window is shaped, so the pop-out opens on the main window's choice and changes it for both.
   'nexus.dxped.withOnAir.v1',
+  // The Calendar screen's List or Month and its short tests: how the operator reads it, so the pop-out opens the
+  // same way.
+  'nexus.calendar.view',
   // See full day's hand-off to the Conditions window (features/bestTimesAsk): written by one window for
   // ANOTHER to read, so it cannot be scoped to either.
   'nexus.bestTimes.handoff',
@@ -439,6 +442,8 @@ const SHARED = [
   'nexus.decodes.countryExclude.paused',
   // #680: hide a hidden country's stations even when they are new to you. Same ruling.
   'nexus.decodes.countryExclude.hideNeeded',
+  // "Spots too": the Spots board follows the list. One switch for every window, like the list.
+  'nexus.decodes.countryExclude.spots',
   'nexus.cw.tuneStep',
   'nexus.cwAssist',
   'nexus.dev.xray',
@@ -464,6 +469,9 @@ const SHARED = [
   'nexus.shell.osnSeen',
   // The band figures page was answered (shell/osnRule.ts): once per install, apart from the step's mark.
   'nexus.shell.osnFiguresSeen',
+  // How often Nexus was started, up to the start at which a new install is asked about beta versions (shell/betaRule).
+  // SHARED: the radio windows of one computer are asked once between them. Not durable: the answer is.
+  'nexus.shell.betasStarts',
   // The one-time zoom reset on the redesigned layout's first launch was decided (useZoomResetNotice):
   // once per install, the main window's to write. Not durable: a lost mark could only ask once more.
   'nexus.shell.zoomResetDone',
@@ -643,6 +651,9 @@ const SESSION_SCOPED = [
   'nexus.spots.hideWorked',
   'nexus.spots.licensedOnly',
   'nexus.spots.localOnly',
+  // Heard in my CQ zone / my ITU zone: beside Heard on my continent, kept the same way.
+  'nexus.spots.cqZoneOnly',
+  'nexus.spots.ituZoneOnly',
   'nexus.spots.query',
   'nexus.spots.sort',
   // Spotted-from filter (#174): the reporting voices' continents and countries.
@@ -656,6 +667,8 @@ const SESSION_SCOPED = [
   'nexus.needed.hiddenBandRows',
   'nexus.ota.hiddenBandRows',
   'nexus.spots.hiddenBandRows',
+  // The same press for the rows in countries hidden in Band Activity ("Spots too").
+  'nexus.spots.hiddenCountryRows',
 ]
 
 describe('zero migration: the main window keeps the exact key strings already on disk', () => {

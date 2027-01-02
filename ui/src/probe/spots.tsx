@@ -16,6 +16,7 @@ import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
 import { DetachedPanel } from '../DetachedPanel'
 import { surfaceSet } from '../features/windowScope'
+import { installCatalog, setLocale } from '../i18n'
 import { naturalFor } from '../useScale'
 import settings from '../components/__fixtures__/defaultSettings.json'
 
@@ -25,6 +26,23 @@ sessionStorage.clear()
 localStorage.setItem('tempo-theme', params.get('theme') === 'light' ? 'light' : 'dark')
 const zoom = params.get('zoom')
 if (zoom) surfaceSet('nexus-ui-scale-mode', zoom)
+// `?lang=de`: the window in that language. `?hidden=on`: two countries hidden in Band Activity with "Spots too" ticked;
+// `?hidden=off`: the same two, the switch left off.
+const lang = params.get('lang')
+if (lang && lang !== 'en') {
+  const catalogs: Record<string, () => Promise<unknown>> = {
+    de: async () => (await import('../i18n/de')).DE, es: async () => (await import('../i18n/es')).ES, fr: async () => (await import('../i18n/fr')).FR,
+    it: async () => (await import('../i18n/it')).IT, ja: async () => (await import('../i18n/ja')).JA, ru: async () => (await import('../i18n/ru')).RU,
+    zh: async () => (await import('../i18n/zh')).ZH, 'zh-hant': async () => (await import('../i18n/zh-hant')).ZH_HANT,
+  }
+  installCatalog(lang, (await catalogs[lang]()) as Parameters<typeof installCatalog>[1])
+  setLocale(lang)
+}
+const hidden = params.get('hidden')
+if (hidden) {
+  localStorage.setItem('nexus.decodes.countryExclude.entities', JSON.stringify(['Federal Republic of Germany', 'Brazil']))
+  localStorage.setItem('nexus.decodes.countryExclude.spots', hidden === 'on' ? '1' : '0')
+}
 
 /** Where the voices for these spots were heard from: the spotted-from chips. */
 const COUNTRIES = [

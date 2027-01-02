@@ -1025,6 +1025,28 @@ impl HotIndex {
                 }))
     }
 
+    /// The latest contact (when, band, mode) behind a B4 mark of `call_upper`, from `since` on: on
+    /// the band keyed `band_key` ([`Self::worked_call_band`]), or on any with `None`. The latest by
+    /// its time, not its place in the log: an import adds old contacts last.
+    pub fn b4_contact(
+        &self,
+        call_upper: &str,
+        band_key: Option<&str>,
+        fold_mode: bool,
+        since: u64,
+    ) -> Option<(u64, &str, &str)> {
+        let base = base_call(call_upper);
+        self.by_base
+            .get(&base)?
+            .iter()
+            .filter(|r| r.when >= since && r.call.as_deref().unwrap_or(&base) == call_upper)
+            .map(|r| (r.when, self.bands.name(r.band), self.modes.name(r.mode)))
+            .filter(|(_, band, mode)| {
+                band_key.is_none_or(|key| Logbook::band_key(band, mode, fold_mode) == key)
+            })
+            .max_by_key(|(when, ..)| *when)
+    }
+
     /// A row of the B4 key `call_upper`, from `since` on, that is `also`.
     fn has_since(&self, call_upper: &str, since: u64, also: impl Fn(&Row) -> bool) -> bool {
         let base = base_call(call_upper);

@@ -3652,22 +3652,27 @@ impl FieldDayLog {
             }),
             created_by: "Nexus".to_string(),
             // ⭐ The sponsor's own X- headers first, each the value the entry SENT in its
-            // slot (Winter Field Day's `X-EXCHANGE: 3O`, its class and category), read off
-            // the first row like a sent LOCATION and off the session for an empty log; a
-            // slot with nothing in it writes no line. Then which rules data scored this log
+            // slot (Winter Field Day's `X-EXCHANGE: 3O`, its class and category): the
+            // session's own, which is the club's in a club's file, once a row sent it, so a
+            // laptop that logged first under a wrong class does not name the entry's. One no
+            // row sent (the class of another contest or year) is not this log's: the first
+            // row's then, and the session's for an empty log. A slot with nothing in it
+            // writes no line. Then which rules data scored this log
             // (X- headers are Cabrillo-legal and ignored by robots) — a fetched rules file
             // with different parameters is visible on the artifact an operator submits.
             x_headers: rs
                 .cabrillo_x_headers
                 .iter()
                 .filter_map(|(name, slot)| {
-                    let sent = self
+                    let own = self.session.field(slot).trim();
+                    let mut sent = self
                         .qsos
                         .iter()
                         .map(|q| q.sent(slot).trim())
-                        .find(|v| !v.is_empty())
-                        .unwrap_or_else(|| self.session.field(slot).trim());
-                    (!sent.is_empty()).then(|| (name.to_string(), sent.to_string()))
+                        .filter(|v| !v.is_empty());
+                    let first = sent.clone().next().unwrap_or(own);
+                    let value = sent.find(|v| *v == own).unwrap_or(first);
+                    (!value.is_empty()).then(|| (name.to_string(), value.to_string()))
                 })
                 .chain(std::iter::once((
                     "X-NEXUS-RULES-YEAR".to_string(),
@@ -3974,7 +3979,14 @@ impl FieldDayLog {
                 crate::contest::cabrillo::one_line(&cols.join(" "))
             ));
         }
-        s.push_str("END-OF-LOG:\n");
+        // Winter Field Day's sponsor asks for a space after the last line's colon: "END-OF-LOG:
+        // (add a space after the colon)", under "must follow this format or we will reject your
+        // log" (2027 rules, p.10). Every other contest's ends at the colon.
+        s.push_str(if rs.event == "wfd" {
+            "END-OF-LOG: \n"
+        } else {
+            "END-OF-LOG:\n"
+        });
         Ok(s)
     }
 

@@ -251,6 +251,18 @@ describe('the APRS map', () => {
     expect(Math.abs(label.x - W / 2)).toBeLessThan(60)
   })
 
+  it('a followed station stays in the middle when the wheel zooms, wherever the pointer is', async () => {
+    const { container } = await mount({ aprsFollow: 'W9CAR-9', aprsLabels: true, projection: 'world' })
+    const canvas = container.querySelector('.map-canvas-wrap > canvas')!
+    for (let n = 0; n < 4; n++) {
+      texts = []
+      await act(async () => void fireEvent.wheel(canvas, { deltaY: -100, clientX: 40, clientY: 30 }))
+      const label = texts.filter((x) => x.text === 'W9CAR-9').pop()!
+      expect(Math.abs(label.y - H / 2), `step ${n}`).toBeLessThan(30)
+      expect(Math.abs(label.x - W / 2), `step ${n}`).toBeLessThan(60)
+    }
+  })
+
   it('its Layers panel starts folded on a map under 900 px wide, unless the operator has chosen', async () => {
     const KEY = 'nexus.connect.layersPanel.collapsed'
     const open = () => screen.queryByRole('complementary', { name: 'Layers' }) != null

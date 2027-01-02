@@ -157,6 +157,9 @@
   white-space: nowrap;
   cursor: pointer;
   transition: var(--transition);
+  /* Colors only: a size that took its time was measured halfway by the bar's fit (useBarFit), which then took its
+     level again and again with no end while something in the bar grows into the free room (a contest reminder). */
+  transition-property: color, background-color, box-shadow, opacity;
 }
 .shell-area {
   min-height: 30px;
@@ -1234,6 +1237,24 @@
 }
 .shell-welcome-again {
   margin-top: var(--space-1);
+}
+/* ── the question about beta versions (BetaAsk): two buttons alike, and the keyboard on the box, which shows no ring ── */
+.ui-dialog.shell-betas:focus-visible {
+  outline: none;
+}
+.ui-dialog.shell-betas .ui-dialog-desc {
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+.shell-betas-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.shell-betas-acts > button {
+  min-height: calc(24px / var(--ui-zoom, 1));
 }
 /* ── the one-time UI scale reset notice (useZoomResetNotice): what changed, then Keep and OK ────────── */
 .shell-zoomreset-list {

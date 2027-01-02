@@ -109,7 +109,7 @@ function bars(view: View, over: Record<string, unknown> = {}) {
   return { ...r, halt, row: r.container.querySelector('.shell-row') as HTMLElement }
 }
 
-const NO_COCKPIT: View[] = ['logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'card', 'settings']
+const NO_COCKPIT: View[] = ['logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'card', 'calendar', 'settings']
 const four = (row: HTMLElement) => [...row.querySelectorAll('.op-controls > button')].map((b) => b.textContent)
 
 describe('the slot timing on the screens with no cockpit', () => {

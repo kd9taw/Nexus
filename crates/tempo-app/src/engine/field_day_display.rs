@@ -745,6 +745,7 @@ mod tests {
                     freq: 14_025_000,
                     name: name.into(),
                     clock_ms: None,
+                    ex: String::new(),
                 },
                 at,
             );

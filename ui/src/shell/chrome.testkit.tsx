@@ -58,6 +58,7 @@ interface BarsProps extends Partial<ShellTx> {
   onOpenGuide?: () => void
   onOpenWalk?: () => void
   onOpenReport?: () => void
+  onOpenCalendar?: ShellChrome['onOpenCalendar']
   onOpenSettings?: (where: string) => void
   pluggedIn?: string
   field?: boolean
@@ -126,6 +127,7 @@ function chromeOf(p: BarsProps): ShellChrome {
     onOpenGuide: p.onOpenGuide ?? noop,
     onOpenWalk: p.onOpenWalk,
     onOpenReport: p.onOpenReport,
+    onOpenCalendar: p.onOpenCalendar,
     onOpenSettings: p.onOpenSettings,
     pluggedIn: p.pluggedIn,
     now: {

@@ -5103,7 +5103,7 @@ body.resizing-row {
 .map-key {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
 }
 .map-key > .map-legend-dot,
 .map-key > .map-legend-line,
@@ -5119,7 +5119,7 @@ body.resizing-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 1px 10px;
+  gap: 1px var(--space-2);
   min-width: 0;
   padding: 2px var(--space-2);
   background: var(--bg-elev);
@@ -20402,7 +20402,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 /* #230: "the waterfall goes out of focus and does not show the transmitted signal" (W9GTY).
    While we key, the backend drops the rows captured from the rig's muted receiver and readers
-   repeat the last real picture — deliberate, and on RTTY/PSK/SSTV/JS8 (no dark band) it looks
+   repeat the last real picture — deliberate, and on RTTY/PSK/SSTV/JS8 it looks
    exactly like a dead waterfall. This badge says the picture is held. Display only: the
    waterfall is never fed our own transmit audio. Click-through, like the toasts. */
 .wf-tx-held {
@@ -33575,6 +33575,27 @@ button.sat-chip:disabled {
 }
 .js8-compose {
   flex: 1 1 12em;
+}
+/* "+ 1H WI" (ExchangeFill): your contest exchange into the text being typed. It fills in and sends nothing, so it has the
+   quiet look of a key, never Send's. Its row gives it its height; a long exchange is cut, whole in its tooltip. */
+.exch-fill {
+  flex: none;
+  min-width: 0;
+  max-width: 11em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 var(--space-2);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.exch-fill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 /* Typeahead, as JS8Call's: what has gone of the message going out, beside the box that holds the
    rest. The end of it only (`sentTail`), in the estimate's face. */

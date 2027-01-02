@@ -137,8 +137,9 @@ both.
 **In a contest the same double-click fills the exchange.** With a contest running,
 the pane becomes that contest's entry strip — Call and one box per value it asks
 you to copy — and double-clicking a word in the transcript puts it in the box it
-belongs to: a zone in the Zone box, a section or a state in the Section or State box. What fits
-where is the contest's own rules, not a fixed list, so this works for the next
+belongs to: a zone in the Zone box, a section or a state in the Section or State box, and in the
+two Field Days a class in the Class box (`1H` or `12O` in Winter Field Day, `2A` or `1D` in ARRL
+Field Day). What fits where is the contest's own rules, not a fixed list, so this works for the next
 contest without an update. Nexus only fills what it can recognize: a word that
 could be two things, or a value Nexus has no list for, is left for you to type, and
 a callsign is always a callsign. **Enter** in any of those boxes logs the contact,

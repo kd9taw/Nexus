@@ -47,7 +47,9 @@ import { APRS_LAYERS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from '.
 import type { Theme } from '../useTheme'
 import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, setWindowFullscreen } from '../api'
 import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
-import { drawRarityRing, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
+import { auroraLight, capLight, lightOnFlat, lightOnRound } from '../features/flatLight'
+import type { Field } from '../features/earthFields'
+import { HEARD_ON_LIGHT, drawRarityRing, markFit, markRank, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
 import { withErrorToast } from '../toast'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
@@ -63,7 +65,7 @@ import {
   toggleSatChasing,
   SAT_CHASE_EVENT,
 } from '../features/satChase'
-import { decollideLabels } from '../features/mapLabels'
+import { decollideLabels, placeCalls } from '../features/mapLabels'
 import { drawWedgeTags, mostCovered, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgePatches, wedgeRing, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
 import { drawOwnTag, ownTagFont, ownTagKeep, ownTagSize, placeOwnTag, type Box, type Mark, type OwnTag, type TagSpot } from '../features/ownStationTag'
 import { useMapPanels } from './useMapPanels'
@@ -103,7 +105,7 @@ import {
   type LatLon,
 } from '../grid'
 import { heatBoost, sectorPulse } from '../features/pulse'
-import { CAP_EDGE_INK, auroraEdgeInk, auroraInk, capInk, flareInk, inkCss } from '../alertColors'
+import { CAP_EDGE_INK, auroraEdgeInk, flareInk, inkCss } from '../alertColors'
 import { txPaths, rxPaths, type MapPath } from '../features/mapPaths'
 import { ribbonFor } from '../features/pathRibbon'
 import { useMapStation } from '../features/mapStation'
@@ -118,6 +120,9 @@ import {
   MIN_ZOOM,
   aprsMapCenter,
   viewCentredOn,
+  zoomAt,
+  heldZoom,
+  resizedView,
   graticule,
   makeProjection,
   project,
@@ -187,6 +192,7 @@ import {
   onBasemapLoaded,
   paintEquirect,
   paintProjected,
+  paintPicture,
   paintRelief,
   pxPerDegree,
   reliefAlphaFor,
@@ -422,29 +428,6 @@ function loadFull(): boolean {
   return surfaceHasOwn(FULL_KEY) && surfaceGet(FULL_KEY) === '1'
 }
 
-/** Need tier → a dot color (matches the decode/roster palette). `null` = no
- * specific need (fall back to worked/SNR coloring). */
-export function needColor(tag: NeedTag | undefined): string | null {
-  // Matches the shared --need-* palette (styles.css) so the map, roster, and
-  // decode feed speak ONE color language for what's needed.
-  switch (tag) {
-    case 'NewEntity':
-      return '#f23ec0' // magenta — all-time-new one (ATNO)
-    case 'NewIota':
-      return '#fb7185' // coral — new IOTA island group
-    case 'NewZone':
-      return '#c084fc' // violet — new zone
-    case 'NewBand':
-      return '#f59e0b' // orange — new band-slot
-    case 'NewMode':
-      return '#22d3ee' // cyan — new mode
-    case 'Confirm':
-      return '#9ca3af' // grey — worked, needs a confirmation
-    default:
-      return null
-  }
-}
-
 /** Each layer's NAME, looked up when the panel renders rather than at import — the
  * record below is module state, and resolving it here would freeze whichever locale
  * happened to be active when this module first loaded. The layer ids are code. */
@@ -572,6 +555,9 @@ export const MARKER_HALO = 'rgba(2, 7, 12, 0.9)'
  *  day/night line in warm gold (the twice-daily greyline DX window). Exported for the map-style
  *  contrast guard (features/mapStyle.test.ts): both must read on every basemap. */
 export const NIGHT_INK = 'rgb(4, 8, 20)'
+/** How strongly a dark map's coasts and borders are laid once more over its night side (times the day/night layer's own
+ *  strength): at least 2 : 1 on the darkest map in full night, and never lighter than by day. */
+export const NIGHT_LINES = 0.7
 export const GREYLINE_INK = 'rgba(255, 200, 110, 0.9)'
 /** ⭐ A LABEL'S HALO FOLLOWS ITS INK. MARKER_HALO under a label is the contrast step that lifts a
  *  LIGHT ink off the map (the dark theme's --text, a band colour). The light theme letters its labels
@@ -597,7 +583,7 @@ function rgbOf(c: string): [number, number, number] | null {
 // Each halo's own luminance: the alpha (0.9) is the same on both, so it does not move the choice.
 const Y_HALO_DARK = relLuminance(rgbOf(MARKER_HALO)!)
 const Y_HALO_LIGHT = relLuminance(rgbOf(LABEL_HALO_LIGHT)!)
-/** HOW THE NIGHT SIDE IS SHADED on a basemap whose land is `land`: three stacked twilight caps, each
+/** HOW THE NIGHT SIDE IS SHADED on a basemap whose land is `land`: four stacked twilight caps, each
  *  laid at `alpha` (times the layer's opacity) in `ink`. On a light map (Atlas, the light themes) it is
  *  NIGHT_INK at 0.2, as it always was. A dark map's land is already near the bottom of the scale, so the
  *  same near-black barely showed there (Midnight's night land stood 0.046 OKLab lightness off its day
@@ -916,10 +902,17 @@ export function MapView({
   const heatCanvasRef = useRef<HTMLCanvasElement | null>(null)
   // Same reuse for the flare-absorption field's offscreen canvas.
   const flareCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  // The aurora and the polar cap as light, each on a canvas that is drawn again only when `deps` change.
+  const lightsRef = useRef(new Map<string, { canvas: HTMLCanvasElement; step: number; deps: readonly unknown[] }>())
   // The cached base map (see "THE BASE MAP IS CACHED" in the draw effect) and the inputs it was
-  // drawn from, with where its lettering (grid names, zone numbers) stands.
-  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; deps: readonly unknown[]; letters: Box[] }>({
+  // drawn from, with where its lettering (grid names, zone numbers) stands. `lines`: on a dark map with its night side
+  // shown, the coasts and borders as a picture of their own, and `cut` the same cut to the night and round the marks and names
+  // of `cutAt`.
+  const baseRef = useRef<{ canvas: HTMLCanvasElement | null; lines: HTMLCanvasElement | null; cut: HTMLCanvasElement | null; cutAt: string | null; deps: readonly unknown[]; letters: Box[] }>({
     canvas: null,
+    lines: null,
+    cut: null,
+    cutAt: null,
     deps: [],
     letters: [],
   })
@@ -936,6 +929,8 @@ export function MapView({
   // What the map paints: the pick, else the theme's default (Night under the near-black palette).
   const paintStyle = effectiveMapStyle(mapStyle, useSkinActive(), theme)
   const stylePalette = mapPaletteFor(paintStyle)
+  // A LIGHT map: Atlas, pinned or by a light theme, and the street map under a light theme (it follows the theme alone).
+  const lightMap = kind === 'street' ? theme === 'light' : paintStyle === 'atlas' || (paintStyle === null && theme === 'light')
   const inkWellRef = useRef<HTMLSpanElement>(null)
   // Opening-pulse tick: the main nowMs clock is a 60 s greyline tick, far too
   // coarse to animate the heat pulse (it froze the sine). Run a 1 s tick ONLY
@@ -1347,6 +1342,14 @@ export function MapView({
   const hasSize = size.w > 0 && size.h > 0
   const lastSize = useRef<typeof size | null>(null)
   if (hasSize) lastSize.current = size
+  // In and out of full screen, a divider, the window: the Flat and Beam maps keep what is in their middle.
+  const viewSize = useRef<typeof size | null>(null)
+  useLayoutEffect(() => {
+    const was = viewSize.current
+    if (!hasSize) return
+    viewSize.current = size
+    if (was && !embedded?.aprs) setView((v) => resizedView(kind, v, was, size))
+  }, [size]) // eslint-disable-line react-hooks/exhaustive-deps
   const sized = lastSize.current
   // The packet map goes in to `CLOSEST_KM` on every projection, near enough to part the stations of one town.
   const maxZoom = embedded?.aprs && kind !== 'street' && sized ? zoomForReach(kind, me ?? { lat: 0, lon: 0 }, CLOSEST_KM, sized.w, sized.h, 1) : MAX_ZOOM
@@ -1409,18 +1412,27 @@ export function MapView({
   }
   // Wheel-zoom — a NON-passive native listener so we can preventDefault (React's
   // onWheel is passive). Re-attaches once the canvas mounts (keyed on `me`).
+  // On the World and Beam maps it zooms at the pointer; the Globe, and a map that follows a station, about the middle.
+  const atPointer = (kind === 'world' || kind === 'aeqd') && !followAt
+  /** `v` at `zoom`, for the wheel and the + and − buttons alike. The APRS map keeps no whole Earth in its window. */
+  const zoomed = (v: MapView3, zoom: number, at: [number, number]): MapView3 =>
+    !atPointer ? { ...v, zoom } : embedded?.aprs ? zoomAt(v, zoom, at, size.w, size.h) : heldZoom(kind, v, zoom, at, size.w, size.h)
+  const zoomBy = (factor: number) =>
+    setView((v) => zoomed(v, Math.max(MIN_ZOOM, Math.min(kind === 'globe' ? 10 : maxZoom, v.zoom * factor)), [size.w / 2, size.h / 2]))
   useEffect(() => {
     const el = canvasRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
+      if (e.deltaY === 0) return // a touchpad's swipe to the side
       aprsFitted.current = true
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
-      setView((v) => ({ ...v, zoom: Math.max(MIN_ZOOM, Math.min(maxZoom, v.zoom * factor)) }))
+      const at = canvasXY(e)
+      setView((v) => zoomed(v, Math.max(MIN_ZOOM, Math.min(maxZoom, v.zoom * factor)), at))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [me, maxZoom])
+  }, [me, maxZoom, atPointer, size]) // eslint-disable-line react-hooks/exhaustive-deps
   const dxCards: WorkableCard[] = useMemo(() => {
     const seen = new Set<string>()
     return (prop?.dxpeditions.workableNow ?? []).filter((c) => {
@@ -1612,7 +1624,8 @@ export function MapView({
     if (p) setView({ zoom, rotate: null, panX: size.w / 2 - p[0], panY: size.h / 2 - p[1] })
   }
 
-  // Project all stations once per draw input (also used for hit-testing).
+  // Project all stations once per draw input (also used for hit-testing), in the order they are drawn: every station of a
+  // grid square stands on its middle, so the strongest need comes last, on top, and the hit test takes the last one too.
   const placed = useMemo(() => {
     const proj = size.w === 0 ? null : projectionFor(size.w, size.h)
     if (!proj) return [] as Array<{ s: Station; ll: LatLon; xy: [number, number] }>
@@ -1624,8 +1637,9 @@ export function MapView({
       const xy = placePoint(kind, proj, ll)
       if (xy) out.push({ s, ll, xy })
     }
-    return out
-  }, [me, kind, size, stations, view, streetView])
+    const rank = ({ s }: { s: Station }) => markRank(needByCall.get(s.call.toUpperCase()), s.worked)
+    return out.sort((a, b) => rank(b) - rank(a))
+  }, [me, kind, size, stations, view, streetView, needByCall])
   // Whether ANY decoded station has a location: the empty-map hint's question, which is not whether
   // one is on screen — on the Globe the stations behind the planet are not.
   const anyLocated = useMemo(() => stations.some((s) => !!s.grid && gridToLatLon(s.grid) != null), [stations])
@@ -1801,6 +1815,12 @@ export function MapView({
   // What is drawn: OVATION while current, else nothing at all (capsNow `auroraPicture`).
   const auroraPic = useMemo(() => (auroraOn ? auroraPicture(auroraOval, nowMs) : null), [auroraOn, auroraOval, nowMs])
   const stormG = stormLevels(kn, arrival).kp
+  // THE AURORA'S LIGHT, worked out when NOAA's grid, the storm or the map's ground changes, and only while OVATION is the
+  // picture: a stale or missing oval draws nothing at all.
+  const auroraLit = useMemo(
+    () => (auroraPic?.mode === 'ovation' && auroraPts.length > 0 ? auroraLight(auroraPts, stormG, lightMap) : null),
+    [auroraPic?.mode, auroraPts, stormG, lightMap],
+  )
   useEffect(() => {
     if (!auroraOn) {
       setAuroraPts([])
@@ -1846,6 +1866,8 @@ export function MapView({
     () => (pcaOn ? capPicture(pca, noaaNow?.drap, noaaNow ? xrayLong ?? null : null, nowMs) : null),
     [pcaOn, pca, noaaNow, xrayLong, nowMs],
   )
+  const capPoints = capPic?.points
+  const capLit = useMemo(() => (capPoints && capPoints.length > 0 ? capLight(capPoints) : null), [capPoints])
   const pcaChip = pcaOn && capShown(pca, capPic)
   useEffect(() => {
     if (!pcaOn) {
@@ -2044,6 +2066,53 @@ export function MapView({
         mid && Number.isFinite(mid[0]) && Number.isFinite(mid[1]) ? { lat: mid[1], lon: mid[0] } : (myQth ?? me)
     }
     const path = geoPath(proj, ctx)
+    // A crowded map fits its stations' marks to their grid squares (features/mapMarks `markFit`); at street scale a
+    // station is its square. The street map is a Mercator: its scale at the middle of the view, not at the equator.
+    const degPx = pxPerDegree(proj) / (kind === 'street' ? Math.cos(((streetView?.center[1] ?? 0) * Math.PI) / 180) : 1)
+    const inFrame = ({ xy: [x, y] }: { xy: [number, number] }) => x >= 0 && y >= 0 && x <= w && y <= h
+    const onScreen = (layers.stations.visible ? placed.filter(inFrame).length : 0) + (layers.liveSpots.visible ? placedSpots.filter(inFrame).length : 0)
+    const fit = markFit(streetScale ? 0 : onScreen, degPx, ms)
+    /** Lay a layer's light (features/flatLight): on the World map its picture of the Earth, on the others that picture as
+     *  they show it, worked out again only when the view or the picture changes. */
+    const layLight = (name: string, light: Field, opacity: number) => {
+      const deps = kind === 'world' ? [light, kind] : [light, kind, w, h, view, streetView, me, focusLL]
+      let kept = lightsRef.current.get(name)
+      if (!kept || kept.deps.length !== deps.length || deps.some((d, i) => d !== kept?.deps[i])) {
+        const canvas = kept?.canvas ?? document.createElement('canvas')
+        const lctx = canvas.getContext('2d')
+        if (!lctx) return
+        const pic = kind === 'world' ? { ...lightOnFlat(light), step: 1 } : lightOnRound(light, proj, kind, w, h)
+        if (canvas.width !== pic.w) canvas.width = pic.w
+        if (canvas.height !== pic.h) canvas.height = pic.h
+        const img = lctx.createImageData(pic.w, pic.h)
+        img.data.set(pic.px)
+        lctx.putImageData(img, 0, 0)
+        lightsRef.current.set(name, (kept = { canvas, step: pic.step, deps }))
+      }
+      const { canvas, step } = kept
+      ctx.save()
+      ctx.globalAlpha = opacity
+      ctx.imageSmoothingEnabled = true
+      if (kind === 'world') {
+        const k = pxPerDegree(proj)
+        for (const { tx, ty, clipX0, clipX1 } of equirectCopies(proj, w, h)) {
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(clipX0, 0, clipX1 - clipX0, h)
+          ctx.clip()
+          paintPicture(ctx, canvas, tx - 180 * k, ty - 90 * k, tx + 180 * k, ty + 90 * k, w, h)
+          ctx.restore()
+        }
+      } else {
+        if (kind !== 'street') {
+          ctx.beginPath()
+          path({ type: 'Sphere' })
+          ctx.clip()
+        }
+        ctx.drawImage(canvas, 0, 0, canvas.width * step, canvas.height * step)
+      }
+      ctx.restore()
+    }
     /** One label for an edge line (the aurora edge, the cap edge): at its point nearest the equator
      *  that is on screen, in the line's ink. */
     const edgeLabel = (lines: [number, number][][], text: string, ink: string) => {
@@ -2132,7 +2201,7 @@ export function MapView({
         letter,
       })
     }
-    const drawBase = (ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>, letters: Box[]) => {
+    const drawBase = (ctx: CanvasRenderingContext2D, path: ReturnType<typeof geoPath>, letters: Box[], lines?: CanvasRenderingContext2D) => {
       const letter = (s: string, x: number, y: number) => {
         letters.push(boxOf(ctx, s, x, y))
         ctx.fillText(s, x, y)
@@ -2220,24 +2289,29 @@ export function MapView({
           pxPerDeg: ppd,
           coast: layers.coast.visible ? layers.coast.opacity : 0,
           states: layers.states.visible ? layers.states.opacity : 0,
+          lines,
         }
         if (kind === 'world') {
           // The flat map is turned to the operator's longitude, so the stored world is drawn in a copy
           // each side of the seam, each clipped to its own columns.
           const relief = layers.relief.visible ? reliefRef.current : null
           for (const { tx, ty, clipX0, clipX1, region } of equirectCopies(proj, w, h)) {
-            ctx.save()
-            ctx.beginPath()
-            ctx.rect(clipX0, 0, clipX1 - clipX0, h)
-            ctx.clip()
+            for (const to of lines ? [ctx, lines] : [ctx]) {
+              to.save()
+              to.beginPath()
+              to.rect(clipX0, 0, clipX1 - clipX0, h)
+              to.clip()
+            }
             paintEquirect(ctx, ppd, tx, ty, { ...paint, region }, relief
               ? (c) => paintRelief(c, relief, tx - 180 * ppd, ty - 90 * ppd, tx + 180 * ppd, ty + 90 * ppd, w, h, reliefAlphaFor(ppd) * layers.relief.opacity)
               : undefined)
             ctx.restore()
+            lines?.restore()
           }
         } else {
           paintProjected(ctx, proj, paint)
         }
+        if (lines) ctx.drawImage(lines.canvas, 0, 0, w, h)
       }
       // Globe limb darkening: deepen the sphere toward its edge (over ocean AND land)
       // so the curvature reads as 3-D. Clipped to the disc; drawn under greyline/spots
@@ -2380,7 +2454,11 @@ export function MapView({
         ctx.globalAlpha = 1
       }
     }
-    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, paintStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones, aprsRings]
+    // A dark basemap shades its night deeper (`nightShadeFor`), and its coasts are laid over it once more below; Street is
+    // MapLibre's map, shaded as before.
+    const shade = kind === 'street' ? nightShadeFor('') : nightShadeFor(baseInk(kind === 'globe' ? '--map-land-globe' : '--map-land'))
+    const nightLines = layers.daynight.visible && shade.ink === NIGHT_DARK_INK && (layers.coast.visible || layers.states.visible)
+    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, paintStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones, aprsRings, nightLines]
     const cache = baseRef.current
     const base = cache.canvas ?? (cache.canvas = document.createElement('canvas'))
     if (
@@ -2396,7 +2474,16 @@ export function MapView({
         bctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         bctx.clearRect(0, 0, w, h)
         cache.letters = []
-        drawBase(bctx, geoPath(proj, bctx), cache.letters)
+        const lines = nightLines ? (cache.lines ?? document.createElement('canvas')) : null
+        if (lines && lines.width !== devW) lines.width = devW
+        if (lines && lines.height !== devH) lines.height = devH
+        const lctx = lines?.getContext('2d')
+        cache.lines = lctx ? lines : null
+        cache.cutAt = null
+        if (!cache.lines) cache.cut = null // a light style, or the night side off: its memory goes back
+        lctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
+        lctx?.clearRect(0, 0, w, h)
+        drawBase(bctx, geoPath(proj, bctx), cache.letters, lctx ?? undefined)
         cache.deps = baseDeps
       }
     }
@@ -2510,7 +2597,8 @@ export function MapView({
       // anyway).
       const shownBirds =
         !embedded && satFav ? filterSatsToChased(sats.birds, chaseKeys) : sats.birds
-      const nowSecs = Date.now() / 1000
+      // Whole seconds: a redraw under a moving pointer finds every bird where it was, and so the night side's picture too.
+      const nowSecs = Math.floor(Date.now() / 1000)
       // Lerp helper along a track — lon wraps through ±180 correctly.
       const posAt = (track: [number, number, number][], t: number): LatLon | null => {
         if (track.length === 0) return null
@@ -2672,14 +2760,50 @@ export function MapView({
     // spots/openings so stations stay bright on the dark side.
     if (layers.daynight.visible) {
       const term = terminator(skyMs)
-      // A dark basemap shades its night deeper (`nightShadeFor`); Street is MapLibre's map, shaded as before.
-      const shade = kind === 'street' ? nightShadeFor('') : nightShadeFor(baseInk(kind === 'globe' ? '--map-land-globe' : '--map-land'))
       ctx.fillStyle = shade.ink
       for (const cap of term.caps) {
         ctx.globalAlpha = layers.daynight.opacity * shade.alpha // stacks: twilight → core
         ctx.beginPath()
         path(cap)
         ctx.fill()
+      }
+      // ON A DARK MAP the shading takes the coasts and borders down with the land, so they are laid over it once more, round
+      // the marks and names already drawn (the satellites' and the APRS stations'). Both cuts are made in a picture that is
+      // kept until the lines, the sky or a mark changes: a clip along the day/night line at every redraw cost more than the
+      // shading, and one for each mark and name ten times the whole map with every satellite shown.
+      const cutAt = nightLines ? JSON.stringify([skyMs, marks, words]) : null
+      if (nightLines && cache.lines && cache.cutAt !== cutAt) {
+        const cut = cache.cut ?? document.createElement('canvas')
+        if (cut.width !== devW) cut.width = devW
+        if (cut.height !== devH) cut.height = devH
+        const cctx = cut.getContext('2d')
+        cache.cut = cctx ? cut : null
+        if (cctx) {
+          cctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          cctx.clearRect(0, 0, w, h)
+          cctx.drawImage(cache.lines, 0, 0, w, h)
+          cctx.globalCompositeOperation = 'destination-in'
+          cctx.beginPath()
+          geoPath(proj, cctx)(term.caps[0]) // the widest: the whole night side
+          cctx.fill()
+          if (marks.length + words.length > 0) {
+            // All in one fill. Every shape turns the same way, so two that overlap are both taken out there.
+            cctx.globalCompositeOperation = 'destination-out'
+            cctx.beginPath()
+            for (const m of marks) {
+              cctx.moveTo(m.x + m.r, m.y)
+              cctx.arc(m.x, m.y, m.r, 0, Math.PI * 2)
+            }
+            for (const b of words) cctx.rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
+            cctx.fill()
+          }
+          cctx.globalCompositeOperation = 'source-over'
+          cache.cutAt = cutAt
+        }
+      }
+      if (nightLines && cache.lines && cache.cut) {
+        ctx.globalAlpha = layers.daynight.opacity * NIGHT_LINES
+        ctx.drawImage(cache.cut, 0, 0, w, h)
       }
       ctx.globalAlpha = layers.daynight.opacity * 0.85
       ctx.beginPath()
@@ -2966,22 +3090,12 @@ export function MapView({
       ctx.restore()
     }
 
-    // Aurora oval (OVATION forecast, labelled with its time on the layer row) — denser with the
-    // probability, in the color of the storm now (alertColors `auroraInk`).
+    // Aurora oval (OVATION forecast, labelled with its time on the layer row) — a band of light, denser with the
+    // probability, in the colors of the storm now (alertColors `auroraLightInks`).
     // High aurora = degraded high-lat/polar HF paths, so it's both pretty and
     // operationally meaningful. Drawn over the field layers, under spots.
     if (auroraOn && auroraPic) {
-      // Only while OVATION is the picture: a stale or missing oval draws nothing at all.
-      for (const a of auroraPic.mode === 'ovation' ? auroraPts : []) {
-        const p = placePoint(kind, proj, { lat: a.lat, lon: a.lon })
-        if (!p) continue
-        const t = Math.max(0, Math.min(1, (a.prob - 8) / (90 - 8)))
-        ctx.globalAlpha = layers.aurora.opacity * (0.25 + 0.45 * t)
-        ctx.beginPath()
-        ctx.arc(p[0], p[1], 2.5, 0, Math.PI * 2)
-        ctx.fillStyle = inkCss(auroraInk(stormG))
-        ctx.fill()
-      }
+      if (auroraLit) layLight('aurora', auroraLit, layers.aurora.opacity)
       // THE EQUATORWARD EDGE: OVATION's own 10 % line, labelled at md and up.
       const lines = auroraPic.mode === 'ovation' ? auroraPic.edge : []
       if (lines.length > 0) {
@@ -3002,19 +3116,7 @@ export function MapView({
     // Proton polar-cap absorption (PCA, D-RAP2) — violet shading over the polar
     // caps during a solar proton event; opacity tracks the 30 MHz absorption
     // (0.5 dB faint → 10 dB+ solid). Quiet sun = zero points = nothing drawn.
-    if (layers.pca.visible && capPic && capPic.points.length > 0) {
-      for (const s of capPic.points) {
-        const p = placePoint(kind, proj, { lat: s.lat, lon: s.lon })
-        if (!p) continue
-        const t = Math.max(0, Math.min(1, s.db30 / 10))
-        ctx.globalAlpha = layers.pca.opacity * (0.18 + 0.5 * t)
-        ctx.beginPath()
-        ctx.arc(p[0], p[1], 3, 0, Math.PI * 2)
-        ctx.fillStyle = inkCss(capInk(s.db30))
-        ctx.fill()
-      }
-      ctx.globalAlpha = 1
-    }
+    if (layers.pca.visible && capLit) layLight('pca', capLit, layers.pca.opacity)
     // THE CAP'S EDGE — the model's 66° − 1.2·Kp line, dashed violet, "cap edge (approx.)"; only beside
     // the model's own shading and at a measured Kp (capsNow `capPicture`).
     if (layers.pca.visible && capPic?.edge && capPic.points.length > 0) {
@@ -3194,14 +3296,15 @@ export function MapView({
           drawSquare(sq, ink, spotAlpha, sp.call, isSel || isHover)
           continue
         }
-        marks.push({ x: p[0], y: p[1], r: (isSel ? 7 : rarityInk(sp.gridRarity) ? 6.1 : sp.heardMe ? 5 : 3.3) * ms })
+        const r = fit.r((sp.heardMe ? 3.5 : 2.8) * ms)
+        marks.push({ x: p[0], y: p[1], r: isSel ? 7 * ms : rarityInk(sp.gridRarity) ? 6.1 * ms : r + (sp.heardMe ? 1.5 : 0.5) * ms * fit.k })
         ctx.beginPath()
-        ctx.arc(p[0], p[1], (sp.heardMe ? 3.5 : 2.8) * ms, 0, Math.PI * 2)
+        ctx.arc(p[0], p[1], r, 0, Math.PI * 2)
         ctx.fillStyle = sp.heardMe ? GETTING_OUT : bandColor(sp.band)
         ctx.fill()
         // The contrast step that makes a band colour survive whatever it landed on. Drawn on
         // the SAME path as the fill, so the dot keeps its exact radius and hue.
-        haloStroke(1)
+        haloStroke(fit.k)
         // Hover ring: "you're on it — click lands here". Selection gets the
         // louder accent ring + label below.
         if (isHover && !isSel) {
@@ -3224,9 +3327,9 @@ export function MapView({
         }
         if (sp.heardMe) {
           ctx.beginPath()
-          ctx.arc(p[0], p[1], 4.5 * ms, 0, Math.PI * 2)
+          ctx.arc(p[0], p[1], r + ms * fit.k, 0, Math.PI * 2)
           ctx.strokeStyle = GETTING_OUT
-          ctx.lineWidth = 1 * ms
+          ctx.lineWidth = ms * fit.k
           ctx.stroke()
         }
         // Rarity ring: a station transmitting FROM a rare/water grid is a
@@ -3303,7 +3406,7 @@ export function MapView({
     }
 
     // Station dots. COLOR-BY (toolbar): "Need" = award need (new DXCC / band /
-    // confirm — same palette as roster & decodes), else worked=dim/unworked=neutral;
+    // confirm — same palette as roster & decodes), else worked=dim/unworked=one pale "heard";
     // "Signal" = SNR strength heatmap. SIZE always = SNR (redundant CVD-safe
     // channel). AGE-FADE: active=full, idle/stale fade out, so the map shows LIVE
     // activity, not a flat field of identical dots. Needed/selected get a callsign
@@ -3314,6 +3417,8 @@ export function MapView({
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       const byNeed = colorBy === 'need'
+      const calls: { text: string; rank: number; box: Box; x: number; y: number; ink: string; alpha: number; count?: boolean }[] = []
+      const points = new Map<string, { x: number; y: number; n: number; r: number; called: boolean }>()
       for (const { s, xy } of placed) {
         const { v, r: baseR } = snrToken(s.snr)
         const need = needByCall.get(s.call.toUpperCase())
@@ -3325,8 +3430,9 @@ export function MapView({
         const ageF = presenceFade(s.presence)
         const ringed = (byNeed && nc) || isSel
         // Needed stations are drawn larger so they pop out of the field.
-        const r = (byNeed && nc ? baseR + 2.5 : baseR) * ms
-        const fill = byNeed ? (nc ?? (s.worked ? cssVar('--text-faint') : cssVar(v))) : cssVar(v)
+        const r = byNeed && nc ? fit.r((baseR + 2.5) * ms, true) : fit.r(baseR * ms)
+        const gap = 2.5 * ms * Math.max(0.6, fit.k)
+        const fill = byNeed ? (nc ?? cssVar(s.worked ? '--text-faint' : '--text-dim')) : cssVar(v)
         // In Need mode, dim worked-and-not-needed so the ones worth working pop.
         const dim = byNeed && s.worked && !nc ? 0.5 : 1
         ctx.globalAlpha = layers.stations.opacity * ageF * dim
@@ -3339,14 +3445,26 @@ export function MapView({
         marks.push({ x: xy[0], y: xy[1], r: r + (rarityInk(s.gridRarity) ? (ringed ? 5.6 : 3.1) : ringed ? 3.5 : 0.5) * ms })
         ctx.beginPath()
         ctx.arc(xy[0], xy[1], r, 0, Math.PI * 2)
-        ctx.fillStyle = fill
+        // "Confirm" is gray, as heard and worked are, so its shape tells it: an open ring with a dark middle.
+        const open = byNeed && need === 'Confirm'
+        const heard = byNeed && !nc && !s.worked
+        ctx.fillStyle = open ? MARKER_HALO : heard && lightMap ? HEARD_ON_LIGHT : fill
         ctx.fill()
-        haloStroke(1)
+        // By day the edge is all that draws the pale dot, so a crowd does not thin it as far.
+        haloStroke(heard && lightMap ? Math.max(0.8, fit.k) : fit.k)
+        if (open) {
+          const lw = Math.max(1.2, 1.6 * ms * fit.k)
+          ctx.beginPath()
+          ctx.arc(xy[0], xy[1], r - lw / 2, 0, Math.PI * 2)
+          ctx.strokeStyle = fill
+          ctx.lineWidth = lw
+          ctx.stroke()
+        }
         ctx.globalAlpha = layers.stations.opacity * ageF
         if (isHover && !ringed) {
           // Hover ring: "you're on it — click lands here".
           ctx.beginPath()
-          ctx.arc(xy[0], xy[1], r + 2.5 * ms, 0, Math.PI * 2)
+          ctx.arc(xy[0], xy[1], r + gap, 0, Math.PI * 2)
           ctx.strokeStyle = cssVar('--text')
           ctx.lineWidth = 1.2 * ms
           ctx.stroke()
@@ -3354,18 +3472,49 @@ export function MapView({
         if (ringed) {
           // bright ring on the valuable / selected ones
           ctx.beginPath()
-          ctx.arc(xy[0], xy[1], r + 2.5 * ms, 0, Math.PI * 2)
+          ctx.arc(xy[0], xy[1], r + gap, 0, Math.PI * 2)
           ctx.strokeStyle = isSel ? cssVar('--accent') : fill
-          ctx.lineWidth = (isSel ? 2 : 1.25) * ms
+          ctx.lineWidth = (isSel ? 2 : 1.25) * ms * Math.max(0.7, fit.k)
           ctx.stroke()
-          // callsign label
-          ctx.fillStyle = isSel ? cssVar('--accent') : fill
-          haloText(s.call, xy[0] + r + 4 * ms, xy[1])
+          const [x, y] = [xy[0] + r + gap + 1.5 * ms, xy[1]]
+          const box = { x0: x - 3 * ms, y0: y - 6 * ms, x1: x + ctx.measureText(s.call).width + 3 * ms, y1: y + 6 * ms }
+          calls.push({ text: s.call, rank: isSel ? -1 : markRank(need, s.worked), box, x, y, ink: isSel ? cssVar('--accent') : fill, alpha: layers.stations.opacity * ageF })
         }
         // Rarity ring — a second dashed halo (outside the need ring) for a
         // station in a rare/water-only grid, whatever the color-by mode.
         const rar = rarityInk(s.gridRarity)
         if (rar) drawRarityRing(ctx, xy[0], xy[1], r + (ringed ? 5 : 2.5) * ms, rar, ms)
+        const key = `${xy[0]},${xy[1]}`
+        const point = points.get(key) ?? { x: xy[0], y: xy[1], n: 0, r: 0, called: false }
+        points.set(key, { ...point, n: point.n + 1, r: Math.max(point.r, ringed ? r + gap : r), called: point.called || !!ringed })
+      }
+      // How many stand on one point, from three up, once a square has room for the number; a call goes before it.
+      const callFont = ctx.font
+      const countFont = `${Math.round(8.5 * ms)}px system-ui`
+      if (degPx >= 12) {
+        ctx.font = countFont
+        for (const p of points.values()) {
+          if (p.n < 3 || !inFrame({ xy: [p.x, p.y] })) continue
+          const text = String(p.n)
+          // Up and to the right of the mark, and over its call where it has one.
+          const [x, y] = [p.x + 0.75 * p.r + 1.5 * ms, p.y - Math.max(0.75 * p.r + 3 * ms, p.called ? 10.5 * ms : 0)]
+          const box = { x0: x - ms, y0: y - 4 * ms, x1: x + ctx.measureText(text).width + ms, y1: y + 4 * ms }
+          calls.push({ text, rank: 99, box, x, y, ink: cssVar('--text-dim'), alpha: layers.stations.opacity * 0.9, count: true })
+        }
+      }
+      // The calls, over every dot. In a crowd each stands on a plate in its halo's ink: the halo alone is lost in it.
+      for (const c of placeCalls(calls)) {
+        ctx.font = c.count ? countFont : callFont
+        if (fit.crowd > 0 && !c.count) {
+          ctx.globalAlpha = c.alpha * 0.72 * fit.crowd
+          ctx.fillStyle = labelHalo(c.ink)
+          ctx.beginPath()
+          ctx.roundRect(c.box.x0, c.box.y0, c.box.x1 - c.box.x0, c.box.y1 - c.box.y0, 3 * ms)
+          ctx.fill()
+        }
+        ctx.globalAlpha = c.alpha
+        ctx.fillStyle = c.ink
+        haloText(c.text, c.x, c.y)
       }
       ctx.globalAlpha = 1
     }
@@ -3553,7 +3702,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, stormG, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, station, stationOutlook, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, aprsMarks, aprsRings, aprsAges, canvasRev, units, selectedAprs, aprsFadeAfterMin, aprsTtlMin, satFav, satChaseRev, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL, selectedAprs ? aprsRoster : null])
+  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraLit, auroraOn, auroraPic, stormG, pca, capPic, capLit, cqzones, sats, reliefReady, basemapRev, prop, station, stationOutlook, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, aprsMarks, aprsRings, aprsAges, canvasRev, units, selectedAprs, aprsFadeAfterMin, aprsTtlMin, satFav, satChaseRev, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL, selectedAprs ? aprsRoster : null])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the
@@ -3835,7 +3984,8 @@ export function MapView({
       let best: MapHit | null = null
       for (const { s, ll, xy } of placed) {
         const d = Math.hypot(xy[0] - mx, xy[1] - my)
-        if (d < hitR && (!best || d < best.d))
+        // Of several on one point, the last: the one drawn on top.
+        if (d < hitR && (!best || d <= best.d))
           best = { kind: 'station', d, x: xy[0], y: xy[1], s, ll }
       }
       if (best) return best
@@ -3865,8 +4015,8 @@ export function MapView({
       for (const { sp, xy } of placedSpots) {
         const d = Math.hypot(xy[0] - mx, xy[1] - my)
         // Generous 10 px target on a ~3 px dot — small dots were genuinely
-        // hard to hit (operator report).
-        if (d < hitR && (!best || d < best.d)) best = { kind: 'spot', d, x: xy[0], y: xy[1], sp }
+        // hard to hit (operator report). Of several on one point, the last: the one drawn on top.
+        if (d < hitR && (!best || d <= best.d)) best = { kind: 'spot', d, x: xy[0], y: xy[1], sp }
       }
       if (best) return best
     }
@@ -4270,10 +4420,10 @@ export function MapView({
           />
         )}
         <div className="map-proj" role="group" aria-label={t('map.zoom.aria')}>
-          <button onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(1) : setView((v) => ({ ...v, zoom: Math.min(10, v.zoom * 1.3) })))} title={t('map.zoom.in')} aria-label={t('map.zoom.in')}>
+          <button onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(1) : zoomBy(1.3))} title={t('map.zoom.in')} aria-label={t('map.zoom.in')}>
             +
           </button>
-          <button onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(-1) : setView((v) => ({ ...v, zoom: Math.max(0.5, v.zoom / 1.3) })))} title={t('map.zoom.out')} aria-label={t('map.zoom.out')}>
+          <button onClick={() => (kind === 'street' ? streetRef.current?.zoomBy(-1) : zoomBy(1 / 1.3))} title={t('map.zoom.out')} aria-label={t('map.zoom.out')}>
             −
           </button>
         </div>
@@ -4774,7 +4924,7 @@ export function MapView({
       {(!embedded || mufKey) && (
         <div className="map-keys">
           {mufKey && <MufLegend />}
-          {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} />}
+          {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} edge={lightMap ? MARKER_HALO : undefined} />}
         </div>
       )}
     </div>

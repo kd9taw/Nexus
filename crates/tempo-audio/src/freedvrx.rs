@@ -85,10 +85,10 @@ const REC_WAITS: usize = REC_RATE as usize / 10;
 /// No more is kept than the radio loop could ask for after the longest time that it stands still.
 const REC_MOST: usize = 30 * REC_RATE as usize;
 
-/// The decoded voice on its way to REC's file.
+/// The decoded voice on its way to the recordings: REC's file, and that of a logged contact.
 #[derive(Default)]
 struct Rec {
-    /// REC is on, and this voice is what the operator hears.
+    /// This voice is what the operator hears.
     on: bool,
     /// Enough waited, and it is being written until there is no more.
     flows: bool,
@@ -182,12 +182,12 @@ impl FreedvRx {
         }
     }
 
-    /// Every tick of the radio loop: what REC, if it is on, writes in place of `samples` of the radio's
-    /// audio. It is the decoded voice, and silence where there is none, so that a recording is as long as
-    /// it took. `None`: the radio's audio itself, which is what the operator hears then, or what comes in
-    /// during a transmission of our own.
-    pub fn for_rec(&self, rec: bool, samples: usize) -> Option<Vec<f32>> {
-        let heard = rec && self.link.wants_speaker() && !self.link.want().own_tx;
+    /// Once in every tick of the radio loop, for all recordings together: what they have in place of
+    /// `samples` of the radio's audio. It is the decoded voice, and silence where there is none, so that
+    /// a recording is as long as it took. `None`: the radio's audio itself, which is what the operator
+    /// hears then, or what comes in during a transmission of our own.
+    pub fn for_rec(&self, samples: usize) -> Option<Vec<f32>> {
+        let heard = self.link.wants_speaker() && !self.link.want().own_tx;
         let mut rec = self.rec.lock().unwrap_or_else(|e| e.into_inner());
         if !heard {
             *rec = Rec::default();
@@ -257,7 +257,7 @@ struct Receiver {
     speaker: Arc<Mutex<Option<MonitorFeed>>>,
     /// From the program's rate to the monitor's, and both rates.
     voice: Option<((u32, u32), CaptureResampler)>,
-    /// The voice for REC, and from the program's rate to [`REC_RATE`].
+    /// The voice for the recordings, and from the program's rate to [`REC_RATE`].
     rec: Arc<Mutex<Rec>>,
     rec_voice: Option<(u32, CaptureResampler)>,
     /// The radio and the frequency of the last step.
@@ -445,7 +445,7 @@ impl Receiver {
         self.rec.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// For REC while it is on, whether the speaker is or not.
+    /// For the recordings, whether the speaker is on or not.
     fn keep(&mut self, voice: &[i16]) {
         let Some(rate) = self.proc.report().ready.map(|r| r.speech_rate) else {
             return;
@@ -459,7 +459,7 @@ impl Receiver {
         if let Some((_, resampler)) = &mut self.rec_voice {
             let voice = resampler.process(&to_f32(voice));
             let mut rec = self.rec();
-            // REC may have gone off meanwhile.
+            // It may have changed meanwhile.
             if rec.on {
                 rec.voice.extend(voice);
                 let over = rec.voice.len().saturating_sub(REC_MOST);

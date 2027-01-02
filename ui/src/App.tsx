@@ -106,6 +106,7 @@ import { screenWorkArea, suggestedLayout, switchLayout, useLayout, type Layout }
 import { layoutLockReason } from './shell/LayoutSwitch'
 import { COCKPITS } from './shell/screenChrome'
 import { useLayoutOffer } from './useLayoutOffer'
+import { useStreamWatched } from './remote-native/stream-watched'
 import { lotwSetUp } from './features/lotwSetUp'
 import { handLogFreqMhz, handLogMode, useLogbookColumns } from './features/logbookHost'
 import { popOutScreen } from './features/popOutScreens'
@@ -183,6 +184,7 @@ import { SatellitesView } from './components/SatellitesView'
 import { ENTRY_SETTLE_MS } from './components/LogEntry'
 import { RadioProgView } from './components/RadioProgView'
 import { ReportCardView } from './components/osn/ReportCardView'
+import { CalendarView, type CalendarPick } from './components/CalendarView'
 import { MemoriesView } from './components/MemoriesView'
 import { ConditionsScreen } from './components/ConditionsScreen'
 import {
@@ -206,6 +208,7 @@ import {
   jttyAutoArm,
   sstvAutoArm,
   aprsAutoArm,
+  setBetaUpdates,
   setSettings as apiSetSettings,
   setContestEsm,
   setCwSpeedMatch,
@@ -304,6 +307,7 @@ import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
 import { reloadCustomContests } from './features/customContests'
 import { ContestLargeEntry } from './components/ContestLogger'
 import { openContestLogger } from './features/contestLoggerLayout'
+import { contestSection } from './features/contestMode'
 import { ContestScreenAway, useContestScreenWindow } from './components/ContestScreenWindow'
 import { useWorkInRequests } from './features/contestWorkIn'
 import { useContestSwitch } from './contestSwitch'
@@ -602,16 +606,23 @@ function App() {
   const [radioPicker, setRadioPicker] = useState<RadioLaunchInfo | null>(null)
   // Why the picker's last answer could not be carried out (its radio is open in another window).
   const [radioPickerError, setRadioPickerError] = useState<string | null>(null)
+  // Whether this launch opened on the picker; null until the station has said.
+  const [pickerLaunch, setPickerLaunch] = useState<boolean | null>(null)
   useEffect(() => {
     let live = true
     radioLaunchInfo()
       .then((i) => {
-        if (live && i.showPicker) setRadioPicker(i)
+        if (!live) return
+        setPickerLaunch(i.showPicker === true)
+        if (i.showPicker) setRadioPicker(i)
       })
       // No picker on error. The backend holds a picker launch's radio until it is answered, so a
       // window that cannot ask must say so: it starts this window's radio, as the window did
       // before the picker held it, and the backend logs why.
-      .catch(() => void radioPickerUnavailable().catch(() => {}))
+      .catch(() => {
+        if (live) setPickerLaunch(false)
+        void radioPickerUnavailable().catch(() => {})
+      })
     return () => {
       live = false
     }
@@ -3172,6 +3183,20 @@ function App() {
   // JS8 screen opens on, a new `seq` for each ask.
   const [js8InboxAsk, setJs8InboxAsk] = useState<{ call: string; seq: number } | null>(null)
 
+  // Back into the contest's S&P on an opened screen whose log line is the contest's, where the session
+  // dropped (Tempo is a mode of its own): only with Contest mode on, and never over a role the station
+  // already has in it. Nothing keys by it, and no over is cut.
+  const reenterContest = useCallback(() => {
+    if (settings?.fdActive !== true || snap?.mode === 'fieldDay') return
+    setContestReentering(true)
+    void handleSetMode('fieldday-sp').finally(() => setContestReentering(false))
+  }, [handleSetMode, settings?.fdActive, snap?.mode])
+  // …and for SSTV and Satellites, which claim no section: what was sending goes on behind them, and
+  // `set_mode` would end it. So only from Tempo, with its CQ stopped and nothing of it left to send.
+  const reenterContestBehind = useCallback(() => {
+    if (snap?.mode === 'chat' && (snap.chatCq ?? 'off') === 'off' && !snap.chatBusy) reenterContest()
+  }, [reenterContest, snap?.mode, snap?.chatCq, snap?.chatBusy])
+
   const handleView = useCallback(
     (next: View) => {
       setView(next)
@@ -3190,16 +3215,10 @@ function App() {
       // The CW and Phone screens too: their log line IS the contest's while the session runs, and
       // with the mode on and the session dropped (a trip to Chat, a tier switch) it fell back to the
       // everyday form, with no exchange boxes and no dupe check.
-      else if (
-        (next === 'fieldDay' || next === 'cw' || next === 'phone') &&
-        settings?.fdActive === true &&
-        snap?.mode !== 'fieldDay'
-      ) {
-        setContestReentering(true)
-        void handleSetMode('fieldday-sp').finally(() => setContestReentering(false))
-      }
+      else if (next === 'fieldDay' || next === 'cw' || next === 'phone') reenterContest()
+      else if (next === 'sats') reenterContestBehind()
     },
-    [handleSetMode, settings?.fdActive, snap?.mode],
+    [handleSetMode, reenterContest, reenterContestBehind],
   )
 
   // The one-time notice after the move to P.533 (Settings::move_prop_engine_once): a sticky notice
@@ -3241,6 +3260,8 @@ function App() {
   // operator box answers by taking the caret. Only the view changes. A key in a log line leaves the
   // station's mode as it is, so the FT8/FT4 role `handleView` enters on the way in is not touched.
   const [operatorAsk, setOperatorAsk] = useState(0)
+  // The contest a reminder's press opens the Calendar screen on.
+  const [calendarAt, setCalendarAt] = useState<CalendarPick | null>(null)
   useOperatorBoxAsk(() => {
     setView('fieldDay')
     setOperatorAsk((n) => n + 1)
@@ -3319,6 +3340,7 @@ function App() {
       if (m === 'sstv') {
         // SSTV is RX-first — entry asserts nothing on the rig; just navigate.
         setView(m)
+        reenterContestBehind()
         return
       }
       if (m === 'aprs') {
@@ -3331,6 +3353,7 @@ function App() {
         // backend → rig RTTY mode, AFSK → LSB) and re-homes to the band's RTTY
         // watering hole on a genuine mode change — the same path as CW/Phone.
         setView(m)
+        reenterContest()
         return
       }
       if (m === 'psk') {
@@ -3339,6 +3362,7 @@ function App() {
         // a genuine mode change — the same path as CW/Phone/RTTY. The cockpit
         // still auto-arms its RX decoder on entry.
         setView(m)
+        reenterContest()
         return
       }
       if (m === 'jtty') {
@@ -3346,6 +3370,7 @@ function App() {
         // ('jtty', rigModeForView) and re-homes to the band's JTTY frequency on a genuine change —
         // PSK ⇄ JTTY included. The cockpit auto-arms its RX decoder on entry. Nothing keys.
         setView(m)
+        reenterContest()
         return
       }
       if (m === 'js8') {
@@ -3353,6 +3378,7 @@ function App() {
         // the cockpit's rising `active` edge calls `js8_enter` — set_tier(JS8) + the JS8
         // watering hole for the band. RX only: nothing here can key.
         setView(m)
+        reenterContest()
         return
       }
       // PRESERVE the operator's tier if it is already one this screen owns.
@@ -3392,7 +3418,7 @@ function App() {
           if (s) setSnap(s)
         })
     },
-    [handleWorkspace],
+    [handleWorkspace, reenterContest, reenterContestBehind],
   )
 
   const handleSourceChange = useCallback((k: SourceKind) => {
@@ -3454,6 +3480,13 @@ function App() {
   // nothing else; nothing where the page no longer concerns the station by then. Answers whether it was saved.
   const acceptOsnHeard = useCallback(async () => {
     const saved = await withErrorToast(() => patchSettings((now) => (now.osn && askForHeard(now.osn) ? { osn: { ...now.osn, sendHeard: true } } : {})), t('settings.save.failed'))
+    if (saved) reloadSettings()
+    return !!saved
+  }, [reloadSettings])
+
+  // The question about beta versions (shell/betaRule.ts): Yes, through the switch's own writer. Answers whether it was saved.
+  const acceptBetas = useCallback(async () => {
+    const saved = await withErrorToast(() => setBetaUpdates(true), t('settings.betaUpdates.failed'))
     if (saved) reloadSettings()
     return !!saved
   }, [reloadSettings])
@@ -3820,6 +3853,7 @@ function App() {
   }, [loggerCall, reportEntry])
   useEffect(() => publishStation('contact', contactOnAir(snap, entryCalls, lastModeScreenRef.current)), [snap, entryCalls, view])
   useEffect(() => publishStation('selected', seatOf(activePeer)), [activePeer])
+  const streamWatched = useStreamWatched()
 
   // A RADIO WAS PLUGGED IN (usePlugInMessage): one message in the corner of the main window of the computer the radio is
   // on, never on one driving another station. It does not appear during an over, a contact or a contest. FT's contact is
@@ -4005,6 +4039,9 @@ function App() {
     needAlerts: boardAlerts,
     // The Spot me in the board's head (SpotsSpotMe): the station's mode, which its comment names.
     spotMe: { section: snap.radio.operatingMode, keyboardMode: snap.radio.keyboardMode, sideband: snap.radio.sideband, tier, radev2: snap.freedvNative?.selected },
+    // Whose spots stay although their country is hidden ("Spots too"): mine, and the station being worked.
+    myCall: snap.mycall,
+    workingCall: snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null,
   }
   const neededBoard = {
     // Un-gated by MODE FEATURE — the board's own per-mode toggles decide what shows,
@@ -4366,7 +4403,7 @@ function App() {
                 fdActive={settings?.fdActive ?? false}
                 fdRuleset={fdRuleset}
                 tier={tier}
-                section={snap.radio.operatingMode}
+                section={contestSection(snap.radio)}
                 keyboardMode={snap.radio.keyboardMode}
                 onOpenSettings={openSettingsAt}
                 onSettingsSaved={handleSettingsSaved}
@@ -4737,6 +4774,13 @@ function App() {
         </main>
       )
       break
+    case 'calendar':
+      workspace = (
+        <main className="layout single">
+          <CalendarView at={calendarAt} onPopOut={() => void openPanelWindow('calendar')} />
+        </main>
+      )
+      break
     case 'card':
       workspace = (
         <main className="layout single">
@@ -4792,7 +4836,7 @@ function App() {
               <Waterfall
                 stripRef={tempoWfRef}
                 zoomKey="nexus.waterfall.tempo.zoom"
-                transmitting={snap.radio.transmitting}
+                transmitting={snap.radio.transmitting || snap.radio.tuning}
                 passbandHz={snap.radio.filterWidthHz ?? null}
                 passbandMode={snap.radio.rigMode || snap.radio.sideband}
                 rxOffsetHz={snap.radio.rxOffsetHz}
@@ -4801,7 +4845,7 @@ function App() {
                 onTune={handleTune}
                 paletteScope={FT_PALETTE_SCOPE}
                 markerWidthHz={ftMarkerWidthHz}
-                txBlanks // FT surface — a 13 s over may go dark; see the prop's doc.
+                txHolds // a timed over, as FT's: the picture stands still through it; see the prop's doc.
               />
             }
             stations={stationsPanel}
@@ -4894,6 +4938,12 @@ function App() {
     onOpenGuide: () => setShowGuide(true),
     onOpenWalk: () => setShowWalk(true),
     onOpenReport: () => setReportAsk({}),
+    onOpenCalendar: features.isOn('calendar')
+      ? (at) => {
+          setCalendarAt(at)
+          handleView('calendar')
+        }
+      : undefined,
     onOpenSettings: openSettingsAt,
     pluggedIn: pluggedIn ?? undefined,
     now: {
@@ -4979,6 +5029,15 @@ function App() {
           figures: { due: settings == null ? null : askForFigures(settings.osn), used: settings?.osn?.figures === true, onUse: acceptOsnFigures },
           heard: { due: settings == null ? null : askForHeard(settings.osn), used: settings?.osn?.sendHeard === true, onUse: acceptOsnHeard },
         },
+        // The desktop app's main window only, and not at a launch that opened on the radio picker.
+        betas: window.__TAURI_INTERNALS__ === undefined || pickerLaunch
+          ? undefined
+          : {
+              setUp: settings == null || pickerLaunch == null ? null : settings.setupWizardSeen !== false,
+              on: settings?.betaUpdates === true,
+              held: showWizard || showGuide || showWalk || view === 'settings' || streamWatched,
+              onYes: acceptBetas,
+            },
       }}
       top={
         <>

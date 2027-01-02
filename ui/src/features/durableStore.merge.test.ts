@@ -68,6 +68,17 @@ describe('a write made elsewhere', () => {
     expect(lastSaved()).toEqual({ 'nexus.watchlist': '["N0CALL"]' })
   })
 
+  it('a file that is gone is written whole again, and no list is lost with it', async () => {
+    const bank = '{"memories":[{"name":"Hill"}]}'
+    file = { 'nexus.memory.bank.v2': bank, 'nexus.navOrder': '["ft8"]' }
+    await loadDurable()
+    file = {}
+    durableSet('nexus.navOrder', '["cw"]')
+    await flushDurable()
+    expect(lastSaved()).toEqual({ 'nexus.memory.bank.v2': bank, 'nexus.navOrder': '["cw"]' })
+    expect(durableGet('nexus.memory.bank.v2')).toBe(bank)
+  })
+
   it('a key removed elsewhere stays removed, and this window lets it go', async () => {
     file = { 'nexus.sats.chasing': '[25544]', 'nexus.navOrder': '["ft8"]' }
     await loadDurable()

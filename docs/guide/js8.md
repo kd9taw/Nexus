@@ -194,6 +194,11 @@ The compose box works as JS8Call 3.0's does. Its switches and texts are in
   (JS8Call's "Immediately transmit…") and those buttons, and the quick asks on a
   station row, put their message in the compose box instead; **Send** sends it. The repeating
   CQ always sends.
+- **Your contest exchange.** With [Contest mode](contesting-pota.md) on, the last key above
+  the compose box carries your exchange, such as **+ 1H WI**. It puts the exchange in the box
+  where the cursor is and never sends, whatever **Fill only** says. It is off while the message in
+  the box is going out. Contests with serial numbers have
+  [no button](chat.md#your-contest-exchange).
 
 ## Frequencies, the decode filter and the band schedule
 

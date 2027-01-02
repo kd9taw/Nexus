@@ -168,10 +168,13 @@ const whole = (v: string) => Math.max(0, Math.floor(Number(v) || 0))
 
 export function CustomContestBuilder({
   editing,
+  from,
   onSaved,
   onCancel,
   onAsNew,
 }: {
+  /** What a new contest starts from, in place of a blank one. */
+  from?: CustomContestDef
   /** The installed contest to edit; absent to build a new one. */
   editing?: CustomContest
   /** After the station saved it, with the id it is saved under. */
@@ -181,7 +184,7 @@ export function CustomContestBuilder({
   /** "Save as a new contest instead" was pressed: this is no longer an edit (the dialog's title). */
   onAsNew?: () => void
 }) {
-  const [def, setDef] = useState<CustomContestDef>(() => (editing ? structuredClone(editing.def) : blankCustomDef()))
+  const [def, setDef] = useState<CustomContestDef>(() => (editing ? structuredClone(editing.def) : (from ?? blankCustomDef())))
   const [asNew, setAsNew] = useState(false)
   const [step, setStep] = useState(0)
   /** The window's start box's local echo (`LocalEcho`), which the box names as its description. */

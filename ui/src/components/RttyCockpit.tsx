@@ -76,6 +76,7 @@ import {
 } from '../api'
 import { bandLabelForMhz } from '../band'
 import { contestDomain } from '../features/contestDomains'
+import { isFdClass } from '../fdEvent'
 import { grabAt } from '../features/rttyGrab'
 import { findTonePair } from '../features/rttyAutoTune'
 import {
@@ -538,6 +539,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         : grabAt(box.textContent ?? '', offset, {
             slots: snapRef.current?.fieldDay?.receives,
             knownCode,
+            isClass: (v) => isFdClass(snapRef.current?.fieldDay?.event, v),
           })
     if (!hit) return
     if (hit.kind === 'call') setCallNow(hit.value)
@@ -1209,6 +1211,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
                 : null
             }
             onCallChange={setCallNow}
+            callIsSent
             // The grab's exchange half: one box, refilled on every new `ts`. See the grab.
             fillExchange={fillExchange}
             onSnap={onSnap}
@@ -1421,10 +1424,9 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           tags={wfTags}
           // A tag nets exactly as a click on the picture does, refused while keyed.
           onTag={(hz) => void netUnlessKeyed(hz).catch(() => {})}
-          // NO `txBlanks` — deliberately, do not add it. An RTTY over has no fixed length and
-          // a latched one runs to the 10-minute ceiling; the FT surfaces' dark band would
-          // scroll solid black for all of it, which field reports (2026-08-17) read as a dead
-          // waterfall. See the prop's doc in Waterfall.tsx.
+          // NO `txHolds` — deliberately, do not add it. An RTTY over has no fixed length and
+          // a latched one runs to the 10-minute ceiling; a picture that stops for all of it
+          // is what field reports (2026-08-17) read as a dead waterfall. See the prop's doc in Waterfall.tsx.
           transmitting={snap?.radio.transmitting ?? false}
           passbandHz={snap?.radio.filterWidthHz ?? null}
           passbandMode={snap?.radio.rigMode || snap?.radio.sideband}

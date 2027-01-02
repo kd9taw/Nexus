@@ -2,8 +2,8 @@
 //
 // #230, the path the label missed — A TUNE CARRIER HOLDS THE PICTURE TOO.
 //
-// The shipped half of #230 labels the frozen waterfall while we key, because on a surface that
-// paints no dark band a held picture is indistinguishable from a dead one (W9GTY's report, and
+// The shipped half of #230 labels the frozen waterfall while we key, because
+// a held picture with nothing that says so is indistinguishable from a dead one (W9GTY's report, and
 // `Waterfall.tx.test.tsx` pins the component). The label is driven by each cockpit's OWN keyed
 // state, and RTTY/PSK/JS8/SSTV each computed that from their message-sending flags alone.
 //

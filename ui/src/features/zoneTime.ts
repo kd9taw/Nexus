@@ -65,6 +65,15 @@ export function zonePair(unix: number, form: ClockForm = 'hm'): string {
   return t('zoneTime.pair', { utc: utcClock(unix, form), local: localSide(unix, localClock(unix, form)) })
 }
 
+/** "13:00, 19:00 UTC · 07:00, 13:00 local" — several instants of one UTC day. Where the local ones fall on
+ *  two days, each instant is a pair of its own, so the day marker never stands for the wrong one. */
+export function zonePairs(unixes: readonly number[]): string {
+  const two = new Set(unixes.map(localDayMarker)).size > 1
+  if (two) return unixes.map((u) => zonePair(u)).join(', ')
+  const join = (read: (u: number) => string) => unixes.map(read).join(', ')
+  return t('zoneTime.pair', { utc: join((u) => utcClock(u)), local: localSide(unixes[0], join((u) => localClock(u))) })
+}
+
 /** "22:00–23:00 UTC · 16:00–17:00 local" — a window in both zones. The day marker follows the
  *  window's start, which is the instant the operator acts on. */
 export function zoneRange(fromUnix: number, toUnix: number, form: ClockForm = 'hm'): string {

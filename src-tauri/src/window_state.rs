@@ -1296,6 +1296,7 @@ mod tests {
             "memories",
             "logbook",
             "pota",
+            "calendar",
             "activation",
             "fieldday",
             "fdclub",

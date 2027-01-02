@@ -89,6 +89,12 @@ export async function tciProbe(): Promise<any> { return { host: '127.0.0.1', res
 export async function getAudioDevices(): Promise<any> { return { input: [], output: [] } }
 export function isTauri(): boolean { return false }
 export function subscribeSnapshot(fn: (s: any) => void): () => void { listener = fn; void listener; return () => { listener = null } }
+// An over begins or ends, as the radio loop tells the page (the question about beta versions must go).
+;(window as any).__probeKey = (on: boolean) => {
+  const now = { ...snapshot, radio: { ...snapshot.radio, transmitting: on, rigKeyed: on } }
+  Object.assign(snapshot, now)
+  listener?.(now)
+}
 export async function getSnapshot(): Promise<any> { return snapshot }
 export async function setOperatingMode(): Promise<any> { return snapshot }
 export async function setArea(): Promise<any> { return snapshot }

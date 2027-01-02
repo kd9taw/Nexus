@@ -41,8 +41,11 @@ the two Field Days is picked:
 2. **Class / Category** and **ARRL Section** — these start **empty on purpose**,
    and Field Day refuses to start until you set yours. (An old default of "WI"
    sent the wrong exchange for everyone outside Wisconsin — now it's a one-time
-   deliberate step.) ARRL FD wants a class like `1D`; WFD wants its class number
-   and category letter, like `2O` (two transmitters, outdoor).
+   deliberate step.) ARRL FD wants a class like `1D` (letters A to F); WFD
+   wants its class number and category letter, like `2O` (two transmitters, outdoor; letters
+   H, I, O and M). A class the picked event does not have, such as 3A left over from June, is
+   not taken: the setup names the letters it has and waits for one. Your section may also be
+   `DX`, and `MX` in Winter Field Day; from the Yukon, set `TER`.
 3. **Power multiplier**, ARRL Field Day only — ×5 (QRP/battery ≤ 5 W), ×2 (≤ 100 W),
    or ×1 (> 100 W). It multiplies your QSO points; the engine clamps it to the legal
    values. Winter Field Day scores by its objectives instead.
@@ -53,6 +56,23 @@ Field Day is **all-mode**: once you initiate a contact, the digital sequencer
 runs the FD exchange autonomously, and the [CW](cw.md) and [Phone](phone.md)
 cockpits' log strips become FD entries with class/section and **shared dupe checking**
 — one laptop covers the whole operation.
+
+The **Section** you log is the one the other station sends. Beside the 85 ARRL/RAC sections the
+log line takes `DX` in ARRL Field Day, and `DX`, `MX` (Mexico) and `YT` (Yukon) in Winter Field
+Day; any other is refused. If their class has a letter the event does not know, the line says so
+under the boxes and still logs it.
+
+A visit to Tempo leaves the contest, because Tempo is a mode of its own. With Contest mode on, the
+contest comes back in S&P when you open CW, Phone, RTTY, PSK, JTTY, JS8, SSTV, Satellites or the
+Contest screen with its button at the side. SSTV and Satellites cut nothing off. While a CQ still
+runs in FT8, FT4 or Tempo, or Tempo still has something to send (the rest of a message, one held
+for a station not heard yet, a confirmation, or its beacon with TX on), the contest stays off there.
+Wait until it is out, or press Stop TX, and open the screen again. A message to one station stays
+until it is delivered, given up, or you delete its conversation. Once the contest is back Tempo
+sends nothing, not even the confirmation of a message that comes in.
+
+An SSTV contact you log on the Contest screen is a digital contact. Contacts on 12, 17, 30 and
+60 m do not count for Winter Field Day: Nexus does not warn you, and its points include them.
 
 ![The Contest screen at Field Day: the Field Day line with class 4A and section CO, the Scoreboard tab's counters and score line, and the sections board with nine sections ticked.](../img/manual/fieldday-scoreboard.webp)
 
@@ -281,6 +301,13 @@ monitor; it opens there again next time, fitted to the monitors you have then.
 Exports are submittable: **Cabrillo 3.0** with real per-QSO UTC timestamps and
 per-row mode tokens, plus **ADIF** with `CONTEST_ID`.
 
+Winter Field Day's sponsor wants the log file named for the call used in the event, so there
+**Export Cabrillo** writes `K4SCO.log`, and on a club's host **Club Cabrillo** writes the same under
+the club's call. A stroke becomes a dash: K4SCO/4 is `K4SCO-4.log`. Nexus never writes over a file
+already in Downloads. If the name is taken, the new file is `K4SCO (2).log`, and the message on
+the screen names it. Rename the one you send in to the call alone. Every other contest's file keeps
+the contest's name and the date.
+
 The club story is native:
 
 - Every FD contact pushes in real time to **N3FJP** over its official TCP API
@@ -494,6 +521,19 @@ address (or types the host's address into **Join event at** and saves).
   position and its club code; turned away, in the host's own words; cannot
   reach the host, because nothing listens there or nothing answers, with what
   to check; or the host lost, and Nexus trying again.
+- **In a Field Day club, a laptop on another class or section is told.** When
+  its class or section is not the host's, in ARRL Field Day or Winter Field
+  Day, the same two places say **The club is 3O WI, this computer is set to
+  1H WI.** with a button, **Use 3O WI**, that sets this laptop to the club's.
+  Nothing changes until you press it, logging and syncing go on either way, and
+  the line goes away once the two agree. Contacts already logged stay as they
+  were sent; the line under it says how many were sent with another class or
+  section. The host's Contest screen names the laptop too. If it is the host
+  that is wrong, correct it there; a class this event does not have, such as
+  June's 3A in winter, is never offered to a laptop. **RTTY Auto** sends the
+  new class from its next contact; one under way at the press ends with the
+  class it began with and is logged with that one. A laptop or host on an
+  earlier release says nothing of it.
 - **Find club events** listens for 5 seconds. The host announces itself once a
   second on every network it is on, so a laptop with Wi-Fi and a cable, or with
   the virtual adapters WSL, Hyper-V or a VPN add, is found on each of them.
@@ -522,7 +562,8 @@ a club sync worked.*
 - Every position gets a **club dupe warning while typing** — if another tent
   already worked that call on this band and mode (and, at a QSO party, from
   the county you have typed), you're told before you call. It's a warning, not
-  a lock; your own log's dupes still refuse.
+  a lock. A repeat of a contact in your own log is no lock either: if you log
+  it, it stays in the log marked **DUPE** and scores 0 points.
 - Every laptop's **county or sections board** shows what the whole club has
   worked, so everyone sees what the club still needs: a county, state or
   section another position logs turns green with a ✓ on the host's board and

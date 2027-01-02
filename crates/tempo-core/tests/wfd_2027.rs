@@ -18,6 +18,8 @@ use tempo_core::fieldday::{FdEvent, FieldDayLog};
 /// Saturday … the 23rd"*).
 const DURING: u64 = 1_800_727_200;
 
+const WFD: FdEvent = FdEvent::WinterFd;
+
 /// The station, as `Engine::set_mode` reads it out of Settings.
 fn station(class: &str, power: &str) -> StationData {
     StationData {
@@ -314,6 +316,59 @@ fn wfd_cabrillo_header_has_the_exchange_and_a_power_the_sponsor_takes() {
         "(X-EXCHANGE, QRP declared, LOW declared, HIGH declared, then ARRL Field Day's two, \
          which its rules ask for neither of):\n{qrp}"
     );
+}
+
+/// ⭐ **`X-EXCHANGE` is the class the entry is set to now, once a contact was sent with it** — a
+/// class put right after the first contact heads the file, and the contact lines stay as they were
+/// sent. A class no contact was sent with (June's `3A`, next year's `4O`, none at all) is not this
+/// log's, and the file heads the first contact's.
+#[test]
+fn wfd_x_exchange_is_the_entrys_class_now_and_never_one_it_did_not_send() {
+    let file = |sent: [&str; 3], now: &str| {
+        let mut log = FieldDayLog::new("W9XYZ", ContestSession::field_day(WFD, now, "WI"), "20m");
+        for (call, class) in ["K1ABC", "N0XYZ", "N7OUT"].into_iter().zip(sent) {
+            log.session = ContestSession::field_day(WFD, class, "WI");
+            assert!(log.log_submode_at(call, "1H", "MN", "CW", "", 0, DURING));
+        }
+        log.session = ContestSession::field_day(WFD, now, "WI");
+        let cab = log.cabrillo(14_000).expect("one entry");
+        let head = cab.lines().find_map(|l| l.strip_prefix("X-EXCHANGE: "));
+        let lines: Vec<String> = cab
+            .lines()
+            .filter(|l| l.starts_with("QSO:"))
+            .filter_map(|l| l.split_once("W9XYZ ")?.1.split_once("WI "))
+            .map(|(class, _)| class.trim().to_string())
+            .collect();
+        assert_eq!(lines, sent, "the contact lines stay as sent:\n{cab}");
+        head.map(str::to_string)
+    };
+    let late = ["2O", "3O", "3O"];
+    for (sent, now, want, why) in [
+        (late, "3O", "3O", "put right after the first contact"),
+        (late, " 3o ", "3O", "however it was typed"),
+        (
+            late,
+            "2O",
+            "2O",
+            "the class the first contact was sent with",
+        ),
+        (late, "4O", "2O", "next year's class, sent by no contact"),
+        (
+            late,
+            "3A",
+            "2O",
+            "ARRL Field Day's class, sent by no contact",
+        ),
+        (late, "", "2O", "no class set"),
+        (
+            ["", "3O", "3O"],
+            "",
+            "3O",
+            "no class set, and the first contact has none",
+        ),
+    ] {
+        assert_eq!(file(sent, now).as_deref(), Some(want), "{now:?}: {why}");
+    }
 }
 
 /// The SO-50 contact the satellite tests log: phone on 70 cm through a single-channel FM bird.

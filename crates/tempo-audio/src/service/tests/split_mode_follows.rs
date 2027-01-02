@@ -17,8 +17,18 @@ struct Radio {
     /// Keyed by Nexus, and at its own microphone.
     keyed: bool,
     mic: bool,
+    /// How long it stays on the air after an unkey, ms, and until when it does.
+    hang: f64,
+    on_until: f64,
     /// Keyed in split the dial read answers VFO B, as an Icom does. Without it VFO A, as a Yaesu.
     reads_tx: bool,
+    /// Hamlib's memory, ms: a read of the dial or of the PTT answers the one before it while that is
+    /// younger, and a PTT written is remembered as read.
+    memory: f64,
+    memory_set: Vec<String>,
+    remembered: (f64, u64),
+    remembered_ptt: (f64, bool),
+    now: f64,
     /// An `M` with this word is refused, and not taken.
     refuse_mode: &'static str,
     /// The next so many `X` are answered with these words (none: no answer at all), and not taken.
@@ -32,9 +42,11 @@ struct Radio {
     wire: Vec<String>,
 }
 
+const SET_CACHE: &str = "\\set_cache ";
+
 impl Radio {
     fn on_air(&self) -> bool {
-        self.keyed || self.mic
+        self.keyed || self.mic || self.now < self.on_until
     }
 
     fn answer(&mut self, line: &str) -> String {
@@ -47,15 +59,34 @@ impl Radio {
             self.wire.push(format!("{line}{air}"));
         }
         match line {
-            "f" if self.reads_tx && self.split && self.on_air() => {
-                return format!("{}\n", self.b.0)
+            "f" => {
+                if self.now - self.remembered.0 >= self.memory {
+                    let tx = self.reads_tx && self.split && self.on_air();
+                    self.remembered = (self.now, if tx { self.b.0 } else { self.a.0 });
+                }
+                return format!("{}\n", self.remembered.1);
             }
-            "f" => return format!("{}\n", self.a.0),
+            _ if line.starts_with(SET_CACHE) => {
+                self.memory = line[SET_CACHE.len()..].parse().unwrap();
+                self.memory_set.push(line[SET_CACHE.len()..].into());
+            }
             "s" => return format!("{}\nVFOB\n", u8::from(self.split)),
-            "t" => return format!("{}\n", u8::from(self.on_air())),
-            "T 0" => self.keyed = false,
+            "t" => {
+                if self.now - self.remembered_ptt.0 >= self.memory {
+                    self.remembered_ptt = (self.now, self.on_air());
+                }
+                return format!("{}\n", u8::from(self.remembered_ptt.1));
+            }
+            "T 0" => {
+                if self.keyed {
+                    self.on_until = self.now + self.hang;
+                }
+                self.keyed = false;
+                self.remembered_ptt = (self.now, false);
+            }
             _ if line.starts_with("T ") => {
                 self.keyed = true;
+                self.remembered_ptt = (self.now, true);
                 let on = if self.split { &self.b } else { &self.a };
                 self.keys.push(on.clone());
             }
@@ -86,12 +117,18 @@ struct Scene {
     backend: MockBackend,
     rig: Rig,
     radio: Arc<Mutex<Radio>>,
+    addr: String,
     now: f64,
 }
 
 impl Scene {
     /// Phone in USB on 14.236, transmit on, no split.
     fn new(knob: fn(&mut Radio)) -> Scene {
+        Self::on(3073, knob)
+    }
+
+    /// [`Self::new`] on another radio than the IC-7300.
+    fn on(model: u32, knob: fn(&mut Radio)) -> Scene {
         use std::io::{BufRead, BufReader, Write};
         let mut radio = Radio {
             a: (DIAL, "USB".into()),
@@ -116,7 +153,7 @@ impl Scene {
                 }
             }
         });
-        let engine = engine_on(3073);
+        let engine = engine_on(model);
         {
             let mut e = engine.lock().unwrap();
             let mut s = e.settings().clone();
@@ -134,6 +171,7 @@ impl Scene {
             backend: MockBackend::new(),
             rig: Rig::rigctld(&addr),
             radio,
+            addr,
             now: 1_000.0,
         };
         s.run(20);
@@ -152,10 +190,15 @@ impl Scene {
 
     /// `ticks` ticks, 100 ms of the loop's clock apart.
     fn run(&mut self, ticks: usize) {
+        self.run_every(ticks, 100.0);
+    }
+
+    fn run_every(&mut self, ticks: usize, ms: f64) {
         let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
         let mut station = StationSinks::new();
         for _ in 0..ticks {
-            self.now += 100.0;
+            self.now += ms;
+            self.radio.lock().unwrap().now = self.now;
             self.state
                 .step(
                     &self.engine,
@@ -169,6 +212,38 @@ impl Scene {
                 )
                 .unwrap();
         }
+    }
+
+    /// A radio setting saved: CAT is opened again, to the same radio.
+    fn reopen_cat(&mut self) {
+        let addr = self.addr.clone();
+        let mut opens = 0;
+        {
+            let mut e = self.engine.lock().unwrap();
+            let mut set = e.settings().clone();
+            set.baud = 19_200;
+            e.apply_settings(set);
+        }
+        for _ in 0..20 {
+            self.now += 100.0;
+            self.radio.lock().unwrap().now = self.now;
+            self.state
+                .step(
+                    &self.engine,
+                    &mut self.backend,
+                    &mut self.rig,
+                    &no_sinks(),
+                    self.now,
+                    &mut mock_reopen_audio(),
+                    &mut |_: &Transport, _: bool| {
+                        opens += 1;
+                        (Rig::rigctld(&addr), None, CatProbe::status(Some(true), ""))
+                    },
+                    &mut StationSinks::new(),
+                )
+                .unwrap();
+        }
+        assert_eq!(opens, 1, "premise, opened again once");
     }
 
     fn press(&mut self, f: impl FnOnce(&mut Engine)) {
@@ -259,6 +334,24 @@ fn a_split_kept_onto_another_screen_transmits_in_that_screens_mode() {
         assert_ne!(a, "USB", "{screen}: premise, another mode");
         assert_eq!(b, a, "{screen}: {:?}", s.wire());
     }
+}
+
+/// ⛔ …ALSO AFTER CAT WAS OPENED AGAIN WITH THE SPLIT ON (a late answer, a saved radio setting). The
+/// new link knew nothing of VFO B's mode, so nothing was owed it: from CW to Phone the next PTT went
+/// out in CW on VFO B.
+#[test]
+fn a_mode_picked_after_cat_was_opened_again_goes_to_the_transmit_vfo_too() {
+    let mut s = Scene::in_split(|_| {});
+    s.press(|e| e.set_operating_mode("cw", false));
+    assert_eq!(s.radio.lock().unwrap().b.1, "CW", "premise");
+    s.reopen_cat();
+    assert!(s.radio.lock().unwrap().split, "premise, the split stands");
+    s.clear();
+    s.press(|e| e.set_operating_mode("phone", false));
+    assert_eq!(s.key(), (14_241_000, "USB".into()), "{:?}", s.wire());
+    // Once, as on any link.
+    let to_b = s.wire().iter().filter(|l| l.starts_with("X ")).count();
+    assert_eq!(to_b, 1, "{:?}", s.wire());
 }
 
 /// A picture sent in split goes out in DATA, the mode that takes the computer's sound, and VFO B goes
@@ -603,4 +696,75 @@ fn a_mode_vfo_b_never_takes_is_said_and_not_asked_without_end() {
         s.mode(Some("AM"));
         assert_eq!(s.key(), (14_242_000, "AM".into()), "{answer:?}");
     }
+}
+
+/// An Icom behind a rigctld of today: it gives its transmit dial while it sends in split, also in the
+/// moment between the unkey and the end of its transmission, and Hamlib repeats a dial for a second.
+fn icom(r: &mut Radio) {
+    r.reads_tx = true;
+    r.hang = 300.0;
+    r.memory = 1_000.0;
+}
+
+/// ⛔ A SPLIT STANDS AFTER AN OVER THOUGH HAMLIB REMEMBERS. The transmit dial read with the PTT's "off"
+/// of a moment before or after was a turned knob: the split went off and the next call out on the
+/// receive dial. Hamlib's memory is off while the split stands, and given back after it.
+#[test]
+fn an_icoms_split_stands_after_an_over_though_hamlib_remembers() {
+    for own_mic in [false, true] {
+        let mut s = Scene::in_split(icom);
+        // Overs of many lengths on the loop's own 20 ms, so that they meet the polls everywhere.
+        for over in 0..30 {
+            for (on, ticks) in [(true, 20 + 7 * over), (false, 150 + 3 * over)] {
+                if own_mic {
+                    s.radio.lock().unwrap().mic = on;
+                } else {
+                    s.engine.lock().unwrap().set_ptt(on);
+                }
+                s.run_every(ticks, 20.0);
+            }
+            assert_eq!(s.split(), Some(UP_5), "own mic {own_mic}, over {over}");
+        }
+        assert!(s.radio.lock().unwrap().split, "own mic {own_mic}");
+        let set = |s: &Scene| s.radio.lock().unwrap().memory_set.clone();
+        assert_eq!(set(&s), ["0"], "once, not every read");
+        s.press(|e| e.request_operator_split(None).unwrap());
+        assert_eq!(set(&s), ["0", "1000"]);
+        let dial = s.engine.lock().unwrap().snapshot().radio.dial_mhz;
+        assert_eq!((dial * 1e6).round() as u64, DIAL);
+    }
+}
+
+/// CAT opened again with the split on meets a Hamlib that remembers.
+#[test]
+fn hamlibs_memory_goes_off_again_when_cat_is_opened_again_in_split() {
+    let mut s = Scene::in_split(icom);
+    s.radio.lock().unwrap().memory = 1_000.0;
+    s.radio.lock().unwrap().memory_set.clear();
+    s.reopen_cat();
+    assert_eq!(s.radio.lock().unwrap().memory_set, ["0"]);
+    s.air(true, true);
+    s.air(true, false);
+    assert_eq!(s.split(), Some(UP_5));
+}
+
+/// Without a split nothing is sent, and never to a radio that is no Icom: an FT over would start later.
+/// An Icom taken over from another radio gets the memory back that a split may have left off.
+#[test]
+fn hamlibs_memory_is_left_alone_without_a_split_and_on_other_radios() {
+    let mut s = Scene::new(icom);
+    s.air(false, true);
+    s.air(false, false);
+    assert!(s.radio.lock().unwrap().memory_set.is_empty());
+    s.state.reset_for_handoff();
+    s.run(20);
+    assert_eq!(s.radio.lock().unwrap().memory_set, ["1000"]);
+    let mut s = Scene::on(1042, |r| r.memory = 1_000.0);
+    s.press(|e| e.request_operator_split(Some(UP_5)).unwrap());
+    s.air(false, true);
+    s.air(false, false);
+    assert_eq!(s.split(), Some(UP_5), "premise");
+    s.state.reset_for_handoff();
+    s.run(20);
+    assert!(s.radio.lock().unwrap().memory_set.is_empty());
 }

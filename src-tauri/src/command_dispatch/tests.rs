@@ -3445,9 +3445,9 @@ fn every_store_command_is_a_registered_station_command() {
 /// The durable keys that belong to the computer the operator sits at: the UI scale's cap and its
 /// Shrink to fit companion (both follow that computer's screen), the rail's order, which modes the
 /// rail shows, the main window's one-time layout switch, the library of boards (how this
-/// computer's screens are arranged), and that the question about FreeDV stations was answered
-/// (asked at the station only). The main window's pane layouts (`nexus.panels.<view>.main`) are
-/// durable by prefix and stay there too.
+/// computer's screens are arranged), that the questions about FreeDV stations (asked at the
+/// station only) and about beta versions were answered, and the contests starred for a reminder (it shows on that computer). The main
+/// window's pane layouts (`nexus.panels.<view>.main`) are durable by prefix and stay there too.
 const OWN_KEYS: &[&str] = &[
     "nexus-ui-scale-cap",
     "nexus-ui-scale-shrink",
@@ -3456,6 +3456,8 @@ const OWN_KEYS: &[&str] = &[
     "nexus.connect.switch.main",
     "nexus.boards.library",
     "nexus.freedv.listAsked",
+    "nexus.contests.starred",
+    crate::BETAS_ANSWERED,
 ];
 
 #[test]

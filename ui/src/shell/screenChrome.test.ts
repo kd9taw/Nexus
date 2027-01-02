@@ -32,7 +32,7 @@ describe('the chrome, screen by screen', () => {
 
   it('the four transmit buttons: the thirteen screens without a cockpit, Conditions and Satellites aside', () => {
     expect(where((v) => chromeFor(v).txCluster)).toEqual([
-      'awards', 'card', 'dxped', 'fieldDay', 'logbook', 'mail', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
+      'awards', 'calendar', 'card', 'dxped', 'fieldDay', 'logbook', 'mail', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
     ])
   })
 

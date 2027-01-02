@@ -132,6 +132,8 @@ declare global {
           handler: (e: { payload: T }) => void,
           options?: { target?: string | { kind: string; label?: string } },
         ) => Promise<() => void>
+        /** To every window of this program, the one that calls it too (programWindows.ts). */
+        emit?: (event: string, payload?: unknown) => Promise<void>
       }
     }
     /**
@@ -965,6 +967,41 @@ export interface ContestWindow {
 /** When every contest the rules data holds runs: each one's running-or-next window. */
 export async function contestWindows(): Promise<ContestWindow[]> {
   return invoke<ContestWindow[]>('contest_windows')
+}
+
+/** One contest of the Calendar screen. Names and texts are the sponsor's or the list's own, in English. */
+export interface CalendarContest {
+  id: string
+  name: string
+  short: string
+  sponsor: string
+  /** `CW`, `PH`, `RTTY`, `DIG`. */
+  modes: string[]
+  /** Empty: the rules name none. */
+  bands: string[]
+  /** The sponsor's rules page. */
+  url: string
+  /** Nexus has rules for it: the contest setup takes its id. */
+  logged: boolean
+  /** The Nexus it needs when this one is older. */
+  needsBuild: string | null
+  /** What is sent, the sponsor's sentence the date was read from, and the day it was read
+   *  (`2026-12-31`). Empty for a contest Nexus logs. */
+  exchange: string
+  quote: string
+  read: string
+}
+/** One run of it (Unix UTC). `published`: the sponsor itself names this date. */
+export interface CalendarRun {
+  id: string
+  startUnix: number
+  endUnix: number
+  published: boolean
+}
+/** The contests that run between two moments, each date worked out at the station from its sponsor's rule.
+ *  Asks no server. */
+export async function contestCalendarBetween(fromUnix: number, toUnix: number): Promise<{ contests: CalendarContest[]; runs: CalendarRun[] }> {
+  return invoke('contest_calendar_between', { fromUnix, toUnix })
 }
 
 /** Ruleset facts for the CONFIGURED event (`settings.fdEvent`) — independent of

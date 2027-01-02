@@ -62,11 +62,13 @@ import {
   overlayRect,
   preset73,
   presetCq,
+  presetExchange,
   presetReply,
   type OverlayItem,
   type BannerMeasure,
 } from '../sstvOverlay'
 import { normalizeOverlayText } from '../sstvOverlayFont'
+import { ExchangeFill } from './ExchangeFill'
 import { SSTV_PANEL_IDS, SSTV_PANELS, type SstvPanelId, type PanelLayoutApi } from '../features/panelState'
 import { setViewerPicture, SSTV_VIEWER_PANEL } from './SstvViewer'
 import {
@@ -2152,10 +2154,9 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
               active={active}
               rowMs={50} // live band instrument — rig-scope cadence, not the FT slot default
               keepRowRemainder // even 50 ms rows, as RTTY's: 3 or 4 frames in turn, never always 4
-              // NO `txBlanks` — deliberately, do not add it. Scottie DX is ~4.5 minutes of
-              // continuous keying; the FT surfaces' dark band would scroll solid black for the
-              // whole transmission, which is exactly what field reports (2026-08-17) called
-              // "the waterfall stops". See the prop's doc in Waterfall.tsx.
+              // NO `txHolds` — deliberately, do not add it. Scottie DX is ~4.5 minutes of
+              // continuous keying, and a picture that stops for that long is exactly what field
+              // reports (2026-08-17) called "the waterfall stops". See the prop's doc in Waterfall.tsx.
               transmitting={snap?.radio.transmitting ?? false}
               passbandHz={snap?.radio.filterWidthHz ?? null}
               passbandMode={snap?.radio.rigMode || snap?.radio.sideband}
@@ -2473,6 +2474,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
                 >
                   {t('sstv.tx.overlay.add.label')}
                 </button>
+                <ExchangeFill exchange={snap?.contestExchange} into="picture" onFill={(x) => addOverlay(presetExchange(x))} />
               </div>
             )}
             {packed &&

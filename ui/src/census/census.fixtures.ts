@@ -11,7 +11,8 @@
 //               channels, POTA feeds, awards, journey, statistics and satellites. Its settings name the
 //               station's grid square (the snapshot's), so the screens that plan from it draw their
 //               plans (Satellites' passes, Repeaters' search), and a Repeaters search answers with
-//               three machines, so its result rows are walked.
+//               three machines, so its result rows are walked. The contest calendar has two contests, one of them
+//               one Nexus logs.
 //   contest     `capable`, with ARRL Field Day running.
 //   activation  `capable`, with a POTA activation on the air.
 //   satpass     `capable`, with a satellite pass in progress and the bird list loaded.
@@ -445,6 +446,17 @@ function capable(snapshot: AppSnapshot = CAPABLE_SNAPSHOT, settings = CAPABLE_SE
   Object.assign(f.answers, {
     askLog: async (q: unknown) => answerAs(q as LogQuestion, LOG),
     readRotator: answer(135),
+    // Events ▸ Calendar: one contest Nexus logs, one it does not.
+    contestCalendarBetween: async () => ({
+      contests: [
+        { id: 'arrlfd', name: 'ARRL Field Day', short: 'FD', sponsor: 'ARRL', modes: ['CW', 'PH', 'DIG'], bands: [], url: 'https://contests.arrl.org/', logged: true, needsBuild: null, exchange: '', quote: '', read: '' },
+        { id: 'weekly', name: 'The Weekly Test', short: 'WT', sponsor: 'A club', modes: ['CW'], bands: ['40m', '20m'], url: 'https://www.example.org/', logged: false, needsBuild: null, exchange: 'Name and number', quote: 'Every Wednesday', read: '2027-05-01' },
+      ],
+      runs: [
+        { id: 'arrlfd', startUnix: NOW_S - 7200, endUnix: NOW_S + 90_000, published: false },
+        { id: 'weekly', startUnix: NOW_S + 4 * 86_400, endUnix: NOW_S + 5 * 86_400, published: false },
+      ],
+    }),
     // The contest wizard's rules check, as the station answers it: for the contest the answers so far
     // name (the saved one, else Field Day), sending Field Day's class and section. With the boxes
     // filled (CENSUS_FIELD_INPUT) the wizard can be walked to its last step.

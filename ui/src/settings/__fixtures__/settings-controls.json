@@ -441,7 +441,7 @@
 "SettingsPanel.tsx button onClick={() => updateBool('harqEnabled', !form.harqEnabled)}",
 "SettingsPanel.tsx button onClick={() => updateBool('clockCheck', !form.clockCheck)}",
 "SettingsPanel.tsx input onChange={(e) => { markDirty() const raw = e.target.value.trim() const num = raw === '' ? null : Number(raw) setForm((prev) => prev ? { ...prev, stationPowerW: num !== null && Number.isNaN(num) ? prev.stationPowerW : num, } : prev, ) }}",
-"SettingsPanel.tsx button onClick={() => updateBool('logStationPowerWithAmp', !form.logStationPowerWithAmp)}",
+"SettingsRotatorAmpTab.tsx select onChange={(e) => updateBool('logStationPowerWithAmp', e.target.value === 'station')}",
 "SettingsPanel.tsx button onClick={() => updateBool('wsjtxUdp', !form.wsjtxUdp)}",
 "SettingsPanel.tsx input onChange={(e) => update('wsjtxUdpAddr', e.target.value)}",
 "SettingsPanel.tsx button onClick={() => goTo('profiles')}",

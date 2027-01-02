@@ -10,6 +10,10 @@
 // decoder structurally cannot consult it, instead of it being a rule someone has to
 // remember not to break.
 //
+// The Spots board follows the same list when the operator ticks "Spots too" (`spotsToo`, off as it starts): that
+// board's rows and nothing else made from the spots, so the alerts, the Needed board, the maps, the band strip and
+// what programs are sent keep every spot. It is a display of what was heard, like the two lists here.
+//
 // Three further protections make it a filter rather than a trap, and they live in
 // `isHiddenByCountry` so the roster and Band Activity cannot drift apart on them:
 //   - a station we are IN A QSO WITH is never hidden mid-exchange;
@@ -242,6 +246,10 @@ export interface CountryExcludeState {
   hideNeeded: boolean
   /** Switch that opt-in. */
   setHideNeeded: (on: boolean) => void
+  /** The Spots board hides them too. Off by default: then it shows every spot, whatever is ticked. */
+  spotsToo: boolean
+  /** Switch that on or off. */
+  setSpotsToo: (on: boolean) => void
 }
 
 /** Whole continents hidden (#229, pa0kgb: hide-by-country does not scale to a continent). Stored
@@ -372,6 +380,26 @@ function saveCountryExcludeHideNeeded(on: boolean): void {
   window.dispatchEvent(new Event(COUNTRY_EXCLUDE_EVENT))
 }
 
+/** "Spots too": the Spots board follows the list. SHARED like the list itself, and anything but '1' is off. */
+export const COUNTRY_EXCLUDE_SPOTS_KEY = 'nexus.decodes.countryExclude.spots'
+
+function loadCountryExcludeSpots(): boolean {
+  try {
+    return window.localStorage.getItem(COUNTRY_EXCLUDE_SPOTS_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function saveCountryExcludeSpots(on: boolean): void {
+  try {
+    window.localStorage.setItem(COUNTRY_EXCLUDE_SPOTS_KEY, on ? '1' : '0')
+  } catch {
+    /* ignore */
+  }
+  window.dispatchEvent(new Event(COUNTRY_EXCLUDE_EVENT))
+}
+
 function loadCountryExcludePaused(): boolean {
   try {
     return window.localStorage.getItem(COUNTRY_EXCLUDE_PAUSED_KEY) === '1'
@@ -394,6 +422,7 @@ export function useCountryExclude(): CountryExcludeState {
   const [entities, setEntitiesState] = useState<ReadonlySet<string>>(loadExcludedEntityNames)
   const [paused, setPausedState] = useState<boolean>(loadCountryExcludePaused)
   const [hideNeeded, setHideNeededState] = useState<boolean>(loadCountryExcludeHideNeeded)
+  const [spotsToo, setSpotsTooState] = useState<boolean>(loadCountryExcludeSpots)
   const [continents, setContinentsState] = useState<ReadonlySet<string>>(loadExcludedContinents)
   // `null` until a continent is ticked and the table arrives; an empty answer stays `null`, so a
   // later tick asks again rather than hiding nothing forever.
@@ -416,6 +445,7 @@ export function useCountryExclude(): CountryExcludeState {
       setEntitiesState(loadExcludedEntityNames())
       setPausedState(loadCountryExcludePaused())
       setHideNeededState(loadCountryExcludeHideNeeded())
+      setSpotsTooState(loadCountryExcludeSpots())
       setContinentsState(loadExcludedContinents())
     }
     const onStorage = (e: StorageEvent) => {
@@ -423,6 +453,7 @@ export function useCountryExclude(): CountryExcludeState {
         e.key === COUNTRY_EXCLUDE_KEY ||
         e.key === COUNTRY_EXCLUDE_PAUSED_KEY ||
         e.key === COUNTRY_EXCLUDE_HIDE_NEEDED_KEY ||
+        e.key === COUNTRY_EXCLUDE_SPOTS_KEY ||
         e.key === COUNTRY_EXCLUDE_ENTITIES_KEY ||
         e.key === COUNTRY_EXCLUDE_CONTINENTS_KEY
       )
@@ -464,6 +495,7 @@ export function useCountryExclude(): CountryExcludeState {
   }, [])
   const setPaused = useCallback((p: boolean) => saveCountryExcludePaused(p), [])
   const setHideNeeded = useCallback((on: boolean) => saveCountryExcludeHideNeeded(on), [])
+  const setSpotsToo = useCallback((on: boolean) => saveCountryExcludeSpots(on), [])
 
   // Paused → hide NOTHING while keeping the ticks (they resume on unpause). Otherwise the
   // resolved set is the curated keys' entities PLUS the arbitrarily-picked entity names PLUS
@@ -490,5 +522,7 @@ export function useCountryExclude(): CountryExcludeState {
     setPaused,
     hideNeeded,
     setHideNeeded,
+    spotsToo,
+    setSpotsToo,
   }
 }

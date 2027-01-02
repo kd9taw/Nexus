@@ -167,7 +167,8 @@ back. Both layers work on the 2-D maps and in 3D.
 
 What some of the layers draw:
 
-- **Day / night (grayline)** has graded civil, nautical and astronomical twilight.
+- **Day / night (grayline)** has graded civil, nautical and astronomical twilight. On a dark map
+  the coasts and borders stay visible on the night side.
 - **Sun and moon** puts each where it is overhead, the moon lit as much as the real one. During
   an M-class flare the flare layer's animated sun takes the sun's place.
 - **Reach from here (modeled)** draws where each band's first hop comes down from your grid,
@@ -188,12 +189,22 @@ What some of the layers draw:
   off the wedges, a little further out where spots take every side of your station. Where two
   kinds overlap you see both colors. **20m open**, with no kind, means Nexus cannot tell which
   kind of opening it is.
+- **Stations you decode** stand in the middle of their grid square. Colored by **Need**, the needed
+  ones are larger, in the color of the need, with a ring; the others are pale for **heard** (on a
+  light map near white, with a dark edge) and dim for **worked**. A new state, a new grid, a new park
+  and the calls you watch have no color of their own on the map, so such a station is drawn as heard or worked too. One that only needs a **confirm**ation is an open ring with a dark middle. By
+  **Signal**, every dot has the color of its signal. Either way a larger dot is a stronger signal.
+  Where there are many, the dots and the calls make room for each other: the dots shrink toward the
+  size of a grid square, and a needed station's call is written only where it covers no other, the
+  strongest need first. Zoom in and they all come back. Of stations in one square the strongest need
+  is on top, and it is the one you click; once there is room, a number says how many are there, from
+  three up.
 - **Live spots** are placed by grid, fade with age, and are colored by what they are worth to
   your log, or by signal strength.
 - **Satellites (amateur)** move in real time, each with a fading trail behind and a dashed path
   ahead (about 25 minutes). A chased bird is drawn larger, with its footprint ring.
 - **Proton polar cap (PCA)** shades the polar caps only during a real S1 or stronger proton
-  event. On a quiet sun it draws nothing.
+  event, stronger where more is absorbed. On a quiet sun it draws nothing.
 - **Beam heading (rotator)** shows where your rotator points, as a near-white line from your station out
   to 12,000 km, with the beam's two sides dashed. It is off until you tick it, on the 2-D maps and in
   3D, and it is drawn only while the rotator reports a heading; without one the layer's row says
@@ -206,10 +217,12 @@ map it moves further out along a longer line, and it never covers a spot or gets
 click. With no grid set there is no mark. Zoomed in to **Street**, the map outlines your grid square
 instead: Nexus knows your grid, not your address.
 
-**The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (color the spots by
-what you still need, or by signal strength), **From** your call and grid (or **No grid set**), a chip saying whether the data is live,
+**The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (color the stations
+you decode by what you still need, or by signal strength), **From** your call and grid (or **No grid set**), a chip saying whether the data is live,
 **Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
-map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back.
+map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back. On the
+**Flat** and **Beam** maps the mouse wheel, or a touchpad, zooms at the pointer: what is under it
+stays under it. Zooming out stops at the whole Earth, in the middle of the map.
 
 **The space-weather cards**, at the top left of the map, show while there is something to say: a
 flare of class M1 or stronger, a proton event, the aurora, and NOAA's geomagnetic storm watch with its
@@ -232,7 +245,8 @@ open one.
 
 Each alert has its own color, the same on every map: a flare's blackout runs from yellow to red, a proton
 event's polar cap is violet, and the aurora is green in a quiet field and a G1 storm, rose in G2, crimson in
-G3 and deep crimson from G4. The aurora goes by the storm measured now, so under a storm watch it stays green
+G3 and deep crimson from G4. On the 2-D maps the aurora is a band of light, stronger where NOAA gives a higher
+chance: the edge line and its name have the storm's color, and from G3 the band is crimson with a green rim. The aurora goes by the storm measured now, so under a storm watch it stays green
 until the storm is here.
 
 **On the 3D globe the layers are light.** The aurora stands on its oval as curtains, where NOAA gives a
@@ -373,7 +387,7 @@ The panes you can assign:
 | Pass time line | every satellite pass of the next eight hours as a bar on one line of time: where a bar stands is when the bird is up, its length is the pass's length, and it is drawn stronger the higher the bird gets, with what the bird is worked with beside it. The next pass is said first. It shows the same birds as Satellite Passes (your ★ birds while the ★ filter is on); you arm and track a pass in Satellites |
 | Next pass | the next satellite pass over your grid, the first row of the pass time line: a countdown to its rise (to its set while it is up), how high it gets and when, where it rises and sets, and its track across the sky on a small plot (north up, the horizon at the rim). Geometry only: it says nothing about whether the bird's transponder is on |
 | Coming up | what the band model expects to change over the next 12 hours: each band's next opening or closing with its UTC hour, soonest first, and the next change in a sentence. It is a forecast, read off the same band-by-hour model as the 24h Band×Hour chart (toward the long-haul DX directions); nothing on it was heard on the air |
-| Band ladder | 10 m, 6 m, 2 m and 70 cm against the five ways a VHF band opens (sporadic-E, F2/TEP, tropo, aurora, meteor scatter). A cell reading "open" with a direction and a count is an opening heard on the air; the others say what they rest on (the Es season, the band model's word, the measured Kp, a meteor shower at its yearly peak) or "no data". Nexus has no tropo forecast, so tropo reads "no data" unless an opening is heard |
+| Band ladder | 10 m, 6 m, 2 m and 70 cm against the five ways a VHF band opens (sporadic-E, F2/TEP, tropo, aurora, meteor scatter). A cell reading "open" with a direction and a count is an opening heard on the air; the others say what they rest on (the Es season, the band model's word, the measured Kp, a big meteor shower near its peak, the one **Best times** names) or "no data". Nexus has no tropo forecast, so tropo reads "no data" unless an opening is heard |
 | Frequencies with Doppler | for the next pass, where to listen and where to transmit at its rise, its closest approach and its set, for each live transmitter the bird lists (a linear transponder at the center of its passband; a simplex channel parked on its published frequency), with how far the downlink moves across the pass said first. The frequencies are the published ones shifted by the pass's range rate. It plans only: the tracker in Satellites corrects the radio through the pass |
 | Heard near you | the stations that receivers close to your grid are copying right now, freshest first: the call, its band, mode and frequency, the nearest receiver that has it and how far that receiver is from you, how many near receivers have it, and the best report. Near is a distance from your grid, never a continent: 500 km (311 mi) on HF and 400 km (250 mi) on 6 m and up. It is a measurement, from the skimmers and monitoring stations whose place is known; your own decodes are not listed. A call selects that station |
 | Next hour by area | from the [Open Spotting Network](settings-reference.md#open-spotting-network)'s band figures: for each far area, which bands are open now between your area and it, and the chance each is open in the next hour, from FT8 reports; with a band picked, one row per area both ways. An area is named by the one to three countries most of its stations are in, the most first, with states or call areas for the large ones (US: CA AZ CO), beside its two-letter locator field. Its star picks the areas you get opening and closing notices for; until you change one, they are the regions of Paths to the regions. It shows figures only once you use the band figures (Settings ▸ Spots and alerts ▸ Open Spotting Network), and none during a contest |
@@ -392,7 +406,7 @@ The panes you can assign:
 | Measured MUF | real ionosonde MUF measurements |
 | Satellite Passes | next amateur-satellite passes over your grid |
 | Rotor | rotator control + compass, and the elevation on an az/el rotator (appears once a rotctld is configured) |
-| Contests | upcoming HF and VHF contests from the WA7BNM calendar, grouped as on now, soon, this week and later; the calendar's name under the list opens its site. Nexus asks the calendar for its list once a day (once an hour while it gets none) and keeps the last one, so it is there without internet too, for up to ten days |
+| Contests | upcoming HF and VHF contests from the WA7BNM calendar, grouped as on now, soon, this week and later; the calendar's name under the list opens its site. Nexus asks the calendar for its list once a day (once an hour while it gets none) and keeps the last one, so it is there without internet too, for up to ten days. [Events ▸ Calendar](contest-calendar.md) is the screen with contest dates Nexus works out itself |
 | Band Scope | a live spectrum of your radio's passband, band noise and signals at a glance; flat while the radio's audio is not reaching Nexus |
 | Amplifier | your linear's own readings (appears once an amplifier is configured) |
 | Clock | UTC and local time in large digits, the date, and today's sunrise and sunset at your grid |

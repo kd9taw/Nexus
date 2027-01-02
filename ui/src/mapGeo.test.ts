@@ -5,6 +5,8 @@ import {
   destinationPoint,
   subsolarPoint,
   terminator,
+  zoomAt,
+  type MapView3,
   solarElevationDeg,
   nextTerminatorMs,
   sunDay,
@@ -111,6 +113,31 @@ describe('every map opens centred on the operator', () => {
     const c = project(makeProjection(kind, EN52, W, H), EN52)!
     expect(c[0]).toBeCloseTo(W / 2, 0)
     expect(c[1]).toBeCloseTo(H / 2, 0)
+  })
+})
+
+describe('zooming at a point (the wheel on the World and Beam maps)', () => {
+  const ME = { lat: 42.5, lon: -89 }
+  const HOME: MapView3 = { zoom: 1, rotate: null, panX: 0, panY: 0 }
+  const place = (kind: 'world' | 'aeqd', v: MapView3, x: number, y: number) => makeProjection(kind, ME, 1000, 560, v).invert!([x, y])!
+  it('the place under the point stays there, in and out, on a map already moved, for any size of step', () => {
+    for (const kind of ['world', 'aeqd'] as const)
+      for (const from of [HOME, { ...HOME, zoom: 3, panX: -220, panY: 90 }])
+        for (const factor of [1.15, 1 / 1.15, 1.01, 4])
+          for (const [x, y] of [[500, 280], [640, 200], [420, 350]]) {
+            const ll = place(kind, from, x, y)
+            const to = zoomAt(from, from.zoom * factor, [x, y], 1000, 560)
+            expect(to.zoom).toBeCloseTo(from.zoom * factor, 9)
+            const [x1, y1] = project(makeProjection(kind, ME, 1000, 560, to), { lat: ll[1], lon: ll[0] })!
+            expect(Math.hypot(x1 - x, y1 - y), `${kind} ${from.zoom} ${factor} at ${x},${y}`).toBeLessThan(0.01)
+          }
+  })
+  it('as many steps back out end where it began', () => {
+    let v: MapView3 = HOME
+    for (let i = 0; i < 12; i++) v = zoomAt(v, v.zoom * 1.15, [700, 120], 1000, 560)
+    expect(Math.hypot(v.panX, v.panY), 'CONTROL: it moved').toBeGreaterThan(300)
+    for (let i = 0; i < 12; i++) v = zoomAt(v, v.zoom / 1.15, [700, 120], 1000, 560)
+    for (const k of ['zoom', 'panX', 'panY'] as const) expect(v[k]).toBeCloseTo(HOME[k], 6)
   })
 })
 

@@ -8,7 +8,8 @@
 //! carrying every declaration that existed then (name, email, club, entry class, other operators,
 //! a Winter Field Day objective, power, assistance, an operator at the key). The default mode
 //! compares today's writer with it. Regenerating it against today's writer would make this test
-//! prove nothing.
+//! prove nothing. One deliberate byte has moved since: each of the two Winter Field Day files ends in
+//! the space its sponsor asks for after `END-OF-LOG:`.
 //!
 //! Every callsign is an example call.
 use tempo_core::contest::{

@@ -15,9 +15,11 @@
 //! or, for one that only ADDS header lines, those lines by value: the CQ World-Wide and WPX
 //! files carry their sponsors' CATEGORY lines since those are written from the entry's
 //! declarations ([`cq_lines`]), and every other byte of theirs is still the golden.
+//! Winter Field Day's golden has one byte of its own since: the space its sponsor asks for after
+//! `END-OF-LOG:`.
 //! Every callsign is an example call.
 use tempo_core::contest::{install_call_resolver, CallLocation, ContestSession, StationData};
-use tempo_core::fd_rules::{ruleset_by_id, CURRENT_RULES_YEAR};
+use tempo_core::fd_rules::{ruleset_by_id, rulesets, CURRENT_RULES_YEAR};
 use tempo_core::fieldday::FieldDayLog;
 
 const DIR: &str = "tests/fixtures/cabrillo-goldens";
@@ -435,4 +437,37 @@ fn with_a_dial_only_the_frequency_column_moves() {
     }
     // POSITIVE CONTROL: the comparison saw dials move — 10 HF contests x 3 rows.
     assert_eq!(moved, 30);
+}
+
+/// ⭐ **Winter Field Day's file ends in `END-OF-LOG: `, with the space its sponsor asks for**
+/// ("END-OF-LOG: (add a space after the colon)", under "must follow this format or we will reject
+/// your log": 2027 rules, p. 10). Every other contest's ends in the bare tag, as it always did.
+/// Run over every contest the rules in use offer, so a new one is on the bare side by default.
+#[test]
+fn only_winter_field_days_last_line_ends_in_a_space() {
+    resolver();
+    let station = StationData {
+        contest_qth_county: "ADAM".into(),
+        contest_power: "100".into(),
+        ..station("2O")
+    };
+    let mut seen = Vec::new();
+    for rs in rulesets() {
+        let session = ContestSession::for_ruleset(rs, &station)
+            .unwrap_or_else(|e| panic!("{} refused: {e}", rs.event));
+        let file = FieldDayLog::new("W9XYZ", session, "20m")
+            .cabrillo(14_000)
+            .unwrap_or_else(|e| panic!("{} exports: {e}", rs.event));
+        let last = if rs.event == "wfd" {
+            "\nEND-OF-LOG: \n"
+        } else {
+            "\nEND-OF-LOG:\n"
+        };
+        assert!(file.ends_with(last), "{}: {file:?}", rs.event);
+        seen.push(rs.event);
+    }
+    assert!(
+        seen.contains(&"wfd") && seen.contains(&"arrlfd"),
+        "{seen:?}"
+    );
 }

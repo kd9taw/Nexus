@@ -44,6 +44,16 @@ impl GridRarity {
     }
 }
 
+/// When, and on which band and mode, a B4 station was last worked (#753): on this band where the
+/// mark says this band, on any where it says another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkedLast {
+    pub when_unix: u64,
+    pub band: String,
+    pub mode: String,
+}
+
 /// A station in the roster / presence list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +70,10 @@ pub struct Station {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// The contact behind that mark, for the chip's hover. Off the wire while not worked, and
+    /// while a contest is open: the roster's marks are then the contest's own dupes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_last: Option<WorkedLast>,
     /// Worked on the current band, but only before the B4 cutoff (`Settings::b4_since`), so
     /// `worked_band` is false. What a needed confirmation asks beside it (#350): needs go by the
     /// whole log. Off the wire while false.
@@ -280,6 +294,9 @@ pub struct DecodeRow {
     /// second, stronger B4 scope (its `Highlight::CallBand` beside `Highlight::Call`).
     #[serde(default)]
     pub worked_band: bool,
+    /// The contact behind that mark, for the chip's hover. Off the wire while not worked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_last: Option<WorkedLast>,
     /// Sender's DXCC entity name (country), resolved from the callsign. `None`
     /// unless a DXCC resolver is wired (always None in headless tests). DX chasers
     /// scan by country, so this rides on every decode + roster row.
@@ -2092,6 +2109,13 @@ pub struct RadioStatus {
     /// station older than this field. Display only.
     #[serde(default)]
     pub sat_section_mode: bool,
+    /// The SSTV screen is the operating screen in use: it has the radio on Phone's section, which it
+    /// has none of its own to name, so `operating_mode` says "phone" there. Stays until the operator
+    /// opens another section, so a contact logged on the Contest screen meanwhile is an SSTV one.
+    /// False over the Digital section, where the FT screen's mode is still running, and from a
+    /// station older than this field. Display only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sstv: bool,
     /// The rig keyed by something that is NOT Nexus (mic PTT / straight key), read back
     /// over CAT (#57). Display-only — feeds the TX badge and the meter pane.
     #[serde(default)]
@@ -4509,7 +4533,7 @@ pub struct FdClubDto {
     /// section than the club's own session sends (`fdevent::ClubLog::other_location`), named as
     /// its line on the board names it, with both values. A warning, never a refusal: its
     /// contacts are taken as sent. Read off the contacts, so a position is named once it has
-    /// logged one.
+    /// logged one; in a Field Day club off the class and section each position reports, so before.
     ///
     /// ⚠️ **Never sent to Remote**: the hosted page refuses a key it does not list, so
     /// `leave_out_the_hosts_own` empties it and an empty one is not serialised.
@@ -4576,6 +4600,22 @@ pub struct ClubLinkDto {
     /// `None` when there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other_call: Option<u64>,
+    /// ⭐ This laptop is set to another class or section than its Field Day club
+    /// (`Engine::fd_other_exchange`). `None` while they agree, and with an older host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_exchange: Option<ClubOtherExchangeDto>,
+}
+
+/// [`ClubLinkDto::other_exchange`]: the class and section the club sends and this laptop's, as
+/// they go on the air ("3O WI", "1H WI").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClubOtherExchangeDto {
+    pub club: String,
+    pub mine: String,
+    /// How many contacts in this laptop's log were sent with another than the club's. They stay as
+    /// they were sent.
+    pub logged: u64,
 }
 
 /// [`ClubLinkDto::hosting`]: whether the club is open, where a position joins it, and who is in.
@@ -4636,7 +4676,7 @@ pub struct FdClubOtherLocationDto {
     pub pos_name: String,
     /// Who is at it, as its line on the board says: what an unnamed position reads as.
     pub operator: String,
-    /// What its newest contact sent.
+    /// What its newest contact sent, or in a Field Day club the class and section it reports.
     pub sent: String,
     /// What the club sends there.
     pub club: String,
@@ -6201,6 +6241,9 @@ pub struct AppSnapshot {
     /// Chat CQ run state: "off" | "calling" | "paused" (the Tempo keep-calling loop).
     #[serde(default)]
     pub chat_cq: String,
+    /// Tempo still has something to send (`Engine::chat_busy`), its CQ run apart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_busy: bool,
     pub stations: Vec<Station>,
     pub conversations: Vec<Conversation>,
     pub active_peer: Option<String>,
@@ -6212,6 +6255,11 @@ pub struct AppSnapshot {
     /// Absent while club sync does not run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub club_link: Option<ClubLinkDto>,
+    /// ⭐ Your contest exchange, for a screen whose text is typed (JS8, Tempo, SSTV) to put in it
+    /// ([`crate::engine::Engine::contest_exchange_to_fill`]). Outside `field_day` because Tempo
+    /// runs outside the contest. Absent with no contest on, and where there is none to fill in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contest_exchange: Option<String>,
     /// Signals decoded in the most recent RX slot (live decode feed).
     pub recent_decodes: Vec<DecodeRow>,
     /// What the earlier passes over the period of `recent_decodes` found, which its latest pass
@@ -6719,6 +6767,7 @@ mod tests {
             presence: Presence::Active,
             worked: false,
             worked_band: false,
+            worked_last: None,
             worked_band_earlier: false,
             worked_ago_secs: None,
             worked_today_utc: false,

@@ -21,6 +21,7 @@ import { isStreamInput } from '../remote-native/stream-input'
 import { drivesAnotherStation } from '../features/durableStore'
 import { patchSettings } from '../settings/patch'
 import { FdAdvisories } from './FdAdvisories'
+import { ClubTakeExchange } from './ClubTakeExchange'
 import { ContestOverDialog, contestOverOffer, hasOffer, type ContestOverOffer } from './ContestOverDialog'
 import { ContestSetupWizard, ContestSoonSetup } from './ContestSetupWizard'
 import { blockerTarget, blockerText, cabrilloLineWords, READ_AS_THE_SESSION_STARTS, startBlocker, type StartBlocker } from '../features/contestStart'
@@ -28,7 +29,7 @@ import { WfdObjectivesSection } from './WfdObjectivesSection'
 import { WFD_OBJECTIVES, wfdEarnedIds, type WfdObjective } from '../features/wfdObjectives'
 import { pushToast } from '../toast'
 import { ADDR_SEP, CLUB_DEAD_SECS, CLUB_PING_SECS, clubLinkLines, heardAgo, hostWords, type ClubLinkLine } from '../features/clubLink'
-import { clubSyncRefusal, clubSyncRefusalText, contestFileStem, contestName, contestShortName, countsOnly, scoresOwnPoints, fdEventFromWindow, fdHeaderSubtitle, FD_EVENT_NAMES, isFieldDay, type ClubSyncRefusal, type FdKind } from '../fdEvent'
+import { cabrilloFileName, clubSyncRefusal, clubSyncRefusalText, contestFileStem, contestName, contestShortName, countsOnly, scoresOwnPoints, fdEventFromWindow, fdHeaderSubtitle, FD_EVENT_NAMES, isFieldDay, type ClubSyncRefusal, type FdKind } from '../fdEvent'
 import type { ContestSwitch } from '../contestSwitch'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { textPx } from '../useTextSize'
@@ -254,7 +255,7 @@ interface Props {
   /** The active digital tier (App's snap.link.tier) — the banned-mode chip
    *  checks it against the ruleset's bannedModes. */
   tier?: string
-  /** The station's operating section (`snap.radio.operatingMode`). Given, the banned-mode chip names
+  /** The station's operating section (`contestSection(snap.radio)`). Given, the banned-mode chip names
    *  the mode the station is on — the tier on the digital section, the mode its contacts log under on
    *  the others (`stationMode`) — so a station on phone at a contest that bans FT8 is not told FT8 is
    *  not permitted. Absent (the Remote page, whose observation carries no section), it reads `tier`. */
@@ -1479,8 +1480,9 @@ function LinkCell({ row }: { row: FdClubBoardRow }) {
 }
 
 /** The club link's lines (`features/clubLink.ts`) in the club block's two styles: the addresses
- *  and the club code each in a box a reader can copy from. */
-function ClubLinkRows({ lines }: { lines: ClubLinkLine[] }) {
+ *  and the club code each in a box a reader can copy from. `onTaken`: the press that takes the
+ *  club's class and section wrote them. */
+function ClubLinkRows({ lines, onTaken }: { lines: ClubLinkLine[]; onTaken?: () => void }) {
   return (
     <>
       {lines.map((l) => (
@@ -1498,6 +1500,12 @@ function ClubLinkRows({ lines }: { lines: ClubLinkLine[] }) {
               <span className="mono" style={{ ...CLUB_CODE, fontSize: textPx(12) }}>
                 {t('fieldDay.club.code', { code: l.code })}
               </span>
+            </>
+          )}
+          {l.take && (
+            <>
+              {' '}
+              <ClubTakeExchange take={l.take} onTaken={() => onTaken?.()} />
             </>
           )}
         </div>
@@ -2011,6 +2019,7 @@ export function FdClubSection({
   fieldDay = true,
   keepsDupes = false,
   link = null,
+  onSettingsSaved,
   bands,
   dupeRule,
   ownPosid,
@@ -2043,6 +2052,8 @@ export function FdClubSection({
   /** This laptop's club link: the lines the block does not already say. The contest screen's
    *  own block only, never the pop-out or Remote. */
   link?: ClubLink | null
+  /** That link's one press that writes settings (the club's class and section) has written them. */
+  onSettingsSaved?: () => void
   /** The running contest's bands and dupe rule (`FieldDayStatus.bands`, `.dupeRule`): the grid's
    *  columns and its mode classes. */
   bands?: string[]
@@ -2338,7 +2349,7 @@ export function FdClubSection({
           </button>
         )}
       </div>
-      {link && <ClubLinkRows lines={clubLinkLines(link, true)} />}
+      {link && <ClubLinkRows lines={clubLinkLines(link, true)} onTaken={onSettingsSaved} />}
       {/* This PC's clock against the host's: said from 2 s, a warning past 30 s. Shown
           only — Nexus never changes a clock. */}
       {Math.abs(club.skewSecs) > CLOCK_WARN_SECS ? (
@@ -2828,7 +2839,7 @@ export function FdClubRefused({ contest, why }: { contest: string; why: ClubSync
  * mode is off: there is no club block then, and a laptop told to join a host said nothing at
  * all about whether it had.
  */
-export function FdClubLink({ link }: { link: ClubLink }) {
+export function FdClubLink({ link, onSettingsSaved }: { link: ClubLink; onSettingsSaved?: () => void }) {
   return (
     <div style={CLUB_WRAP} aria-label={t('fieldDay.club.aria')}>
       <div style={CLUB_HEADER}>
@@ -2836,7 +2847,7 @@ export function FdClubLink({ link }: { link: ClubLink }) {
           {t('fieldDay.club.head')}
         </span>
       </div>
-      <ClubLinkRows lines={clubLinkLines(link)} />
+      <ClubLinkRows lines={clubLinkLines(link)} onTaken={onSettingsSaved} />
     </div>
   )
 }
@@ -3861,16 +3872,16 @@ export function ContestView({
       // Named for the contest whose log it is, the one the banner and the tooltips name.
       const stem = contestFileStem(shownEvent)
       const base =
-        format === 'cabrillo' || format === 'adif'
-          ? `${stem}-log`
-          : format.startsWith('club-')
-            ? `${stem}-club-log`
-            : `${stem}-${format}`
+        format === 'adif' ? `${stem}-log` : format === 'club-adif' ? `${stem}-club-log` : `${stem}-${format}`
       // Real Rust write to Downloads, same as the Logbook exports — a `<a download>` blob is
       // silently CANCELLED by wry on macOS (no download handler is wired), so all four FD
       // export buttons produced no file there while looking successful. The toast fires only
       // after the write actually happened, and names the path it landed at.
-      const path = await saveTextToDownloads(`${base}-${stamp}.${EXT[format]}`, text)
+      const name =
+        format === 'cabrillo' || format === 'club-cabrillo'
+          ? cabrilloFileName(shownEvent, text, stamp, format === 'club-cabrillo')
+          : `${base}-${stamp}.${EXT[format]}`
+      const path = await saveTextToDownloads(name, text)
       pushToast(t('fieldDay.export.done', { path }), 'success')
     } catch (err) {
       setExportError(typeof err === 'string' ? err : err instanceof Error ? err.message : String(err))
@@ -4197,7 +4208,7 @@ export function ContestView({
             className="export-btn"
             disabled={busy !== null}
             onClick={() => handleExport('cabrillo')}
-            title={t('fieldDay.export.cabrillo.title', { contest: eventName })}
+            title={t('fieldDay.export.cabrillo.title', { contest: eventName, ext: isWfd ? 'log' : EXT.cabrillo })}
           >
             {busy === 'cabrillo' ? t('fieldDay.export.busy') : t('fieldDay.export.cabrillo.label')}
           </button>
@@ -4390,6 +4401,7 @@ export function ContestView({
           fieldDay={fdEventIsFieldDay}
           keepsDupes={fieldDay.dupeRule?.logDupes === true}
           link={observed ? null : clubLink}
+          onSettingsSaved={onSettingsSaved}
           bands={fieldDay.bands}
           dupeRule={fieldDay.dupeRule}
           ownPosid={observed ? undefined : nativeSettings?.fdPositionId}
@@ -4398,7 +4410,9 @@ export function ContestView({
       )}
       {/* …or, with the Field Day mode off, where this laptop's club link stands: club sync
           follows its own settings, not that switch. */}
-      {!fieldDay?.club && !clubRefusal && !observed && clubLink && <FdClubLink link={clubLink} />}
+      {!fieldDay?.club && !clubRefusal && !observed && clubLink && (
+        <FdClubLink link={clubLink} onSettingsSaved={onSettingsSaved} />
+      )}
       {/* …or why it is not syncing: switched on for a contest club sync cannot run. The
           station's own settings, which a Remote observation does not carry. */}
       {!fieldDay?.club && clubRefusal && (

@@ -63,6 +63,10 @@ interface PickerProps {
   hideNeeded?: boolean
   /** Switch that opt-in. */
   onHideNeededChange?: (on: boolean) => void
+  /** The Spots board hides them too. */
+  spotsToo?: boolean
+  /** Switch that on or off. */
+  onSpotsTooChange?: (on: boolean) => void
 }
 
 /** The Band Activity chip-bar control: 18 quick-pick checkboxes, a whole-continent submenu, and
@@ -78,6 +82,8 @@ export function CountryExcludePicker({
   onToggleContinent,
   hideNeeded = false,
   onHideNeededChange,
+  spotsToo = false,
+  onSpotsTooChange,
 }: PickerProps) {
   const n = keys.size + (entities?.size ?? 0) + (continents?.size ?? 0)
   const face = {
@@ -93,6 +99,7 @@ export function CountryExcludePicker({
   const [allEntities, setAllEntities] = useState<string[]>([])
   const [q, setQ] = useState('')
   const hintId = useId()
+  const spotsHintId = useId()
   // Load the full table lazily on first open (small, cached after).
   const loadAll = () => {
     if (allEntities.length === 0 && onToggleEntity) {
@@ -157,6 +164,23 @@ export function CountryExcludePicker({
                 </RM.CheckboxItem>
                 <div className="country-menu-hint" id={hintId}>
                   {t('hideCountries.hideNeeded.hint')}
+                </div>
+              </>
+            )}
+            {/* The same list on the Spots board, by its own switch, off until the operator ticks it. */}
+            {onSpotsTooChange && (
+              <>
+                <RM.CheckboxItem
+                  className="ui-menu-item country-item"
+                  checked={spotsToo}
+                  aria-describedby={spotsHintId}
+                  onSelect={(e) => e.preventDefault()}
+                  onCheckedChange={() => onSpotsTooChange(!spotsToo)}
+                >
+                  {t('hideCountries.spotsToo')}
+                </RM.CheckboxItem>
+                <div className="country-menu-hint" id={spotsHintId}>
+                  {t('hideCountries.spotsToo.hint')}
                 </div>
               </>
             )}

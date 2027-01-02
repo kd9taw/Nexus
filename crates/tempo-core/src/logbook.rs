@@ -1524,21 +1524,35 @@ impl Logbook {
         text: &str,
         prepare: impl FnMut(&mut QsoRecord),
     ) -> (Vec<QsoRecord>, usize, usize) {
-        self.import_adif_as(text, prepare, true)
+        self.import_adif_as(text, prepare, true, &|_| false)
+    }
+
+    /// [`Self::import_adif`], adding no row `stale` names — for a caller that knows which rows of
+    /// the file are this log's own as they stood before it changed them: a contact since corrected
+    /// or deleted here, which would come back as a new one. It is asked only of a row the log
+    /// holds no contact for; one it holds is brought up to date all the same.
+    pub fn import_adif_except(
+        &mut self,
+        text: &str,
+        stale: &dyn Fn(&QsoRecord) -> bool,
+    ) -> (Vec<QsoRecord>, usize, usize) {
+        self.import_adif_as(text, |_| {}, true, stale)
     }
 
     /// [`Self::import_adif`] with "Import new only": a contact the log already holds is counted
     /// as a duplicate and left exactly as it is — nothing it restates is merged in.
     pub fn import_adif_new_only(&mut self, text: &str) -> (Vec<QsoRecord>, usize, usize) {
-        self.import_adif_as(text, |_| {}, false)
+        self.import_adif_as(text, |_| {}, false, &|_| false)
     }
 
-    /// The import, upgrading a held contact from the row restating it only when `upgrade`.
+    /// The import, upgrading a held contact from the row restating it only when `upgrade`, and
+    /// adding none of the rows `stale` names.
     fn import_adif_as(
         &mut self,
         text: &str,
         mut prepare: impl FnMut(&mut QsoRecord),
         upgrade: bool,
+        stale: &dyn Fn(&QsoRecord) -> bool,
     ) -> (Vec<QsoRecord>, usize, usize) {
         if crate::eqsl::is_eqsl_adif(text) {
             return self.import_eqsl_inbox(text, upgrade);
@@ -1612,6 +1626,7 @@ impl Logbook {
                         merged += 1;
                     }
                 }
+                None if stale(&rec) => skipped += 1,
                 None => {
                     let mut rec = rec;
                     // A row keeps the id it brings (a Nexus export, re-imported) unless the log

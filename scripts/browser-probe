@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|globeglow|openwedges|logmove|bandmenu|decodetext|freedvscreen|moonpanel|cardheight|started|aprsgroups|updatebanner|cardplace1|cardplace2|cardclose|wxcards|stripalarm|screenpopout|about|contestbox
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|globeglow|openwedges|logmove|bandmenu|decodetext|freedvscreen|moonpanel|cardheight|started|aprsgroups|updatebanner|cardplace1|cardplace2|cardclose|wxcards|stripalarm|screenpopout|about|contestbox|exchfill
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -93,6 +93,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         asserting the head, every filter chip, every column heading and the
                         first rows are on screen and the last row is reached by scrolling;
                         a feed of 2400 opens with at most 400 rows drawn and scrolls to its last;
+                        countries hidden in Band Activity with Spots too on are counted in the
+                        head in nine languages, and a real click brings exactly those rows back;
                         with a control below the smallest that must come back clipped
                         (ui/probe/spots-probe.mjs; it builds nothing)
   --desktop callcard    the station card and the Best times card beside the transmit controls: a call just above
@@ -513,6 +515,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         list is scrolled, the box shows no contest fewer than without it, the last contest is
                         clear of it at the end; two planted faults it must catch
                         (ui/probe/contestbox-probe.mjs; it builds nothing; CONTESTBOX_SHOTS=<dir> keeps screenshots)
+  --desktop exchfill    your contest exchange's button in JS8, Tempo and SSTV in the real app, at 1366×768 in nine languages and in
+                        English at 1280×720, 1920×1080 and 780×438: no strip, dock or line is taller with it and
+                        Stop TX stands where it stood; one real click puts the exchange in the message, and Stop TX is
+                        uncovered after it; a button planted 60 px tall it must catch
+                        (ui/probe/exchfill-probe.mjs; it builds nothing; EXCHFILL_SHOTS=<dir> keeps screenshots)
   --desktop cardplace1  FT's callsign card keeps its place in the real app (1: Classic and Roster at 1366×768, 1440×900,
   --desktop cardplace2  1920×1080 and 3440×1440; 2: Guided and five own boards, two with the card
                         set short and tall, at 1366×768 and 1920×1080): a caller
@@ -587,7 +594,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop screenpopout a real right-click on a screen's button in the real app, from FT at 1366×768 and at 175 %: the
                         screen's window is asked for, FT stays, no menu is left and Stop TX is neither covered nor
                         moved (a sheet over it must be caught: control); the Logbook's own window at its opening and
-                        smallest size in both themes; ⧉ Pop out in the Logbook's Tools tray in every language
+                        smallest size in both themes; ⧉ Pop out in the Logbook's Tools tray in every language; and
+                        Memories in its own window beside the main one: a channel added, renamed, moved or
+                        deleted in either is so in both and in the saved file
                         (ui/probe/screenpopout-probe.mjs; it builds nothing)
   --desktop wfpopout     FT's waterfall popped out in the real app (Roster and Classic), at 3840×2160 and 1920×1080:
                         on the factory board it leaves the head and the board takes the room; closed and ticked back
@@ -762,7 +771,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         writes the answer, the Getting started guide then the first-contact
                         walk on screen, and Settings folded for a new operator with Show all
                         opening it, with a planted overflow in an answer and in the walk that
-                        must be caught (ui/probe/firstrun-probe.mjs)
+                        must be caught; and the question about beta versions in nine languages,
+                        with Enter on it and an over under it (ui/probe/firstrun-probe.mjs)
   --desktop laptopfit   the navigation and the first-run wizard in the real app over the supported
                         laptop-to-4K screens at 100-200 % scaling: every area and every section of
                         the area on screen in view at rest, with nothing scrolling or clipped; the
@@ -869,6 +879,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         nothing scrolls sideways, and only the presses ask;
                         a planted wide line, a covered button and text under the edge must be caught
                         (ui/probe/reportcard-probe.mjs; it builds nothing; REPORTCARD_SHOTS=<dir>)
+  --desktop calendar    Events ▸ Calendar in the real app at the CORE screens and the smallest window,
+                        both themes, four languages and Larger text, as a list and as a month:
+                        every control and Stop TX on top, nothing sideways, the contest's name and
+                        times whole, and a starred contest's line in the top bar moves nothing; a
+                        planted wide line and a covered button must be caught
+                        (ui/probe/calendar-probe.mjs; it builds nothing; CALENDAR_SHOTS=<dir>)
   --desktop logbook     the Logbook in the app's own wrapper at the CORE screens,
                         asserting the panel spans the window and the table the
                         panel, nothing scrolls sideways at the page, the default table fits,
@@ -896,7 +912,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills globeglow openwedges aprsgroups reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen moonpanel cardheight about cardclose contestbox)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills globeglow openwedges aprsgroups reportcard ftdial logmove bandmenu screenpopout decodetext freedvscreen moonpanel cardheight about cardclose contestbox calendar exchfill)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (18), and ci.yml's matrix is 0..17; scripts/gates.test.mjs
@@ -1051,6 +1067,8 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # list 9: about 2010 s and 2100 s, at most 72 % of the cap with setup.
 # cardclose (2026-12-30) joined list 12, the lightest (1775 s), at one local run's time (about two minutes).
 # contestbox (2026-12-31) joined list 3, at one local run's time (under a minute).
+# calendar (2026-12-31) joined list 14, among the lightest (1786 s), at one local run's time (about ten minutes).
+# exchfill (2027-01-01) joined list 4, at one local run's time (under three minutes).
 # cqdxmenu (list 12) opens the Countries menu in nine languages as well since 2026-12-30: about 25 s in one local run, from 15 s.
 # freedvscreen (2026-12-30) joined list 12, among the lightest (1775 s), at one local run's time (about five minutes).
 # aprsgroups joined list 8, among the lightest (1781 s), at one local run's time (about six minutes).
@@ -1063,7 +1081,7 @@ DESKTOP_SHARDS=(
   "radioframestage sstvlayout contestpick globefills contestlog"
   "openwedges boardeditlangs cardcell aprsmap cardheight"
   "stopvisible2 topbarnow wheeltune neededrows screenpopout contactcard contestbox"
-  "menustop1 scopehead logmove analog ftdial atu"
+  "menustop1 scopehead logmove analog ftdial atu exchfill"
   "stopvisible1 txmeterspane owntag decodetext besttimes clublog"
   "toastcorner waterfalls updatebanner hiddenfeeds headheight spaceptt"
   "menustop2 reportcard wfpopout about activation satblur"
@@ -1073,7 +1091,7 @@ DESKTOP_SHARDS=(
   "shell2 ftdock radioframematrix overflow recallcard journeygrid"
   "bandmenu radioframestagecw header moonpanel potastay cqdxmenu cardclose"
   "boardsafety simplestop started wxcards freestage callcard freedvscreen"
-  "overlaystop cardplace1 cardplace2 space txmeters jtty"
+  "overlaystop cardplace1 cardplace2 space txmeters jtty calendar"
   "ftline digishell stopabove boardedit4k awardsstate radioswitch"
   "stripfit radioframe stripalarm spotrev perf contestsetup globeglow"
   "alarmcell mapkeys areamenu laptopfit needchip spots aprsgroups"
@@ -1194,6 +1212,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = atu ] && exec node "$ROOT/ui/probe/atu-probe.mjs"
   [ "$DESKTOP" = jtty ] && exec node "$ROOT/ui/probe/jtty-probe.mjs"
   [ "$DESKTOP" = mail ] && exec node "$ROOT/ui/probe/mail-probe.mjs"
+  [ "$DESKTOP" = calendar ] && exec node "$ROOT/ui/probe/calendar-probe.mjs"
   [ "$DESKTOP" = reportcard ] && exec node "$ROOT/ui/probe/reportcard-probe.mjs"
   [ "$DESKTOP" = about ] && exec node "$ROOT/ui/probe/about-probe.mjs"
   [ "$DESKTOP" = reportdialog ] && exec node "$ROOT/ui/probe/reportdialog-probe.mjs"
@@ -1257,6 +1276,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = decodetext ] && exec node "$ROOT/ui/probe/decodetext-probe.mjs"
   [ "$DESKTOP" = cardheight ] && exec node "$ROOT/ui/probe/cardheight-probe.mjs"
   [ "$DESKTOP" = contestbox ] && exec node "$ROOT/ui/probe/contestbox-probe.mjs"
+  [ "$DESKTOP" = exchfill ] && exec node "$ROOT/ui/probe/exchfill-probe.mjs"
   [ "$DESKTOP" = cardclose ] && exec node "$ROOT/ui/probe/cardclose-probe.mjs"
   [ "$DESKTOP" = openwedges ] && exec node "$ROOT/ui/probe/openwedges-probe.mjs"
   [ "$DESKTOP" = logmove ] && exec node "$ROOT/ui/probe/logmove-probe.mjs"

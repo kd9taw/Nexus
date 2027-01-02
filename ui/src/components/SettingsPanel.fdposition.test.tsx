@@ -363,6 +363,35 @@ describe('the club section says where the club link stands', () => {
     expect(screen.getByText(/^Nothing is listening there: check that Nexus on that laptop has Host a club event on/)).toBeTruthy()
   })
 
+  // The open form takes what the press wrote: the boxes show it, and a later Save does not send the
+  // older class back.
+  it('on another class than the club, one press takes the club’s, and the boxes follow', async () => {
+    api.get('getSettings').mockImplementation(() =>
+      Promise.resolve(
+        settingsFixture({
+          fdEvent: 'wfd',
+          fdClass: '1H',
+          fdSection: 'WI',
+          fdJoinAddr: '192.168.1.10',
+          fdPositionName: 'CW tent',
+        }),
+      ),
+    )
+    api.get('contestIMoved').mockImplementation(() => Promise.resolve({}))
+    const onSaved = vi.fn()
+    renderPanel({ ...LINK, state: 'joined', why: undefined, otherExchange: { club: '3O IL', mine: '1H WI', logged: 0 } }, onSaved)
+    await openContesting()
+    expect(await screen.findByText(/The club is 3O IL, this computer is set to 1H WI\./)).toBeTruthy()
+    const classBox = await findBox('WFD Class and Category')
+    expect(classBox.value).toBe('1H')
+    expect(api.get('contestIMoved')).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Use 3O IL' }))
+    await waitFor(() => expect(classBox.value).toBe('3O'))
+    expect(api.get('contestIMoved').mock.calls).toEqual([[[['CLASS', '3O'], ['SECTION', 'IL']]]])
+    expect(onSaved).toHaveBeenCalledTimes(1)
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+  })
+
   it("gives the host the addresses a joining laptop types", async () => {
     api.get('getSettings').mockImplementation(() =>
       Promise.resolve(settingsFixture({ fdHostEnable: true, fdPositionName: 'HQ' })),
