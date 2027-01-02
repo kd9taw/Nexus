@@ -337,8 +337,9 @@ all the time with a radio that does not report its mode, Nexus checks LSB as wel
 With OmniRig that depends on the rig file: some do not read the mode, and Nexus's own last command does
 not count as the radio's answer. Nexus also checks both sides in a split, while the second receiver of a
 radio is selected, and when the radio leaves the question for its mode unanswered, until it answers again.
-Before PTT and before Tune, Nexus sets the radio to USB once more; if the radio refuses, both sides are
-checked before it transmits. If the radio stands on
+Before PTT and before Tune, Nexus sets the radio to USB once more; if the radio says that it refuses,
+both sides are checked before it transmits. Hamlib does not pass a refusal on: after turning the radio
+to LSB by hand, wait a few seconds before you transmit. If the radio stands on
 LSB, Nexus checks that side, on every band: PTT is refused near the lower edge of your segment, and
 everywhere on 60 m, where the US allows only USB.
 
