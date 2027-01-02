@@ -1316,7 +1316,7 @@ pub(crate) fn run(mut question: Question) {
             return;
         }
     };
-    app.run(move |_, event| {
+    app.run(move |handle, event| {
         if let tauri::RunEvent::Exit = event {
             // What is still in the sockets is kept before they close.
             stop.store(true, Ordering::SeqCst);
@@ -1324,6 +1324,7 @@ pub(crate) fn run(mut question: Question) {
                 let _ = thread.join();
             }
         }
+        crate::appimage_restart::follow(handle, &event);
     });
 }
 
