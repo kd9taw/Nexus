@@ -155,6 +155,64 @@ fn a_radio_that_is_not_on_usb_opens_nothing() {
     }
 }
 
+/// ⛔ A mode the radio did not say itself opens nothing either, and the list follows: answered from
+/// memory, left unanswered or refused, and after a change to another radio. The radio's next word counts
+/// again. Every other voice is judged as before.
+#[test]
+fn a_mode_the_radio_did_not_say_opens_nothing() {
+    let two_radios = |e: &mut Engine| {
+        let id = e.add_radio();
+        e.set_active_radio(id);
+        assert_eq!(e.settings.active_radio, id, "premise");
+    };
+    let ways: [(&str, fn(&mut Engine)); 2] = [
+        ("not said", Engine::mark_rig_mode_unread),
+        ("another radio", two_radios),
+    ];
+    for (what, way) in ways {
+        for (dial, band) in [(3.800, "80m"), (7.175, "40m")] {
+            let mut e = on("general", dial, "PKTUSB");
+            assert!(
+                e.freedv_license_allows() && e.radev2_licensed(dial),
+                "control"
+            );
+            way(&mut e);
+            e.settings.dial_mhz = dial;
+            e.settings.band = band.into();
+            let word = e.gate_rig_mode.clone();
+            assert_eq!(
+                word.as_deref(),
+                Some("PKTUSB"),
+                "{what}: the reading stands"
+            );
+            assert!(e.freedv_transmits(), "{what}: premise");
+            assert!(!e.freedv_license_allows(), "{what} {dial}");
+            assert!(!e.tune_allowed(), "{what} {dial}: Tune");
+            assert!(!e.radev2_licensed(dial), "{what} {dial}: the list");
+            e.observe_rig_mode("PKTUSB".into());
+            assert!(e.freedv_license_allows(), "{what} {dial}: it has answered");
+            assert!(e.radev2_licensed(dial), "{what} {dial}: and the list");
+        }
+    }
+    for pick in [Some("USB"), Some("LSB"), None] {
+        for dial in [3.800, 3.805, 14.240] {
+            let mut e = on("general", dial, "USB");
+            e.request_sideband_override(pick);
+            e.observe_rig_mode("USB".into());
+            let judged = |e: &Engine| {
+                (
+                    e.tx_allowed(),
+                    e.tune_allowed(),
+                    e.outside_key_passband_allowed(),
+                )
+            };
+            let before = judged(&e);
+            e.mark_rig_mode_unread();
+            assert_eq!(judged(&e), before, "{dial} {pick:?}");
+        }
+    }
+}
+
 /// ⛔ The radio answers for the receiver in use. Where it may transmit on another dial, its mode there
 /// is not known.
 #[test]

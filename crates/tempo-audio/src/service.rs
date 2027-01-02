@@ -238,6 +238,11 @@ impl CatDaemon {
     fn ptt_is_from_before(&self) -> bool {
         self.omni().is_some_and(|d| d.ptt_unread()) || self.native().is_some_and(|d| d.ptt_unread())
     }
+    /// The same for the last mode read. (Flex and TCI radios answer with no mode where they have none.)
+    fn mode_is_from_before(&self) -> bool {
+        self.omni().is_some_and(|d| d.mode_unread())
+            || self.native().is_some_and(|d| d.mode_unread())
+    }
     /// What Nexus's own client (the Flex client or the TCI client) said about the transmitter, once
     /// its session has ended: the latest alarm, read up to the session's last event.
     fn client_alarm(&self) -> Option<String> {
@@ -12783,6 +12788,17 @@ impl RadioLoop {
         // latch stays open so a later tick with a derived policy still fires this once.)
     }
 
+    /// ⛔ RADEV2's mode was written before a key ([`Self::ensure_commanded`]). Where the radio did not
+    /// take it, what it read before no longer says which side it sends on, so the license goes by both:
+    /// does it keep that key off the air?
+    fn radev2_mode_shuts_out(&self, engine: &Mutex<Engine>) -> bool {
+        self.mode_adopted_unwritten && {
+            let mut eng = engine_lock(engine);
+            eng.mark_rig_mode_unread();
+            !eng.freedv_license_allows()
+        }
+    }
+
     /// May the loop START a transmission on the active `rig` this tick?
     ///
     /// `false` in the two windows where the `Rig` handle the loop is holding is NOT the
@@ -19233,6 +19249,9 @@ impl RadioLoop {
                             // One `m` read gives BOTH the mode (mirror) and the RX passband width.
                             let remote_mode = self.remote_read(engine);
                             let (m, pb) = rig.read_mode_passband();
+                            let unread = m.is_none()
+                                || (self.rigctld_proc.as_ref())
+                                    .is_some_and(CatDaemon::mode_is_from_before);
                             self.levels_mode_read(m.as_deref());
                             if !rig.keyed {
                                 self.judge_data_word(rig.mode_writes, now, m.as_deref());
@@ -19254,6 +19273,9 @@ impl RadioLoop {
                                 eng.remote_observe_mode(remote_mode.as_ref(), m.as_deref());
                                 if let Some(ref mm) = m {
                                     eng.observe_rig_mode(mm.clone());
+                                }
+                                if unread {
+                                    eng.mark_rig_mode_unread();
                                 }
                                 match native_pb {
                                     Some(FilterWidthReading::Width(w)) => {
@@ -23804,6 +23826,8 @@ impl RadioLoop {
                         self.mode_adopted_unwritten |= self.freedv_over.is_some()
                             && now - self.freedv_mode_at > FREEDV_MODE_STANDS_MS;
                         self.ensure_commanded(rig); // read-only launch: assert before key
+                        let shut_out =
+                            self.freedv_over.is_some() && self.radev2_mode_shuts_out(engine);
                         self.publish_tx_intent_now(); // before keying — the fail-safe must know
 
                         // On the DAX hold the one key is marked as carrying Nexus's audio, which
@@ -23811,12 +23835,15 @@ impl RadioLoop {
                         // flipping the radio back to its mic between the look above and the key
                         // must not put the room on the air.
                         // Rig split readied before the client is borrowed for the key.
-                        let split = self.split_ready_for_key(
-                            engine,
-                            rig,
-                            "computer microphone",
-                            KeyAsked::PcMic,
-                        );
+                        let split = match shut_out {
+                            true => Err(KeyUp::Refused(LET_GO.to_string())),
+                            false => self.split_ready_for_key(
+                                engine,
+                                rig,
+                                "computer microphone",
+                                KeyAsked::PcMic,
+                            ),
+                        };
                         let sent = self.key_moment(now, tick_mono);
                         let marked = hold.and(self.rigctld_proc.as_ref().and_then(CatDaemon::flex));
                         if let Some(d) = marked {
@@ -25636,6 +25663,7 @@ impl RadioLoop {
                     None => crate::tci::TuneDrive::AtMost(pct(cap)),
                 }
             });
+            let radev2 = keying && eng.freedv_transmits();
             // Drop the ENGINE lock before the CAT+audio work: a slow/wedged daemon must
             // freeze this tick, not every UI command sharing the mutex (the hang convoy).
             drop(eng);
@@ -25643,6 +25671,9 @@ impl RadioLoop {
             if keying && self.radio_left() {
                 return Ok(());
             }
+            // ⛔ In RADEV2 the mode goes out before a Tune too, as before a press of PTT: since it was
+            // last read a hand may have put the radio on LSB, where the license may not cover it.
+            self.mode_adopted_unwritten |= radev2 && !rig.keyed;
             // ⭐ ISSUE #234: HAND BACK THE LEVEL THE **RADIO** IS ON, not the last one Nexus
             // sent. The restore below is structural — forget what we commanded and let the
             // RF-power block re-command `Engine::rf_power` — and `rf_power` is the COMMANDED
@@ -25797,6 +25828,9 @@ impl RadioLoop {
                     self.rf_power_giveup = None;
                 }
                 self.ensure_commanded(rig); // read-only launch: assert before key
+                if radev2 && split_ready.is_ok() && self.radev2_mode_shuts_out(engine) {
+                    split_ready = Err(LET_GO.to_string());
+                }
                 self.publish_tx_intent_now(); // before keying — the fail-safe must already know
 
                 // PTT is asserted here, once per Tune: in WSPR it flips a compound call's

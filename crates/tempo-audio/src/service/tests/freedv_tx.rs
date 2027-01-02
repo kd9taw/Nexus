@@ -394,6 +394,9 @@ struct Panel {
     /// SPLIT put on at the radio: it transmits on VFO B, 14.241 in USB.
     split: bool,
     dial: u64,
+    /// It refuses every mode write, and it leaves the question for its mode unanswered.
+    refuses: bool,
+    silent: bool,
     /// How long the radio takes to answer one question, in ms on the scene's clock: Hamlib asks an
     /// FTDX10 three for a mode, two for a dial, one after a key and one for a meter.
     answer: u64,
@@ -424,6 +427,8 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
         keyed_in: vec![],
         split: false,
         dial: 14_236_000,
+        refuses: false,
+        silent: false,
         answer: 0,
         meters: 0,
         odd: None,
@@ -442,6 +447,8 @@ fn rigctld_with_a_panel(tick: Arc<AtomicU64>) -> (String, Wire, Arc<Mutex<Panel>
                 let word = line.split(' ').nth(1).unwrap_or_default();
                 let reply = match line.split(' ').next().unwrap_or_default() {
                     "f" => format!("{}\n", radio.dial),
+                    "m" if radio.silent => "RPRT -5\n".into(),
+                    "M" if radio.refuses => "RPRT -9\n".into(),
                     "m" => format!("{}\n2400\n", radio.mode),
                     "t" => "0\n".into(),
                     "s" if radio.split => "1\nVFOB\n".into(),
@@ -608,6 +615,264 @@ fn at_an_edge_a_press_goes_by_the_mode_the_radio_reports() {
     panel.lock().unwrap().mode = "PKTUSB".into();
     s.ticks(a_read);
     assert!(!refused(&s), "and back");
+}
+
+/// The edges of a General's segment that lie below 10 MHz, and a dial far from any.
+const EDGES: [(f64, &str); 2] = [(3.800, "80m"), (7.175, "40m")];
+const INSIDE: (f64, &str) = (14.236, "20m");
+
+/// Ticks in which the radio's mode is read at least once.
+const A_READ: usize = (4.0 * RIG_POLL_MS / 20.0) as usize + 10;
+
+/// How RADEV2 is put on the air: PTT with the computer's microphone, or Tune.
+const PRESSES: [(&str, Press); 2] = [
+    ("PTT", |e, on| e.set_ptt(on)),
+    ("Tune", |e, on| e.set_tune(on)),
+];
+type Press = fn(&mut Engine, bool);
+
+impl Scene {
+    fn refused(&self) -> bool {
+        let shown = self.eng(|e| e.snapshot().freedv_native.unwrap());
+        shown.refusal == Some(tempo_app::freedv_native::FreedvTxRefusal::Licence)
+    }
+
+    /// A General in RADEV2 on that dial, and the radio's mode read there.
+    fn general_on(&mut self, (mhz, band): (f64, &str)) {
+        self.eng(|e| {
+            e.set_license_class("general");
+            e.set_frequency(mhz, band, "USB");
+        });
+        self.ticks(2 * A_READ);
+    }
+}
+
+/// ⛔ A Tune, too, goes out on USB after a hand put the radio on LSB and Nexus has not read it yet, with
+/// a Tune power set and without.
+#[test]
+fn a_tune_right_after_a_hand_on_the_mode_goes_out_on_usb() {
+    for edge in EDGES {
+        for power in [None, Some(10)] {
+            let (mut s, panel) = Scene::with_a_panel(true);
+            s.eng(|e| {
+                let mut set = e.settings().clone();
+                set.tune_power_pct = power;
+                e.apply_settings(set);
+            });
+            s.general_on(edge);
+            panel.lock().unwrap().mode = "LSB".into();
+            s.tick();
+            assert!(!s.refused(), "{edge:?}: premise: not read yet");
+            s.eng(|e| e.set_tune(true));
+            s.ticks(30);
+            assert!(s.rig.keyed, "{edge:?} {power:?}: premise: keyed");
+            s.eng(|e| e.set_tune(false));
+            s.ticks(30);
+            assert!(!s.rig.keyed);
+            let keyed_in = &panel.lock().unwrap().keyed_in;
+            assert_eq!(*keyed_in, ["PKTUSB"], "{edge:?} {power:?}");
+        }
+    }
+}
+
+/// ⛔ Where the radio refuses RADEV2's mode, nothing says any more which side it sends on: the license is
+/// judged on both, and nothing keys at an edge. Far from one it keys, as it always did.
+#[test]
+fn a_mode_the_radio_refuses_keys_nothing_at_an_edge() {
+    for (what, press) in PRESSES {
+        for place in [EDGES[0], EDGES[1], INSIDE] {
+            let (mut s, panel) = Scene::with_a_panel(true);
+            s.general_on(place);
+            {
+                let mut radio = panel.lock().unwrap();
+                radio.mode = "LSB".into();
+                radio.refuses = true;
+            }
+            s.tick();
+            assert!(!s.refused(), "{place:?}: premise: not read yet");
+            s.eng(|e| press(e, true));
+            s.ticks(60);
+            let keyed = !panel.lock().unwrap().keyed_in.is_empty();
+            assert_eq!(keyed, place == INSIDE, "{what} {place:?}");
+        }
+    }
+}
+
+/// The same for a press that waited for its first word: the mode was taken at the press, and refused
+/// when it is written again for the key.
+#[test]
+fn a_mode_refused_when_the_press_has_waited_keys_nothing_at_an_edge() {
+    for place in [EDGES[0], INSIDE] {
+        let (mut s, panel) = Scene::with_a_panel(true);
+        s.general_on(place);
+        s.voice = 0.0;
+        s.eng(|e| e.set_ptt(true));
+        s.ticks(75);
+        assert!(
+            !s.rig.keyed && !s.refused(),
+            "premise: silence keys nothing"
+        );
+        {
+            let mut radio = panel.lock().unwrap();
+            radio.mode = "LSB".into();
+            radio.refuses = true;
+        }
+        s.voice = VOICE;
+        s.ticks(30);
+        let keyed = !panel.lock().unwrap().keyed_in.is_empty();
+        assert_eq!(keyed, place == INSIDE, "{place:?}");
+    }
+}
+
+/// A radio that leaves the question for its mode unanswered has not said that it is still on USB.
+#[test]
+fn a_mode_read_without_an_answer_closes_the_edge_until_the_next() {
+    let (mut s, panel) = Scene::with_a_panel(true);
+    s.general_on(EDGES[0]);
+    assert!(!s.refused(), "it is on USB");
+    panel.lock().unwrap().silent = true;
+    s.ticks(A_READ);
+    assert!(s.refused(), "it does not say");
+    panel.lock().unwrap().silent = false;
+    s.ticks(A_READ);
+    assert!(!s.refused(), "and back");
+}
+
+/// A radio behind OmniRig: what the rig file can do with its mode, and what it was keyed in.
+struct Omni {
+    mode: Mutex<crate::omnirig::OmniMode>,
+    dial: AtomicU64,
+    reads: bool,
+    writes: bool,
+    keyed: Mutex<bool>,
+    keyed_in: Mutex<Vec<crate::omnirig::OmniMode>>,
+}
+
+struct OmniClient(Arc<Omni>);
+
+impl crate::omnirig::OmniRigClient for OmniClient {
+    fn status(&self) -> Result<(crate::omnirig::OmniStatus, String), crate::omnirig::OmniError> {
+        Ok((crate::omnirig::OmniStatus::Online, String::new()))
+    }
+    fn freq_hz(&self) -> Result<u64, crate::omnirig::OmniError> {
+        Ok(self.0.dial.load(SeqCst))
+    }
+    fn set_freq_hz(&self, hz: u64) -> Result<(), crate::omnirig::OmniError> {
+        self.0.dial.store(hz, SeqCst);
+        Ok(())
+    }
+    fn mode(&self) -> Result<Option<crate::omnirig::OmniMode>, crate::omnirig::OmniError> {
+        Ok(self.0.reads.then(|| *self.0.mode.lock().unwrap()))
+    }
+    /// OmniRig drops a write its rig file has no command for, and says nothing.
+    fn set_mode(&self, m: crate::omnirig::OmniMode) -> Result<(), crate::omnirig::OmniError> {
+        if self.0.writes {
+            *self.0.mode.lock().unwrap() = m;
+        }
+        Ok(())
+    }
+    fn ptt(&self) -> Result<bool, crate::omnirig::OmniError> {
+        Ok(*self.0.keyed.lock().unwrap())
+    }
+    fn set_ptt(&self, on: bool) -> Result<(), crate::omnirig::OmniError> {
+        if on && !std::mem::replace(&mut *self.0.keyed.lock().unwrap(), on) {
+            let mode = *self.0.mode.lock().unwrap();
+            self.0.keyed_in.lock().unwrap().push(mode);
+        }
+        *self.0.keyed.lock().unwrap() = on;
+        Ok(())
+    }
+    fn split(&self) -> Result<bool, crate::omnirig::OmniError> {
+        Ok(false)
+    }
+    fn set_split(&self, _: bool) -> Result<(), crate::omnirig::OmniError> {
+        Ok(())
+    }
+}
+
+/// ⛔ OmniRig answers for a radio whose rig file reads no mode with the last one Nexus sent, or "USB".
+/// That is not the radio's word: a General's edge stays closed there, whatever the radio is in, for good.
+/// Away from an edge nothing changes, and with a file that reads the mode the edge opens.
+#[test]
+fn an_omnirig_file_that_reads_no_mode_opens_no_edge() {
+    use crate::omnirig::{OmniDaemon, OmniMode, OmniRigClient, RigSlot};
+    let mut wrong = String::new();
+    for (reads, writes) in [(true, true), (false, true), (false, false)] {
+        for (what, press) in PRESSES {
+            for place in [EDGES[0], EDGES[1], INSIDE] {
+                let scene = format!("reads {reads}, writes {writes}, {what}, {place:?}");
+                let radio = Arc::new(Omni {
+                    mode: Mutex::new(OmniMode::SsbU),
+                    dial: AtomicU64::new(14_236_000),
+                    reads,
+                    writes,
+                    keyed: Mutex::new(false),
+                    keyed_in: Mutex::new(vec![]),
+                });
+                let client = OmniClient(radio.clone());
+                let daemon = OmniDaemon::start_with(
+                    Box::new(move || Ok(Box::new(client) as Box<dyn OmniRigClient>)),
+                    RigSlot::Rig1,
+                    0,
+                )
+                .unwrap();
+                let mut s = Scene::new(Key::Accepts);
+                s.eng(|e| {
+                    let mut set = e.settings().clone();
+                    set.pc_mic = true;
+                    e.apply_settings(set);
+                });
+                s.rig = Rig::rigctld(&format!("127.0.0.1:{}", daemon.local_addr().port()));
+                s.state.rigctld_proc = Some(CatDaemon::Omni(daemon));
+                s.state.last_mode.clear();
+                s.general_on(place);
+                let dial = (place.0 * 1e6_f64).round() as u64;
+                assert_eq!(radio.dial.load(SeqCst), dial, "{scene}: premise");
+                let open = !s.refused();
+                if open != (reads || place == INSIDE) {
+                    wrong += &format!("{scene}: with the radio on USB, open {open}\n");
+                }
+                // The operator's hand, and long enough for every read after it.
+                *radio.mode.lock().unwrap() = OmniMode::SsbL;
+                s.ticks(2 * A_READ);
+                let open = !s.refused();
+                s.eng(|e| press(e, true));
+                s.ticks(60);
+                let keyed_in = radio.keyed_in.lock().unwrap().clone();
+                if (open, !keyed_in.is_empty()) != (place == INSIDE, place == INSIDE) {
+                    wrong += &format!("{scene}: on LSB, open {open}, keyed in {keyed_in:?}\n");
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// Nexus's own Icom link answers a mode read the radio left unanswered with the mode of before. That is
+/// not the radio's word either, until the radio answers again.
+#[test]
+fn an_icom_that_leaves_its_mode_unanswered_closes_the_edge_until_it_answers() {
+    let (daemon, rig, regs) = civ_daemon_rig_at(0x94, crate::civ::commands::IcomModel::Ic7300);
+    let mut s = Scene::new(Key::Accepts);
+    s.rig = rig;
+    s.state.rigctld_proc = Some(CatDaemon::Native(daemon));
+    s.state.last_mode.clear();
+    s.state.rx_ranges_probed = true;
+    s.state.tuner_probed = true;
+    // A poll's reads are on a real clock here, and the mode may wait for a later one.
+    let reaches = |s: &mut Scene, refused: bool| {
+        (0..20).any(|_| {
+            s.ticks(A_READ);
+            s.refused() == refused
+        })
+    };
+    s.general_on(EDGES[0]);
+    assert!(reaches(&mut s, false), "it is on USB");
+    assert_eq!(regs.lock().unwrap().main_hz, 3_800_000, "premise");
+    regs.lock().unwrap().drop_mode_reads = u32::MAX;
+    assert!(reaches(&mut s, true), "it does not say");
+    regs.lock().unwrap().drop_mode_reads = 0;
+    assert!(reaches(&mut s, false), "and back");
 }
 
 /// Plain voice from the computer microphone: a mode picked at the radio stands, as it always did.

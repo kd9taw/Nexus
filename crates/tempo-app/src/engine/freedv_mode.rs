@@ -175,11 +175,13 @@ impl Engine {
     ///
     /// Never Nexus's own word: a radio that stands on LSB sends below the dial, whatever it was told.
     /// `None`, and the check is that of every other voice: outside RADEV2, while the radio has not
-    /// said its mode since Nexus last set it, where it names no single side, and where it may transmit
+    /// said its mode since Nexus last set it, where the mode read is not its own word
+    /// ([`Engine::mark_rig_mode_unread`]), where it names no single side, and where it may transmit
     /// on another dial (a split, its other receiver), whose mode it does not say.
     pub(super) fn radev2_side_read(&self) -> Option<bool> {
         let said = self.freedv_transmits()
             && self.rig_mode.is_some()
+            && !self.rig_mode_unread
             && matches!(self.tx_freq_verdict(), TxFreqVerdict::Simplex(_))
             && self.other_dials().is_empty();
         match self.readback_emission() {
@@ -193,7 +195,8 @@ impl Engine {
     /// the gate checks the band's own side too, and so does this.
     /// A Novice and a Technician are held to analog voice on 10 m.
     pub(super) fn radev2_licensed(&self, mhz: f64) -> bool {
-        let lsb_too = self.gate_rig_mode.is_none() && phone_is_lsb(mhz);
+        let says = self.gate_rig_mode.is_some() && !self.rig_mode_unread;
+        let lsb_too = !says && phone_is_lsb(mhz);
         (!lsb_too || self.phone_emission_allowed(mhz, "LSB"))
             && self.phone_emission_allowed(mhz, "USB")
             && !crate::privileges::cw_and_ssb_voice_only(self.settings.license_class, mhz)

@@ -333,8 +333,12 @@ the edge. On 80 m, tune a little higher, to 3.803 or above, with a station you h
 3.800 and from 7.175 up, 3.800 itself included. An Advanced gains the 3 kHz above 3.700 and 7.125, an
 Extra those above 3.600 and 7.125, and all three those above 1.800. For this your radio has to tell Nexus
 over CAT that it is on USB. Until it has, for up to about 3 seconds after each change of frequency in Nexus, and
-all the time with a radio that does not report its mode, Nexus checks LSB as well, as it does in USB. It
-also does so in a split and while the second receiver of a radio is selected. If the radio stands on
+all the time with a radio that does not report its mode, Nexus checks LSB as well, as it does in USB.
+With OmniRig that depends on the rig file: some do not read the mode, and Nexus's own last command does
+not count as the radio's answer. Nexus also checks both sides in a split, while the second receiver of a
+radio is selected, and when the radio leaves the question for its mode unanswered, until it answers again.
+Before PTT and before Tune, Nexus sets the radio to USB once more; if the radio refuses, both sides are
+checked before it transmits. If the radio stands on
 LSB, Nexus checks that side, on every band: PTT is refused near the lower edge of your segment, and
 everywhere on 60 m, where the US allows only USB.
 

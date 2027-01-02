@@ -95,7 +95,7 @@ impl Engine {
     /// The licence and the connection for a FreeDV over: Phone's answer, but not where the class is
     /// held to CW and single-sideband voice (a Novice or a Technician from 28.3 to 28.5 MHz). It is
     /// voice in digital form, which is no more allowed there than a picture.
-    pub(super) fn freedv_license_allows(&self) -> bool {
+    pub fn freedv_license_allows(&self) -> bool {
         self.tx_allowed_but_for_freedv() && self.sstv_picture_allowed()
     }
 

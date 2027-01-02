@@ -317,7 +317,8 @@ fn whatever_the_program_does_only_tune_goes_out() {
 }
 
 /// ⛔ The radio's settings and the other locks, line for line on the wire: an evening with FreeDV in
-/// it is the evening with USB in its place. A Tune, let go or stopped, then another mode and PTT.
+/// it is the evening with USB in its place. A Tune, let go or stopped, then another mode and PTT. Only
+/// the mode goes out once more before the Tune.
 #[test]
 fn a_tune_and_the_way_out_send_what_usb_sends() {
     let sets: [(&str, u64, Do); 6] = [
@@ -405,11 +406,25 @@ fn a_tune_and_the_way_out_send_what_usb_sends() {
                     .map(|(t, l)| format!("{}@{t}", l.replace("M PKTUSB", "M USB")))
                     .collect()
             };
-            let (a, b) = (sent(&usb), sent(&fdv));
+            let (a, mut b) = (sent(&usb), sent(&fdv));
+            let tune = fdv.key(1_800.0, 2_600.0);
+            // ⛔ THE MODE BEFORE A TUNE, the one exception: RADEV2 writes the mode it is in again, once, on
+            // the Tune's own tick and before its key, for a hand may have moved it since it was read.
+            if data && tune {
+                let is_mode = |l: &String| l.starts_with("M ");
+                let word = |l: &String| l.split('@').next().unwrap().to_string();
+                let key = b.iter().position(|l| l == "T 1@1800").expect("its key");
+                let at = b[..key].iter().rposition(is_mode).expect("its mode");
+                let (again, last) = (&b[at], b[..at].iter().rfind(|l| is_mode(l)));
+                if again.ends_with("@1800") && last.map(word) == Some(word(again)) {
+                    b.remove(at);
+                } else {
+                    wrong += &format!("{set_name}, {way_name}: no mode before the Tune\n");
+                }
+            }
             if a != b {
                 wrong += &format!("{set_name}, {way_name}:\n  USB {a:?}\n  FreeDV {b:?}\n");
             }
-            let tune = fdv.key(1_800.0, 2_600.0);
             tuned += u32::from(tune);
             spoke += u32::from(fdv.key(3_600.0, 4_200.0));
             if tune && fdv.up(2_600.0).is_none_or(|t| t > 2_660.0) {
