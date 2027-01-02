@@ -1527,7 +1527,8 @@ pub(super) mod tests {
     /// What a test does the moment before a rewrite of `path` renames its new file over the old
     /// — where another machine's write can still land. One per path, so tests running beside
     /// each other never see each other's.
-    pub(super) static BEFORE_RENAME: Mutex<Vec<(PathBuf, Hook)>> = Mutex::new(Vec::new());
+    pub(in crate::logbook) static BEFORE_RENAME: Mutex<Vec<(PathBuf, Hook)>> =
+        Mutex::new(Vec::new());
     /// The same between the lane's look at the folder and its append.
     pub(super) static BEFORE_APPEND: Mutex<Vec<(PathBuf, Hook)>> = Mutex::new(Vec::new());
     /// The same once everything owed is written, before the file is read back.
