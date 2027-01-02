@@ -66,6 +66,14 @@ describe('the band ladder', () => {
     expect(container.querySelector(".ladder-note")!.textContent).toContain("no tropo forecast")
   })
 
+  it('a shower near its peak is named on the bands meteors carry, and the answer stays what was heard', () => {
+    at()
+    const shower = ctx({ prop: prop({ shower: 'Geminids' }) })
+    const { container } = render(<BandLadderPane ctx={shower} />)
+    expect(['10m', '6m', '2m', '70cm'].map((b) => cells(container, b)[4])).toEqual(['—', 'Geminids peak', 'Geminids peak', '—'])
+    expect(ladderAnswer(shower)).toBe('No opening is being heard on 10m, 6m, 2m or 70cm right now.')
+  })
+
   it('a station south of the equator is told its own season', () => {
     at() // 25 November
     const { container } = render(<BandLadderPane ctx={ctx({ myGrid: 'QF56' })} />)

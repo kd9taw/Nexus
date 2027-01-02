@@ -13697,8 +13697,9 @@ async fn get_path_regions(
 }
 
 /// The band advice of a served snapshot (fresh, or cached at any age), made for `now`: the
-/// advisor, the best band per region, the banners and the worldwide ranking, from the windows
-/// `get_propagation` gathered and from `wx`, the Kp and X-ray that may speak for now.
+/// shower near its peak, the advisor, the best band per region, the banners and the worldwide
+/// ranking, from the windows `get_propagation` gathered and from `wx`, the Kp and X-ray that may
+/// speak for now.
 fn advise_for_now(
     snap: &mut propagation::PropagationSnapshot,
     call: &str,
@@ -13708,6 +13709,8 @@ fn advise_for_now(
     wide: &[propagation::PathSpot],
     wx: &propagation::SpaceWx,
 ) {
+    // The band ladder names the shower of the hour it is read in, not of the fetch.
+    snap.shower = propagation::meteor::shower_near_peak(now);
     // Rebuild the band advisor on the ANCHORED (operator-reachable) window — "best
     // band FOR YOU", reflecting activity AROUND the operator, NOT the busiest band
     // worldwide. Rebuild whenever we have any anchored evidence (own-call MQTT,
@@ -13815,6 +13818,23 @@ mod served_advisory_tests {
             snap.advisory.bands.len(),
             propagation::model::Band::ALL.len()
         );
+    }
+
+    /// The shower is the one of the hour the snapshot is served in, not of the fetch: the Geminids
+    /// of 2027 (peak 14 December about 20 UTC) start to be named while a cached snapshot is served,
+    /// and stop.
+    #[test]
+    fn a_cached_snapshot_names_the_shower_of_now() {
+        let wx = propagation::SpaceWx::default();
+        let noon = 1_829_304_000; // 2027-12-20 12:00 UTC
+        let mut snap = cached(FETCHED);
+        for (days_before, name) in [(6, Some("Geminids")), (5, Some("Geminids")), (0, None)] {
+            let now = noon - days_before * 86_400;
+            advise_for_now(&mut snap, "KD9TAW", "EN52", now, &[], &[], &wx);
+            assert_eq!(snap.shower, name, "{days_before}");
+            let sent = serde_json::to_value(&snap).unwrap();
+            assert_eq!(sent.get("shower").and_then(|s| s.as_str()), name);
+        }
     }
 
     /// What a band nobody heard may not say once the model is gone: the model's reason ("open

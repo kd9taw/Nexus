@@ -12,8 +12,9 @@
 //         `isEsSeason`), never an opening;
 //       - F2: the band model's own word for the band (open or marginal, said as the model's), or no;
 //       - aurora: the measured Kp, when it is a fresh reading: possible from Kp 5, unlikely under it;
-//       - meteor scatter: a shower within a day of its yearly peak, by name, else the random meteors that
-//         are there every morning;
+//       - meteor scatter: the big shower near its peak, by the name the station gives it
+//         (`PropagationSnapshot.shower`, the one Best times names), else the random meteors that are there
+//         every morning. The ladder holds no shower dates of its own;
 //       - tropo: NO DATA. Nexus has no tropo forecast, so without a measured opening it says so.
 //   · A WAY A BAND DOES NOT OPEN BY IS MARKED NOT APPLICABLE, not "no": Es does not reach 70 cm, F2 does not
 //     reach 2 m, tropo and aurora are not how 10 m opens.
@@ -39,7 +40,7 @@ export type Rung =
   | { kind: 'offSeason' }
   /** The measured Kp, and whether it is high enough for aurora. */
   | { kind: 'kp'; likely: boolean; kp: number }
-  /** A meteor shower at its yearly peak. */
+  /** A big meteor shower near its peak. */
   | { kind: 'shower'; name: string }
   /** The random meteors of every day. */
   | { kind: 'random' }
@@ -64,30 +65,6 @@ const MODE: Record<LadderWay, string> = { es: 'Sporadic-E', f2: 'F2', tropo: 'Tr
 /** Kp from which an auroral opening on 6 m and 2 m is worth a look. */
 const AURORA_KP = 5
 
-/** The major showers and their yearly peaks (month 1-12, day), UTC. The peak moves a day either way from
- *  year to year, so a shower is named within a day of it. Names are the showers' own. */
-const SHOWERS: readonly [string, number, number][] = [
-  ['Quadrantids', 1, 3],
-  ['Lyrids', 4, 22],
-  ['Eta Aquariids', 5, 6],
-  ['Perseids', 8, 12],
-  ['Orionids', 10, 21],
-  ['Leonids', 11, 17],
-  ['Geminids', 12, 14],
-  ['Ursids', 12, 22],
-]
-const DAY_MS = 86_400_000
-
-/** The shower within a day of its yearly peak at `nowMs`, or null. */
-export function showerOn(nowMs: number): string | null {
-  const year = new Date(nowMs).getUTCFullYear()
-  for (const [name, month, day] of SHOWERS) {
-    // The peak day's noon, this year and the years beside it (a peak in early January is near late December).
-    for (const y of [year - 1, year, year + 1]) if (Math.abs(nowMs - Date.UTC(y, month - 1, day, 12)) <= 1.5 * DAY_MS) return name
-  }
-  return null
-}
-
 function rung(prop: PropagationSnapshot, band: LadderBand, way: LadderWay, nowMs: number, myGrid: string): Rung {
   if (!APPLIES[band].includes(way)) return { kind: 'na' }
   const heard = prop.openings.find((o) => o.band === band && o.mode === MODE[way] && o.standing !== 'quiet')
@@ -108,10 +85,8 @@ function rung(prop: PropagationSnapshot, band: LadderBand, way: LadderWay, nowMs
       const w = prop.spaceWx
       return w && wxUsable(w, 'kp', nowMs) ? { kind: 'kp', likely: w.kp >= AURORA_KP, kp: Math.round(w.kp) } : { kind: 'noData' }
     }
-    case 'meteors': {
-      const name = showerOn(nowMs)
-      return name ? { kind: 'shower', name } : { kind: 'random' }
-    }
+    case 'meteors':
+      return prop.shower ? { kind: 'shower', name: prop.shower } : { kind: 'random' }
   }
 }
 

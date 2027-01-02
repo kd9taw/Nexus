@@ -161,6 +161,11 @@ pub struct PropagationSnapshot {
     /// with no grid set.
     #[serde(default)]
     pub heard_near: crate::heardnear::HeardNearList,
+    /// The big meteor shower near its peak now, by name
+    /// ([`crate::meteor::shower_near_peak`]), as Best times names it. Filled by the command layer
+    /// at every poll: a cached snapshot is served long after the hour it was fetched in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shower: Option<&'static str>,
 }
 
 /// Ties the three pillars to one operator identity.
@@ -254,6 +259,7 @@ impl PropagationEngine {
             best_to_region: Vec::new(), // command layer fills from the anchored window
             region_band: Vec::new(),    // command layer fills from the anchored window
             heard_near: Default::default(), // command layer fills from the merged window
+            shower: None,               // command layer fills for the time of the poll
         }
     }
 
