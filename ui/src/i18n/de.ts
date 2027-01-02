@@ -5506,6 +5506,7 @@ export const DE: PartialCatalog = {
   "map.legend.zoneMode": "Zone/Mode",
   "map.legend.confirm": "Bestätigung",
   "map.legend.worked": "gearbeitet",
+  "map.legend.heard": "gehört",
   "map.legend.txPath": "hat Sie gehört",
   "map.legend.reach": "Reichweite, modelliert: erster Sprung",
   "map.legend.skip": "tote Zone",

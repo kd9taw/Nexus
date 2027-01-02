@@ -5108,6 +5108,7 @@ export const ZH_HANT: PartialCatalog = {
   "map.legend.zoneMode": "分區/模式",
   "map.legend.confirm": "已確認",
   "map.legend.worked": "已通聯",
+  "map.legend.heard": "已聽到",
   "map.legend.txPath": "對方聽到你",
   "map.legend.reach": "可達範圍（模型）：第一跳",
   "map.legend.skip": "跳越區",

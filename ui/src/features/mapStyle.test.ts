@@ -46,7 +46,12 @@ import {
   saveMapStyle,
   useMapStyle,
 } from './mapStyle'
-import { BAND_COLOR, GETTING_OUT, GREYLINE_INK, NIGHT_INK, PATH_RX, needColor, nightShadeFor } from '../components/MapView'
+import { BAND_COLOR, GETTING_OUT, GREYLINE_INK, MARKER_HALO, NIGHT_INK, NIGHT_LINES, PATH_RX, nightShadeFor } from '../components/MapView'
+import { terminator } from '../mapGeo'
+import { DEFAULT_LAYERS } from './mapLayerTable'
+import { AURORA_LIGHT } from './flatLight'
+import { auroraLightInks } from '../alertColors'
+import { HEARD_ON_LIGHT, needColor } from './mapMarks'
 import type { NeedTag } from '../types'
 
 beforeEach(() => localStorage.clear())
@@ -172,7 +177,7 @@ describe('precedence: a pinned style wins; no pick is Auto, and Auto follows the
 // theme's own map. The operator's report: a beam map "way too dark", a contest map dark in daylight.
 describe('in every style the daylight side is the lighter one, and land stands off sea on both sides', () => {
   const lum = (hex: string) => luminance(parseHex(hex)!)
-  /** A ground after the night shading's three stacked caps (MapView draws each at the shade's alpha). */
+  /** A ground under three of the night shading's four stacked caps (MapView draws each at the shade's alpha). */
   const night = (hex: string, land: string): Rgb => {
     const shade = nightShadeFor(land)
     const ink = shade.ink.match(/\d+/g)!.map(Number)
@@ -261,11 +266,13 @@ const rgbOf = (c: string): Rgb => {
 const GROUNDS = (p: Readonly<Record<MapToken, string>>) =>
   (['--map-land', '--map-land-globe', '--map-ocean', '--map-ocean-lit'] as const).map((t) => [t, hex(p[t])] as const)
 /** The night side as the map shades it over `c` on the map `p` (MapView `nightShadeFor`): its ink at
- *  `caps` stacked twilight caps (three at the core, astronomical night; one at the civil-twilight edge). */
+ *  `caps` stacked twilight caps (one at the civil-twilight edge, three in astronomical twilight, all four, `CAPS`, in full night). */
 function night(c: Rgb, p: Readonly<Record<MapToken, string>> = DUSK_MAP, caps = 3): Rgb {
   const shade = nightShadeFor(p['--map-land'])
   return over(c, rgbOf(shade.ink), 1 - (1 - shade.alpha) ** caps)
 }
+/** How many of them lie on each other in full night, as the map draws them. */
+const CAPS = terminator(0).caps.length
 /** OKLab lightness: the perceptual step. WCAG's ratio adds a 0.05 flare to both sides, so it calls two
  *  near-blacks the same however far apart they look; the night side is judged by its lightness step. */
 const okL = (c: Rgb) => oklab(c)[0]
@@ -406,6 +413,35 @@ describe('the night side shows on a dark map, and everything over it still reads
     }
   })
 
+  it.each(DUSK_MAPS)('%s: laid once more over the shading, a coast stands off the night land and sea by 2 : 1, and is never lighter than by day', (_n, p) => {
+    const line = (bg: Rgb, a: number) => over(bg, hex(p['--map-coast']), DEFAULT_LAYERS.coast.opacity * a)
+    for (const [g, bg] of GROUNDS(p))
+      for (let caps = 1; caps <= CAPS; caps++) {
+        const dark = night(bg, p, caps)
+        const was = night(line(bg, 1), p, caps)
+        const now = over(was, hex(p['--map-coast']), DEFAULT_LAYERS.coast.opacity * NIGHT_LINES)
+        expect(contrast(now, dark), `${g}, ${caps} caps`).toBeGreaterThanOrEqual(2)
+        expect(luminance(now), `${g}, ${caps} caps`).toBeLessThanOrEqual(luminance(line(bg, 1)) + 1e-3)
+        if (caps === CAPS) expect(contrast(was, dark), `CONTROL: ${g} without it`).toBeLessThan(1.5)
+      }
+  })
+
+  it.each([['atlas', STANDARD_MAP] as const, ...DUSK_MAPS])('%s: the aurora’s light is there to see where its chance is full, in any storm, by day and by night', (name, p) => {
+    const pale = name === 'atlas'
+    for (const [g, bg] of GROUNDS(p))
+      for (const storm of [0, 2, 3, 4])
+        for (const caps of [0, CAPS]) {
+          const ground = caps ? night(bg, p, caps) : bg
+          const { low } = auroraLightInks(storm, pale)
+          const lit = over(ground, low, AURORA_LIGHT[pale ? 'pale' : 'dark'] * DEFAULT_LAYERS.aurora.opacity)
+          const apart = Math.hypot(...oklab(lit).map((v, i) => v - oklab(ground)[i]))
+          expect(apart, `G${storm} on ${g}, ${caps} caps`).toBeGreaterThan(0.12) // 0.02 is just seen side by side
+          if (pale && !caps && storm === 0) expect(contrast(lit, ground), g).toBeGreaterThan(1.45)
+        }
+    // CONTROL: the curtains' own green on a light sea.
+    if (pale) expect(contrast(over(hex(p['--map-ocean']), auroraLightInks(0, false).low, AURORA_LIGHT.pale * 0.85), hex(p['--map-ocean']))).toBeLessThan(1.15)
+  })
+
   it.each(DUSK_MAPS)('%s: the greyline line, the arcs, the band and need colours read on the night side', (_n, p) => {
     const needs: NeedTag[] = ['NewEntity', 'NewIota', 'NewZone', 'NewBand', 'NewMode', 'Confirm']
     const fixed: Record<string, string> = { GETTING_OUT, PATH_RX, ...BAND_COLOR }
@@ -420,6 +456,38 @@ describe('the night side shows on a dark map, and everything over it still reads
       }
     }
     expect(faults).toEqual([])
+  })
+
+  it('the pale "heard" ink reads on Dusk and Night, by day and by night in every mode', () => {
+    const faults: string[] = []
+    for (const m of ALL_MODES) {
+      const ink = inkOf(tokensAt(RULES, m, WELL), '--text-dim')!
+      for (const s of ['dusk', 'night'] as const)
+        for (const [g, bg] of GROUNDS(mapPaletteFor(s)!))
+          for (const shaded of [false, true]) {
+            const r = contrast(ink, shaded ? night(bg, mapPaletteFor(s)!) : bg)
+            if (r < 3) faults.push(`${m}: heard on ${s} ${shaded ? 'night ' : ''}${g} = ${r.toFixed(2)}:1`)
+          }
+    }
+    expect(faults).toEqual([])
+  })
+
+  it('on Atlas "heard" is a pale dot in the dark edge every mark has: by day the edge stands off land and sea, by night the dot does', () => {
+    const pale = hex(HEARD_ON_LIGHT)
+    for (const [g, bg] of GROUNDS(STANDARD_MAP)) {
+      const edge = over(bg, rgbOf(MARKER_HALO), 0.9)
+      expect(contrast(edge, bg), `its edge on ${g} by day`).toBeGreaterThanOrEqual(7)
+      expect(contrast(pale, edge), `the dot in its edge on ${g}`).toBeGreaterThanOrEqual(7)
+      // Through the twilight, a cap at a time, one of the two always stands off the ground; in full night the dot does.
+      for (let caps = 1; caps <= CAPS; caps++) {
+        const dark = night(bg, STANDARD_MAP, caps)
+        expect(Math.max(contrast(pale, dark), contrast(over(dark, rgbOf(MARKER_HALO), 0.9), dark)), `${g} under ${caps} caps`).toBeGreaterThanOrEqual(3)
+      }
+      expect(contrast(pale, night(bg, STANDARD_MAP, CAPS)), `the dot on ${g} by night`).toBeGreaterThanOrEqual(4.5)
+    }
+    // CONTROL: the light theme's own ink, which it was, is lost on the night side.
+    const was = inkOf(rootTokensFrom(RULES, 'light'), '--text-dim')!
+    expect(contrast(was, night(hex(STANDARD_MAP['--map-ocean']), STANDARD_MAP, CAPS))).toBeLessThan(1.6)
   })
 
   it('every marker and label ink reads on the night side: the dark palette on Dusk in every mode, each dark theme’s own in its modes', () => {

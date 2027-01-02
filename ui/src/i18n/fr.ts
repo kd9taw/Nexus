@@ -4870,6 +4870,7 @@ export const FR: PartialCatalog = {
   "map.legend.newDxcc": "nouveau DXCC",
   "map.legend.opening": "ouverture",
   "map.legend.worked": "contacté",
+  "map.legend.heard": "entendu",
   "map.legend.txPath": "vous ont entendu",
   "map.legend.reach": "portée, modélisée : premier bond",
   "map.legend.skip": "zone de silence",

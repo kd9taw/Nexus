@@ -167,7 +167,8 @@ back. Both layers work on the 2-D maps and in 3D.
 
 What some of the layers draw:
 
-- **Day / night (grayline)** has graded civil, nautical and astronomical twilight.
+- **Day / night (grayline)** has graded civil, nautical and astronomical twilight. On a dark map
+  the coasts and borders stay visible on the night side.
 - **Sun and moon** puts each where it is overhead, the moon lit as much as the real one. During
   an M-class flare the flare layer's animated sun takes the sun's place.
 - **Reach from here (modeled)** draws where each band's first hop comes down from your grid,
@@ -188,12 +189,22 @@ What some of the layers draw:
   off the wedges, a little further out where spots take every side of your station. Where two
   kinds overlap you see both colors. **20m open**, with no kind, means Nexus cannot tell which
   kind of opening it is.
+- **Stations you decode** stand in the middle of their grid square. Colored by **Need**, the needed
+  ones are larger, in the color of the need, with a ring; the others are pale for **heard** (on a
+  light map near white, with a dark edge) and dim for **worked**. A new state, a new grid, a new park
+  and the calls you watch have no color of their own on the map, so such a station is drawn as heard or worked too. One that only needs a **confirm**ation is an open ring with a dark middle. By
+  **Signal**, every dot has the color of its signal. Either way a larger dot is a stronger signal.
+  Where there are many, the dots and the calls make room for each other: the dots shrink toward the
+  size of a grid square, and a needed station's call is written only where it covers no other, the
+  strongest need first. Zoom in and they all come back. Of stations in one square the strongest need
+  is on top, and it is the one you click; once there is room, a number says how many are there, from
+  three up.
 - **Live spots** are placed by grid, fade with age, and are colored by what they are worth to
   your log, or by signal strength.
 - **Satellites (amateur)** move in real time, each with a fading trail behind and a dashed path
   ahead (about 25 minutes). A chased bird is drawn larger, with its footprint ring.
 - **Proton polar cap (PCA)** shades the polar caps only during a real S1 or stronger proton
-  event. On a quiet sun it draws nothing.
+  event, stronger where more is absorbed. On a quiet sun it draws nothing.
 - **Beam heading (rotator)** shows where your rotator points, as a near-white line from your station out
   to 12,000 km, with the beam's two sides dashed. It is off until you tick it, on the 2-D maps and in
   3D, and it is drawn only while the rotator reports a heading; without one the layer's row says
@@ -206,10 +217,12 @@ map it moves further out along a longer line, and it never covers a spot or gets
 click. With no grid set there is no mark. Zoomed in to **Street**, the map outlines your grid square
 instead: Nexus knows your grid, not your address.
 
-**The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (color the spots by
-what you still need, or by signal strength), **From** your call and grid (or **No grid set**), a chip saying whether the data is live,
+**The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (color the stations
+you decode by what you still need, or by signal strength), **From** your call and grid (or **No grid set**), a chip saying whether the data is live,
 **Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
-map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back.
+map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back. On the
+**Flat** and **Beam** maps the mouse wheel, or a touchpad, zooms at the pointer: what is under it
+stays under it. Zooming out stops at the whole Earth, in the middle of the map.
 
 **The space-weather cards**, at the top left of the map, show while there is something to say: a
 flare of class M1 or stronger, a proton event, the aurora, and NOAA's geomagnetic storm watch with its
@@ -232,7 +245,8 @@ open one.
 
 Each alert has its own color, the same on every map: a flare's blackout runs from yellow to red, a proton
 event's polar cap is violet, and the aurora is green in a quiet field and a G1 storm, rose in G2, crimson in
-G3 and deep crimson from G4. The aurora goes by the storm measured now, so under a storm watch it stays green
+G3 and deep crimson from G4. On the 2-D maps the aurora is a band of light, stronger where NOAA gives a higher
+chance: the edge line and its name have the storm's color, and from G3 the band is crimson with a green rim. The aurora goes by the storm measured now, so under a storm watch it stays green
 until the storm is here.
 
 **On the 3D globe the layers are light.** The aurora stands on its oval as curtains, where NOAA gives a

@@ -134,7 +134,8 @@ addressee, the sender's line number if any, and the text.
 no grid set, on the mean position of what you have heard). It fits itself once: a
 station heard later never moves it, and neither does anything else once you have
 moved it yourself. **Local** in the toolbar fits it to the stations again, and
-**Region** shows about 170 miles (275 km) each way. Drag to pan, wheel to zoom.
+**Region** shows about 170 miles (275 km) each way. Drag to pan, wheel to
+zoom: on the flat maps it zooms at the pointer, and while you follow a station, about that station.
 Your own station carries your callsign on a filled tag, as on every map; with no
 grid set it is not marked, because Nexus does not guess where you are.
 

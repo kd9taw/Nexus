@@ -11,6 +11,10 @@
 //   POINTER  a station is hovered and clicked exactly where it is DRAWN (read off the canvas's own calls, not off the
 //            hit test), a drag moves what is drawn by as much as the pointer went, and all of it again after the
 //            window, and so the map's box, changes size. In the main window and in the two pop-outs with a map;
+//   ZOOM     on Flat and Beam, on the board, in full screen, in a window narrower than high and in a pop-out: zoomed in, dragged
+//            to the edge and out again with the minus, or in with the wheel at one corner and out at the other, the whole map
+//            is painted where it was when it opened, not small and not in a corner; a double click moves nothing; and a map zoomed
+//            in far from the middle still covers that place after full screen is left;
 //   FOLDED   with nothing on record, the 3-D globe's Layers and Propagation start folded at the floor and open at
 //            1440p, and APRS's Layers starts folded on a map under 900 px wide; a panel opened is open after a reload;
 //   BOARDS   added to the stock board of every screen that offers it, and to a free board in its own window, the map fills
@@ -92,10 +96,19 @@ const KEYS = `(() => {
   const over = parts.filter((e) => { const r = e.getBoundingClientRect(); return Math.min(r.right, m.right) - Math.max(r.left, m.left) > 0.5 && Math.min(r.bottom, m.bottom) - Math.max(r.top, m.top) > 0.5 }).map((e) => (e.getAttribute('class') || e.textContent).slice(0, 30))
   const lone = [], covered = []
   let pairs = 0
-  for (const s of view.querySelectorAll('.map-legend-dot, .map-legend-line, .map-legend-bar, .muf-legend-bar')) {
-    const words = [s.nextElementSibling, s.previousElementSibling].filter((e) => e?.textContent.trim()).map((e) => e.getBoundingClientRect())
+  const SAMPLES = '.map-legend-dot, .map-legend-line, .map-legend-bar, .muf-legend-bar'
+  const beside = (s) => {
     const r = s.getBoundingClientRect()
-    if (words.some((w) => r.top + r.height / 2 >= w.top - 6 && r.top + r.height / 2 <= w.bottom + 6 && w.left - r.right <= 12 && r.left - w.right <= 12)) pairs++
+    return [s.nextElementSibling, s.previousElementSibling].filter(Boolean).some((e) => {
+      const w = e.getBoundingClientRect()
+      return r.top + r.height / 2 >= w.top - 6 && r.top + r.height / 2 <= w.bottom + 6 && w.left - r.right <= 12 && r.left - w.right <= 12 &&
+        // Two samples of one word (zone and mode): the first stands beside the second, and that one beside the word.
+        (e.textContent.trim() || (e === s.nextElementSibling && e.matches(SAMPLES) && beside(e)))
+    })
+  }
+  for (const s of view.querySelectorAll(SAMPLES)) {
+    const r = s.getBoundingClientRect()
+    if (beside(s)) pairs++
     else lone.push(s.className)
     const t = document.elementFromPoint(r.left + r.width / 2, r.top + Math.max(1, r.height / 2))
     if (!t || !(t === s || t.closest('.map-legend, .muf-legend, .map-keys'))) covered.push(s.className)
@@ -143,7 +156,7 @@ function judgeKeys(tag, k, normal = true) {
   if (normal && k.under > MAX_STRIP) out.push(`${tag}: the keys take ${k.under} px from the map, more than ${MAX_STRIP}`)
   if (k.lone.length) out.push(`${tag}: samples parted from their words: ${k.lone.join(', ')}`)
   if (k.covered.length) out.push(`${tag}: samples not on screen or covered: ${k.covered.join(', ')}`)
-  if (k.pairs + k.lone.length < 11) out.push(`${tag}: ${k.pairs + k.lone.length} samples, expected five dots, four lines and two scales`)
+  if (k.pairs + k.lone.length < 13) out.push(`${tag}: ${k.pairs + k.lone.length} samples, expected seven dots, four lines and two scales`)
   return out
 }
 
@@ -246,6 +259,63 @@ try {
       const caught = judgeKeys('planted', await app.settle(p, KEYS)).filter((x) => x.includes('over the map'))
       if (!caught.length) red('CONTROL FAILED — a strip pulled 40 px up over the map was not caught')
       else say(`CONTROL — ${caught[0]} (caught)`)
+    }
+    await p.close()
+  })
+
+  // ZOOM: what the map has painted (the rest of its canvas is clear), as shares of its box.
+  const PAINTED = `(() => { const c = ${CANVAS}; if (!c || document.querySelector('.ui-dialog')) return null
+    const k = document.createElement('canvas'); k.width = k.height = 200
+    const x = k.getContext('2d'); x.drawImage(c, 0, 0, 200, 200)
+    const d = x.getImageData(0, 0, 200, 200).data, b = [200, 200, 0, 0]
+    for (let i = 0; i < 40000; i++) if (d[i * 4 + 3] > 200) { const X = i % 200, Y = Math.floor(i / 200); b[0] = Math.min(b[0], X); b[1] = Math.min(b[1], Y); b[2] = Math.max(b[2], X + 1); b[3] = Math.max(b[3], Y + 1) }
+    return b.map((v) => v / 2) })()`
+  const TALL = { w: 800, h: 1200, scale: 1, name: 'a window narrower than high' }
+  for (const [name, n, kind] of MAPS.filter(([, , k]) => k !== 'globe')) for (const [where, size, panel] of [['the board', FLOOR], ['full screen', FLOOR], [TALL.name, TALL], ['the pop-out', FLOOR, 'connect']]) await part(`zoom ${name} ${where}`, async () => {
+    const tag = `zoom ${name}, ${where}`
+    const p = await open('connect', size, {}, panel)
+    await pick(p, n, kind)
+    const press = (label, times = 1) => p.evaluate(`(async () => { for (let i = 0; i < ${times}; i++) { ${CANVAS}.closest('.map-view').querySelector('${label}').click(); await new Promise((r) => setTimeout(r, 40)) } return 1 })()`)
+    const board = await app.settle(p, PAINTED)
+    if (where === 'full screen') await press('.map-full-toggle')
+    // The panels start open in full screen and in a pop-out, over the places used here: folded first, as an operator would.
+    await until(p, 'the two panels over the map folded', `(() => { const b = [...document.querySelectorAll('.map-layers:not(.collapsed) .ml-collapse, .map-insights:not(.collapsed) .mi-collapse')]; b.forEach((e) => e.click()); return !b.length })()`)
+    const whole = await app.settle(p, PAINTED)
+    const box = await p.evaluate(`(() => { const r = ${CANVAS}.getBoundingClientRect(); return [r.left, r.top, r.width, r.height] })()`)
+    const at = (x, y) => [box[0] + box[2] * x, box[1] + box[3] * y]
+    const wheel = async (times, deltaY, [x, y]) => { for (let i = 0; i < times; i++) await p.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY }) }
+    const off = (b) => Math.max(...b.map((v, i) => Math.abs(v - whole[i])))
+    const WAYS = {
+      'dragged to the edge and out with the minus': [async () => {
+        await press('[aria-label="Zoom in"]', 3)
+        await mouse(p, 'mouseMoved', at(0.5, 0.5))
+        await mouse(p, 'mousePressed', at(0.5, 0.5), true)
+        for (let i = 1; i <= 6; i++) await mouse(p, 'mouseMoved', at(0.5 - i * 0.075, 0.5 + i * 0.075), true)
+        await mouse(p, 'mouseReleased', at(0.05, 0.95))
+      }, () => press('[aria-label="Zoom out"]', 5)],
+      'in with the wheel at one corner and out at the other': [() => wheel(8, -100, at(0.8, 0.25)), () => wheel(12, 100, at(0.2, 0.75))],
+    }
+    for (const [way, [there, back]] of Object.entries(WAYS)) {
+      await there()
+      if (off(await app.settle(p, PAINTED)) < 2) red(`${tag}: CONTROL FAILED — ${way}: zoomed in, the map is painted where it was`)
+      await back()
+      const now = await app.settle(p, PAINTED)
+      await shot(p, `${tag}-${way}`.replace(/\W+/g, '-'))
+      say(`${tag}, ${way}: painted ${now.join(', ')} % of its box, as it opened ${whole.join(', ')} %`)
+      if (off(now) > 1) red(`${tag}: ${way}, the map is painted in ${now.join(', ')} % of its box (left, top, right, bottom), not in ${whole.join(', ')} %`)
+      await press('.map-reset')
+    }
+    await click(p, at(0.5, 0.3))
+    await click(p, at(0.5, 0.3))
+    if (off(await app.settle(p, PAINTED)) > 1) red(`${tag}: a double click moved the map`)
+    if (where === 'full screen') {
+      await wheel(8, -100, at(0.8, 0.25))
+      await press('.map-full-toggle')
+      await until(p, 'full screen left', `!${CANVAS}.closest('.map-full')`)
+      const left = await app.settle(p, PAINTED)
+      await shot(p, `zoom-${name}-left-full-screen`)
+      say(`${tag}, zoomed in and left: painted ${left.join(', ')} % of its box, where it opens ${board.join(', ')} %`)
+      if (left[0] > board[0] + 1 || left[1] > board[1] + 1 || left[2] < board[2] - 1 || left[3] < board[3] - 1) red(`${tag}: zoomed in and left, the map is painted in ${left.join(', ')} % of its box and no longer covers ${board.join(', ')} %`)
     }
     await p.close()
   })

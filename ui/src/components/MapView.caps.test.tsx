@@ -8,7 +8,7 @@
 //   which it drops (and dims) when the proton sample is old;
 // - the aurora layer turns itself on in a storm (Kp ≥ 5, or a NOAA G watch), the operator's untick
 //   sticks, and nothing is fetched without one;
-// - a current OVATION draws its dots and its own edge; a stale or missing one draws no dots and no
+// - a current OVATION draws its light and its own edge; a stale or missing one draws no light and no
 //   line at all, and the row and chip say why.
 // Each has a control, so a test cannot pass by the map drawing nothing.
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
@@ -48,7 +48,7 @@ import { getAurora, getPca } from '../api'
 import { t } from '../i18n'
 import { kpLabel } from '../capsNow'
 import { zoneStamp } from '../features/zoneTime'
-import { auroraInk, inkCss } from '../alertColors'
+import { auroraInk, auroraLightInks, inkCss } from '../alertColors'
 import type { AuroraOval, DrapGrid, PcaView, PropagationSnapshot } from '../types'
 import type { FlareNoaa } from '../flareNow'
 
@@ -61,8 +61,10 @@ class RO {
 }
 
 /** Every stroke and fill a canvas took, with its ink and dash pattern at that moment. */
-type Mark = { op: 'stroke' | 'fill'; ink: unknown; dash: number[] }
+/** `light`: a picture laid on it (the aurora's or the cap's), its ink the color where that is strongest. */
+type Mark = { op: 'stroke' | 'fill' | 'light'; ink: unknown; dash: number[] }
 const marksOf = new WeakMap<HTMLCanvasElement, Mark[]>()
+const pictures = new WeakMap<object, string>()
 function recordingContext(canvas: HTMLCanvasElement) {
   const marks: Mark[] = []
   marksOf.set(canvas, marks)
@@ -76,6 +78,15 @@ function recordingContext(canvas: HTMLCanvasElement) {
         if (k === 'setLineDash') dash = [...(a[0] as number[])]
         if (k === 'stroke') marks.push({ op: 'stroke', ink: tgt.strokeStyle, dash })
         if (k === 'fill') marks.push({ op: 'fill', ink: tgt.fillStyle, dash })
+        if (k === 'createImageData') return { data: new Uint8ClampedArray((a[0] as number) * (a[1] as number) * 4) }
+        if (k === 'putImageData') {
+          const { data } = a[0] as { data: Uint8ClampedArray }
+          let at = 0
+          for (let i = 0; i < data.length; i += 4) if (data[i + 3] > data[at + 3]) at = i
+          if (data[at + 3] > 0) pictures.set(canvas, `rgb(${data.slice(at, at + 3).join(', ')})`)
+          else pictures.delete(canvas)
+        }
+        if (k === 'drawImage' && pictures.has(a[0] as object)) marks.push({ op: 'light', ink: pictures.get(a[0] as object), dash })
         if (k === 'measureText') return { width: 0 }
         return { addColorStop() {} }
       }
@@ -165,8 +176,8 @@ async function mount(over: Record<string, unknown> = {}) {
 const mapCanvas = (c: HTMLElement) => c.querySelector('.map-canvas-wrap > canvas') as HTMLCanvasElement
 const marks = (c: HTMLElement) => marksOf.get(mapCanvas(c)) ?? []
 const strokes = (c: HTMLElement, ink: string) => marks(c).filter((m) => m.op === 'stroke' && m.ink === ink)
-/** The cap's shading: violet dots `rgb(150–210, 80, 190–220)`. */
-const capFills = (c: HTMLElement) => marks(c).filter((m) => m.op === 'fill' && /^rgb\(\d+, 80, \d+\)$/.test(String(m.ink)))
+/** The cap's shading: a violet light, `rgb(150–210, 80, 190–220)`. */
+const capLights = (c: HTMLElement) => marks(c).filter((m) => m.op === 'light' && /^rgb\((1[5-9]\d|20\d|210), (79|8[01]), (19\d|2[01]\d|220)\)$/.test(String(m.ink)))
 function pcaRow(c: HTMLElement): HTMLElement {
   return [...c.querySelectorAll('.map-layer')].find((r) => r.textContent?.includes(t('map.layer.pca.label'))) as HTMLElement
 }
@@ -259,7 +270,7 @@ describe('the polar cap on the 2-D map', () => {
       layersOn(['pca'])
       feeds.pca = { ...PCA, protonsAt: NOW_S - 7200, protonEvent: false, protonEventUntil: null, protonWhy: 'stale' }
       const r = await mount({ xrayLong: 2e-7, flareNoaa: lane0 })
-      expect(capFills(r.container), 'no cap shading').toEqual([])
+      expect(capLights(r.container), 'no cap shading').toEqual([])
       expect(strokes(r.container, CAP_INK), 'no cap edge').toEqual([])
       expect(capChip(r.container), 'no "S2 proton event" chip').toBeNull()
       expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.stale', { time: zoneStamp(NOW_S - 7200) }))
@@ -271,7 +282,7 @@ describe('the polar cap on the 2-D map', () => {
     layersOn(['pca'])
     feeds.pca = { ...PCA, protonsAt: null, protonEvent: false, protonEventUntil: null, protonWhy: 'undated' }
     const r = await mount({ xrayLong: 2e-7, flareNoaa: lane(capGrid()) })
-    expect(capFills(r.container)).toEqual([])
+    expect(capLights(r.container)).toEqual([])
     expect(capChip(r.container)).toBeNull()
     expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.undated'))
   })
@@ -280,7 +291,7 @@ describe('the polar cap on the 2-D map', () => {
     layersOn(['pca'])
     feeds.pca = PCA
     const r = await mount()
-    expect(capFills(r.container).length).toBeGreaterThan(0)
+    expect(capLights(r.container).length).toBeGreaterThan(0)
     expect(capChip(r.container)).not.toBeNull()
   })
 
@@ -291,7 +302,7 @@ describe('the polar cap on the 2-D map', () => {
       feeds.pca = { ...PCA, j10: 0.3, sScale: 0, sepRecoveryH: null, protonEvent: false, protonEventUntil: null, protonWhy: 'quiet' }
       const r = await mount({ xrayLong: 2e-7, flareNoaa: lane0 })
       expect(capChip(r.container)).toBeNull()
-      expect(capFills(r.container)).toEqual([])
+      expect(capLights(r.container)).toEqual([])
       expect(strokes(r.container, CAP_INK)).toEqual([])
       expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.quiet'))
       cleanup()
@@ -306,7 +317,8 @@ const OVAL: AuroraOval = {
   forecastAt: NOW_S + 40 * 60,
   edge: { north: LATS, south: LATS.map((l) => -l) },
 }
-const auroraFills = (c: HTMLElement) => marks(c).filter((m) => m.op === 'fill' && /^rgb\(\d+, \d+, \d+\)$/.test(String(m.ink)) && m.ink !== CAP_INK)
+const auroraLights = (c: HTMLElement) => marks(c).filter((m) => m.op === 'light')
+const bodyInk = (g: number) => inkCss(auroraLightInks(g, false).low)
 
 describe('the aurora layer turns itself on in a storm', () => {
   it('Kp ≥ 5 turns it on (unsaved), fetches OVATION, and the chip says why', async () => {
@@ -436,14 +448,14 @@ describe('closing a card on the map', () => {
 })
 
 describe('the aurora oval: OVATION while current, nothing when it is stale or missing', () => {
-  it('a current OVATION draws its dots and its own edge, solid', async () => {
+  it('a current OVATION draws its light and its own edge, solid', async () => {
     layersOn(['aurora'])
     feeds.aurora = OVAL
     const r = await mount()
     const edge = strokes(r.container, AURORA_INK)
     expect(edge.length).toBe(2)
     expect(edge.every((s) => s.dash.length === 0)).toBe(true)
-    expect(new Set(auroraFills(r.container).map((m) => m.ink)), 'the dots have the edge’s color').toEqual(new Set([AURORA_INK]))
+    expect(new Set(auroraLights(r.container).map((m) => m.ink)), 'green, as its edge').toEqual(new Set([bodyInk(0)]))
     expect(auroraChip(r.container), 'no chip on a quiet night with a current forecast').toBeNull()
   })
 
@@ -458,16 +470,17 @@ describe('the aurora oval: OVATION while current, nothing when it is stale or mi
     r = await mount({ prop: snap(6) })
     expect(strokes(r.container, G2_INK).length).toBe(2)
     expect(strokes(r.container, AURORA_INK)).toEqual([])
-    expect(new Set(auroraFills(r.container).map((m) => m.ink))).toEqual(new Set([G2_INK]))
+    expect(new Set(auroraLights(r.container).map((m) => m.ink))).toEqual(new Set([bodyInk(2)]))
+    expect(bodyInk(2), 'CONTROL').not.toBe(bodyInk(0))
   })
 
-  it('a stale OVATION draws no oval line and no dots, in a storm too; the row and chip say it is out of date', async () => {
+  it('a stale OVATION draws no oval line and no light, in a storm too; the row and chip say it is out of date', async () => {
     layersOn(['aurora'])
     const f = NOW_S - 3600
     feeds.aurora = { ...OVAL, forecastAt: f }
     const r = await mount({ prop: snap(6) })
     expect(strokes(r.container, G2_INK)).toEqual([])
-    expect(auroraFills(r.container)).toEqual([])
+    expect(auroraLights(r.container)).toEqual([])
     expect(auroraRow(r.container).textContent).toContain(t('map.layer.aurora.stale', { time: zoneStamp(f) }))
     expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.stale', { time: '00:30 UTC · 00:30 local' }))
   })
@@ -477,7 +490,7 @@ describe('the aurora oval: OVATION while current, nothing when it is stale or mi
     feeds.aurora = { points: [], observedAt: null, forecastAt: null, edge: { north: [], south: [] } }
     const r = await mount()
     expect(strokes(r.container, AURORA_INK)).toEqual([])
-    expect(auroraFills(r.container)).toEqual([])
+    expect(auroraLights(r.container)).toEqual([])
     expect(auroraRow(r.container).textContent).toContain(t('map.layer.aurora.none'))
     expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.none'))
   })
@@ -505,7 +518,7 @@ describe('round 3: the storm rule and the untick, on the 2-D map', () => {
     expect(auroraBox(r.container).checked).toBe(false)
     expect(marks(r.container).length, 'CONTROL: the map redrew').toBeGreaterThan(0)
     expect(strokes(r.container, AURORA_INK)).toEqual([])
-    expect(auroraFills(r.container)).toEqual([])
+    expect(auroraLights(r.container)).toEqual([])
   })
 
   it('measured Kp 4 (a period that ended 90 min ago) and an estimate of 6.3: the storm turns the layer on, said as the estimate', async () => {
@@ -530,45 +543,45 @@ describe('round 3: the storm rule and the untick, on the 2-D map', () => {
     )
   })
 
-  it('an older station’s dated oval an hour past its forecast time draws no dots, and says it is out of date', async () => {
+  it('an older station’s dated oval an hour past its forecast time draws no light, and says it is out of date', async () => {
     layersOn(['aurora'])
     feeds.aurora = { points: [{ lat: 66, lon: -100, prob: 50 }], observedAt: NOW_S - 4000, forecastAt: NOW_S - 3600 }
     const r = await mount()
-    expect(auroraFills(r.container)).toEqual([])
+    expect(auroraLights(r.container)).toEqual([])
     expect(auroraRow(r.container).textContent).toContain(t('map.layer.aurora.stale', { time: zoneStamp(NOW_S - 3600) }))
     expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.stale', { time: '00:30 UTC · 00:30 local' }))
   })
 
-  it('an older station’s UNDATED oval draws no dots, and says its time is unknown', async () => {
+  it('an older station’s UNDATED oval draws no light, and says its time is unknown', async () => {
     layersOn(['aurora'])
     feeds.aurora = { points: [{ lat: 66, lon: -100, prob: 50 }], observedAt: null, forecastAt: null }
     const r = await mount()
-    expect(auroraFills(r.container)).toEqual([])
+    expect(auroraLights(r.container)).toEqual([])
     expect(strokes(r.container, AURORA_INK)).toEqual([])
     expect(auroraRow(r.container).textContent).toContain(t('map.layer.aurora.undated'))
     expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.undated'))
   })
 
-  it('on the 2-D globe too: an undated oval draws no dots and no line, and says its time is unknown', async () => {
+  it('on the 2-D globe too: an undated oval draws no light and no line, and says its time is unknown', async () => {
     layersOn(['aurora'])
     feeds.aurora = { points: [{ lat: 66, lon: -100, prob: 50 }], observedAt: null, forecastAt: null, edge: { north: LATS, south: LATS } }
     const r = await mount({ projection: 'globe' })
-    expect(auroraFills(r.container)).toEqual([])
+    expect(auroraLights(r.container)).toEqual([])
     expect(strokes(r.container, AURORA_INK)).toEqual([])
     expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.undated'))
     cleanup()
-    // CONTROL: the same oval dated and current draws its dots and its edge on the 2-D globe
+    // CONTROL: the same oval dated and current draws its light and its edge on the 2-D globe
     feeds.aurora = { points: [{ lat: 66, lon: -100, prob: 50 }], observedAt: NOW_S - 1200, forecastAt: NOW_S + 1800, edge: { north: LATS, south: LATS } }
     const c = await mount({ projection: 'globe' })
-    expect(auroraFills(c.container).length).toBeGreaterThan(0)
+    expect(auroraLights(c.container).length).toBeGreaterThan(0)
     expect(strokes(c.container, AURORA_INK).length).toBeGreaterThan(0)
   })
 
-  it('CONTROL — the same older-station oval with a current forecast time draws its dots', async () => {
+  it('CONTROL — the same older-station oval with a current forecast time draws its light', async () => {
     layersOn(['aurora'])
     feeds.aurora = { points: [{ lat: 66, lon: -100, prob: 50 }], observedAt: NOW_S - 1200, forecastAt: NOW_S + 1800 }
     const r = await mount()
-    expect(auroraFills(r.container).length).toBeGreaterThan(0)
+    expect(auroraLights(r.container).length).toBeGreaterThan(0)
   })
 })
 
@@ -673,7 +686,7 @@ describe('round 6: the held event ends on this clock, and the row says the shack
     })
     expect(capChip(r.container), 'and still gone 2 h on').toBeNull()
     expect(marks(r.container).length, 'CONTROL: the map redrew').toBeGreaterThan(0)
-    expect(capFills(r.container)).toEqual([])
+    expect(capLights(r.container)).toEqual([])
     expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.stale', { time: zoneStamp(NOW_S - 25 * 60) }))
   })
 
@@ -682,7 +695,7 @@ describe('round 6: the held event ends on this clock, and the row says the shack
     feeds.pca = { ...PCA, protonEvent: undefined, protonEventUntil: undefined, protonWhy: undefined }
     const r = await mount({ xrayLong: 2e-7, flareNoaa: lane(capGrid()) })
     expect(capChip(r.container)).toBeNull()
-    expect(capFills(r.container)).toEqual([])
+    expect(capLights(r.container)).toEqual([])
     expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.unknown'))
     expect(pcaRow(r.container).textContent).not.toContain(t('map.layer.pca.stale', { time: zoneStamp(NOW_S - 300) }))
   })
@@ -692,7 +705,7 @@ describe('round 6: the held event ends on this clock, and the row says the shack
     feeds.pca = { ...PCA, protonsAt: NOW_S + 180, protonEvent: false, protonEventUntil: null, protonWhy: 'ahead' }
     const r = await mount()
     expect(capChip(r.container)).toBeNull()
-    expect(capFills(r.container)).toEqual([])
+    expect(capLights(r.container)).toEqual([])
     expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.ahead', { time: zoneStamp(NOW_S + 180) }))
   })
 })

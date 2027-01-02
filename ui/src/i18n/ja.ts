@@ -3088,6 +3088,7 @@ export const JA: PartialCatalog = {
   "map.legend.zoneMode": "ゾーン/モード",
   "map.legend.confirm": "コンファーム",
   "map.legend.worked": "交信済み",
+  "map.legend.heard": "受信済み",
   "map.legend.txPath": "自局を受信",
   "map.legend.reach": "到達範囲（モデル）: 1 ホップ目",
   "map.legend.skip": "スキップゾーン",
