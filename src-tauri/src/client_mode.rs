@@ -2976,16 +2976,19 @@ pub(crate) fn run(station: String, typed: Option<Typed>) {
             return;
         }
     };
-    app.run(move |handle, event| match event {
-        tauri::RunEvent::ExitRequested { .. } => {
-            crate::capture_all_window_geometry(handle);
-            tauri::async_runtime::block_on(client.let_go());
+    app.run(move |handle, event| {
+        match event {
+            tauri::RunEvent::ExitRequested { .. } => {
+                crate::capture_all_window_geometry(handle);
+                tauri::async_runtime::block_on(client.let_go());
+            }
+            tauri::RunEvent::Exit => {
+                crate::capture_all_window_geometry(handle);
+                started_again();
+            }
+            _ => {}
         }
-        tauri::RunEvent::Exit => {
-            crate::capture_all_window_geometry(handle);
-            started_again();
-        }
-        _ => {}
+        crate::appimage_restart::follow(handle, &event);
     });
 }
 

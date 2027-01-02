@@ -36,6 +36,8 @@ mod account_sign_in;
 /// One alert, made in Rust where it is raised, with its id and a versioned shape: what every window
 /// and a computer driving the station hear.
 mod alert;
+/// Nexus started again from its AppImage with the host's environment, as by hand.
+mod appimage_restart;
 /// The APRS cockpit's ISS channel: where the ISS is, once a second, for its Doppler correction.
 mod aprs_iss_doppler;
 /// `get_arrival_outlook`: NOAA's watch, forecast days, model run and L1 wind, each kept and
@@ -65465,6 +65467,7 @@ pub fn run() {
             }
             _ => {}
         }
+        appimage_restart::follow(app_handle, &event);
     });
 }
 
