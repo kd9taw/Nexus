@@ -204,12 +204,15 @@ const HOOK = `(() => {
       let hot = 0, brightest = 0
       for (let p = 0; p < all.lum.length; p++) if (all.lum[p] > T && bare.lum[p] <= T) { hot++; brightest = Math.max(brightest, all.lum[p]) }
       // One layer alone over the bare globe, so neither hides the other's light.
-      const alone = (re) => without(/^field:|^light:|^auroraEdge$/, () => { const os = []; __globe.scene.traverse((o) => { if (re.test(o.name) && o.__on) os.push(o) }); for (const o of os) o.visible = true; try { return frame() } finally { for (const o of os) o.visible = false } })
+      const alone = (re, off = /^field:|^light:|^auroraEdge$/) => without(off, () => { const os = []; __globe.scene.traverse((o) => { if (re.test(o.name) && o.__on) os.push(o) }); for (const o of os) o.visible = true; try { return frame() } finally { for (const o of os) o.visible = false } })
       __globe.scene.traverse((o) => { o.__on = o.visible })
       const heat = alone(HEAT), aurora = alone(AURORA), glow = alone(GLOW)
       const most = (f) => { let m = 0; for (let p = 0; p < f.lum.length; p++) m = Math.max(m, f.lum[p] - bare.lum[p]); return m }
+      // What the heat puts on the screen, with the signal lines over it as the operator has them: they were in this sum while the library
+      // drew them as arcs, and a line hides the heat under it.
+      const LINED = /^field:|^light:(?!lines$)|^auroraEdge$/, lined = alone(HEAT, LINED), ground = without(LINED, frame)
       let sum = 0
-      for (let p = 0; p < heat.lum.length; p++) sum += Math.min(1, heat.lum[p]) - Math.min(1, bare.lum[p])
+      for (let p = 0; p < lined.lum.length; p++) sum += Math.min(1, lined.lum[p]) - Math.min(1, ground.lum[p])
       // The light a layer puts on one place: the mean of 7 x 7 pixels there, as red, green and blue.
       const on = (f, [lat, lng]) => {
         const v = __globe.camera.position.clone().set(...at(lat, lng, 100)).project(__globe.camera), x0 = Math.round((v.x + 1) / 2 * f.w), y0 = Math.round((v.y + 1) / 2 * f.h), sum = [0, 0, 0]
