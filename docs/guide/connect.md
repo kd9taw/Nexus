@@ -260,6 +260,9 @@ An old station is a fainter light, in the same steps as on the 2-D maps: a decod
 and again when it is stale, a spot after 10 and after 30 minutes. A rare or water-only grid square has
 the 2-D maps' dashed ring, amber or violet, one for each square however many stations are in it. The
 line to the station you work is 2 pixels wide on every screen, and its long path 1.5 and dashed.
+The lines to the stations that hear you (green) and to those you hear (pale blue) are fine arcs just
+off the ground, each with one slow, soft light along it: it runs outward on the green lines and toward
+you on the blue.
 However many stations are heard, the light never turns white, and the coast, the borders and the
 names read through it. It moves slowly and slightly, stands still when your system asks for reduced
 motion, and on a slow computer it moves less or not at all.

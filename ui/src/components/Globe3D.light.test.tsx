@@ -5,6 +5,8 @@
 //   · no storm and no chance from NOAA: no curtains; a storm colors them by its strength;
 //   · each color of the legend is on its layer: a needed station's pool has the need's color, a spot's its band's;
 //   · a layer switched off, or its data gone, takes its light with it;
+//   · who hears me and who I hear are fine lines of light in the key's two colors, one mesh, whole and still unless
+//     the light may move; a roster that says the same again rebuilds nothing, and a line comes and goes softly;
 //   · the light moves at most AMBIENT_RATES[0] frames a second, not at all with reduced motion or unseen, and as
 //     seldom as the graphics card needs: one bad moment never slows it for good.
 // Not one dot cloud is left in the scene. The pixels (never white, soft, the lines readable) are the globeglow probe's,
@@ -89,6 +91,7 @@ import { t } from '../i18n'
 import { bandColor } from '../bandColors'
 import { auroraCurtainInks } from '../alertColors'
 import { AMBIENT_RATES, CURTAIN_TALL } from '../features/globeLight'
+import { LINE_FADE } from '../features/globeLines'
 import { WASH_COVER, WASH_LIGHT } from '../features/globeFields'
 import { subsolarPoint } from '../mapGeo'
 import { loadGlobeLayers, saveGlobeLayers } from '../features/globeLayers'
@@ -130,9 +133,10 @@ interface Opts {
   spots?: unknown[]
   prop?: PropagationSnapshot
   xray?: number
+  selected?: string | null
 }
-const view = ({ kp = 3, stations = [], needs = new Map(), spots = [], prop = snap(kp, spots), xray = 2e-7 }: Opts = {}) => (
-  <Globe3D myGrid="EN52" myCall="" prop={prop} selectedCall={null} onSelectCall={() => {}} stations={stations} needByCall={needs} xrayLong={xray} />
+const view = ({ kp = 3, stations = [], needs = new Map(), spots = [], prop = snap(kp, spots), xray = 2e-7, selected = null }: Opts = {}) => (
+  <Globe3D myGrid="EN52" myCall="" prop={prop} selectedCall={selected} onSelectCall={() => {}} stations={stations} needByCall={needs} xrayLong={xray} />
 )
 async function mount(o: Opts = {}) {
   let r!: ReturnType<typeof render>
@@ -570,5 +574,155 @@ describe('a flare and a proton event lie over the ground as one thin veil', () =
     await mount()
     for (const lat of [66, 78, 89, -89]) expect(coverAt('field:pca', lat, 20), `at ${lat}`).toBeCloseTo(WASH_COVER, 2)
     expect(coverAt('field:pca', 20, 20)).toBe(0)
+  })
+})
+
+// WHO HEARS ME, WHO I HEAR: the signal lines. They were the library's dashed arcs, each its own material, racing all in
+// step whenever the globe woke and frozen between. Now they are the light's: one mesh of fine whole lines.
+describe('the signal lines are fine lines of light', () => {
+  const heardMe = (call: string, lat: number, lon: number, ageSecs = 60) => ({ ...spot(call, lat, lon, '20m'), heardMe: true, ageSecs })
+  const BERLIN = heardMe('DL1AA', 52.5, 13.5)
+  /** Only the lines are light: no pools, no curtains. */
+  const linesOnly = (more: Record<string, boolean> = {}) => saveGlobeLayers({ ...loadGlobeLayers(true), spots: false, decodes: false, muf: false, ...more })
+  const lines = () => named('light:lines')
+  const PER = 98
+  const drawn = () => (lines()?.visible ? lines()!.geometry.getAttribute('position').count / PER : 0)
+  const one = (name: string, k: number) => {
+    const a = lines()!.geometry.getAttribute(name)
+    return Array.from({ length: a.itemSize }, (_, c) => a.array[k * PER * a.itemSize + c])
+  }
+  const swell = () => lines()!.material.uniforms.time.value as number
+  const over = async (secs: number) => {
+    const [frames, was] = [fake.frames, swell()]
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(secs * 1000)
+    })
+    return { frames: fake.frames - frames, moved: swell() !== was }
+  }
+
+  it('a station that hears me: a line in the key’s green, the signal going out; one I hear: pale blue, coming in', async () => {
+    linesOnly({ rxarcs: true })
+    await mount({ spots: [BERLIN], stations: [st('JA1XX', 'PM95')] })
+    expect(drawn()).toBe(2)
+    expect(one('tint', 0).slice(0, 3)).toEqual(linear('#3ddc6a'))
+    expect(one('life', 0)[2]).toBe(1)
+    expect(one('tint', 1).slice(0, 3)).toEqual(linear('#8fb8d8'))
+    expect(one('life', 1)[2]).toBe(-1)
+  })
+  it('an older report is a fainter line, by the flat maps’ own step', async () => {
+    linesOnly()
+    await mount({ spots: [BERLIN, heardMe('F1OLD', 48.5, 2, 900)] })
+    expect([one('tint', 0)[3], one('tint', 1)[3]]).toEqual([1, expect.closeTo(0.6, 5)])
+  })
+  it('a station I heard a while ago is a fainter line than one I hear now, by the flat maps’ own step', async () => {
+    linesOnly({ rxarcs: true })
+    await mount({ stations: [st('JA1XX', 'PM95'), st('DL1AA', 'JO62', false, 'idle')] })
+    expect(drawn()).toBe(2)
+    expect([one('tint', 0)[3], one('tint', 1)[3]]).toEqual([1, expect.closeTo(0.55, 5)])
+  })
+  it('the station I work has its own path line, and no green line under it; without the path line it keeps the green one', async () => {
+    const spots = [BERLIN, heardMe('JA1ZZ', 35, 139)]
+    linesOnly()
+    const r = await mount({ spots, selected: 'DL1AA' })
+    expect(drawn()).toBe(1)
+    // The one left ends in Japan, not in Berlin.
+    expect(new THREE.Vector3(...Array.from({ length: 3 }, (_, c) => lines()!.geometry.getAttribute('position').array[(PER - 1) * 3 + c])).normalize().y).toBeCloseTo(Math.sin((35 * Math.PI) / 180), 3)
+    r.unmount()
+    for (const o of [...fake.scene().children]) fake.scene().remove(o)
+    linesOnly({ paths: false })
+    await mount({ spots, selected: 'DL1AA' })
+    expect(drawn(), 'CONTROL').toBe(2)
+  })
+  it('the layers off: no line; nobody hears me: no line', async () => {
+    linesOnly({ arcs: false, rxarcs: false })
+    const r = await mount({ spots: [BERLIN], stations: [st('JA1XX', 'PM95')] })
+    expect(drawn()).toBe(0)
+    r.unmount()
+    linesOnly()
+    await mount({ spots: [spot('DL1AA', 52.5, 13.5, '20m')] })
+    expect(drawn()).toBe(0)
+  })
+  it('shown: the light along them moves, at most the fastest rate', async () => {
+    linesOnly()
+    await mount({ spots: [BERLIN] })
+    await over(20)
+    expect(await over(10)).toEqual({ frames: AMBIENT_RATES[0] * 10, moved: true })
+  })
+  it('reduced motion: still, and no frame', async () => {
+    document.documentElement.setAttribute('data-motion', 'reduce')
+    linesOnly()
+    await mount({ spots: [BERLIN] })
+    await over(20)
+    expect(await over(10)).toEqual({ frames: 0, moved: false })
+    expect(swell()).toBe(0)
+  })
+  it('a hidden window: no frame, and the light where it was', async () => {
+    linesOnly()
+    await mount({ spots: [BERLIN] })
+    await over(20)
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await over(20)
+    expect(await over(10)).toEqual({ frames: 0, moved: false })
+  })
+  it('a computer that draws once a second: the lines stand still rather than hop', async () => {
+    fake.card = 120
+    linesOnly()
+    await mount({ spots: [BERLIN] })
+    await over(20)
+    const slow = await over(10)
+    expect(slow.frames).toBeLessThanOrEqual(11)
+    expect(slow.moved).toBe(false)
+  })
+  it('the same report in a new snapshot: nothing is rebuilt and no frame drawn; a new report: the same material, new lines', async () => {
+    document.documentElement.setAttribute('data-motion', 'reduce')
+    linesOnly()
+    const r = await mount({ spots: [BERLIN] })
+    await over(20)
+    const [geometry, material] = [lines()!.geometry, lines()!.material]
+    const push = async (spots: unknown[]) => {
+      const frames = fake.frames
+      await act(async () => {
+        r.rerender(view({ prop: snap(3, spots) }))
+      })
+      return fake.frames - frames
+    }
+    await push([{ ...BERLIN }])
+    expect(lines()!.geometry, 'the same line in a new list').toBe(geometry)
+    await push([{ ...BERLIN }, heardMe('JA1ZZ', 35, 139)])
+    expect(lines()!.geometry).not.toBe(geometry)
+    expect(lines()!.material, 'one shader for every roster').toBe(material)
+    expect(drawn()).toBe(2)
+  })
+  it('a line goes: it stays for its fade, then it is gone; one comes: marked as new', async () => {
+    linesOnly()
+    const r = await mount({ spots: [BERLIN, heardMe('JA1ZZ', 35, 139)] })
+    await over(20)
+    expect(drawn()).toBe(2)
+    await act(async () => {
+      r.rerender(view({ prop: snap(3, [BERLIN, heardMe('VK2QQ', -33, 151)]) }))
+    })
+    expect(drawn(), 'the one that went is still drawn, fading').toBe(3)
+    const when = lines()!.geometry.getAttribute('when')
+    expect([when.array[0], when.array[1]], 'the one that stayed').toEqual([-1, -1])
+    expect(when.array[PER * 2], 'the one that came').toBeGreaterThanOrEqual(0)
+    expect(when.array[PER * 4 + 1], 'the one that went').toBeGreaterThanOrEqual(0)
+    await over(LINE_FADE + 1)
+    expect(drawn()).toBe(2)
+    expect([...lines()!.geometry.getAttribute('when').array].every((v) => v === -1)).toBe(true)
+  })
+  it('with reduced motion a line is there or gone at once', async () => {
+    document.documentElement.setAttribute('data-motion', 'reduce')
+    linesOnly()
+    const r = await mount({ spots: [BERLIN, heardMe('JA1ZZ', 35, 139)] })
+    await act(async () => {
+      r.rerender(view({ prop: snap(3, [BERLIN]) }))
+    })
+    expect(drawn()).toBe(1)
+  })
+  it('the key under the globe shows the two lines whole, as the globe draws them', async () => {
+    const r = await mount({ spots: [BERLIN] })
+    const samples = [...r.container.querySelectorAll('.globe3d-keys .map-legend-line')]
+    expect(samples.map((s) => s.className)).toEqual(['map-legend-line tx whole', 'map-legend-line rx whole'])
   })
 })

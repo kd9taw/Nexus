@@ -23,6 +23,9 @@
 //   common one and one behind the globe none; the beam runs along the rotator's bearing, and without a heading there is not a pixel of it and
 //   the layer's row says why; a square of old stations has about half the light of the same square heard just now; none of the marks is over
 //   the bloom's threshold, nor takes contrast from the coast beside it; and none asks for a frame of its own, still or hidden.
+// And the signal lines (SIGNAL): to a station that hears me and to one I hear there is one fine line each, whole from end to end (never a
+//   dash), in the key's green and pale blue, under the bloom's threshold; the light along it runs out from me on the first and toward me on
+//   the second; left alone it moves at most RATE times a second, not at all with reduced motion, and not on a card that draws once a second.
 // CONTROL: curtains given a color brighter than their cap must be caught. GLOBEGLOW_SHOTS=<dir>: a picture of each view.
 // GLOBEGLOW_ONLY=<0..9>: one case of the ten (seven skies, the frames, the marks at 1x and 2x), for a short run by hand.
 import { readFile, writeFile } from 'node:fs/promises'
@@ -37,6 +40,8 @@ const FINE_BELOW = Number(/GLOBE_TEN_BELOW = ([\d.]+)/.exec(await readFile(join(
 const CAP = 0.45
 /** The aurora with its curtains, where they stand over each other: more than the ground's layers, and still well under the bloom's threshold. */
 const CURTAIN_CAP = 0.6
+/** The signal lines' swell: its half length as a share of the line (features/globeLines). */
+const REACH = Number(/LINE_LOOK = \{[^}]*reach: ([\d.]+)/.exec(await readFile(join(UI, 'src/features/globeLines.ts'), 'utf8'))[1])
 /** The most frames a second the light's own motion may ask for. */
 const RATE = Number(/AMBIENT_RATES = \[(\d+)/.exec(await readFile(join(UI, 'src/features/globeLight.ts'), 'utf8'))[1])
 /** The light the heat of these 400 spots put on the screen while it was dots added up, by device pixels per CSS pixel (the lines over it are one
@@ -71,6 +76,9 @@ const wedge = { band: '20m', mode: 'Unknown', octant: 'SW', bearingDeg: 230, max
 // The marks: the station followed, far out over the Atlantic (JO62); three stations in one ordinary square, whose age is changed as we look; and
 // rare squares, one of water and one of a sliver of land in sight, one on the far side of the Earth.
 const HOME = [42.5, -89], FOLLOWED = [52.5, 13], ORDINARY = ['DN70', 40.5, -105], WATER = ['FM13', 33.5, -73], SLIVER = ['CN70', 40.5, -125], FAR = ['OF76', -33.5, 113]
+// A station that reported hearing me, in Alaska: its line runs clear of the beam, the path and the rings, and it is out of sight from over Europe,
+// where the sparks are counted.
+const HEARS_ME = [61.5, -149.5]
 const heard = (call, [grid], gridRarity = null) => ({ call, grid, gridRarity, presence: 'active', snr: -10, lastHeardUnix: 0, worked: false })
 const AZ = 135
 // The outlook is the station's own only at its own distance (features/pathRibbon).
@@ -92,7 +100,9 @@ const SKIES = {
   proton: { kp: 2, watch: 0, aurora: 0, spots: [lone(), spot(45, -70, '20m', 60)], decodes: [], openings: [], protons: 1.4, from: [76, -88], clock: Date.UTC(2026, 5, 21, 6) },
   // Nothing moves but the aurora: the frames it asks for.
   shimmer: { kp: 2, watch: 1, aurora: 1, spots: [lone()], decodes: [], openings: [] },
-  marks: { kp: 2, watch: 0, aurora: 0, spots: [{ ...spot(...FOLLOWED, '40m', 60), call: 'DL1RR' }, { ...spot(48.5, 1, '40m', 2400), call: 'F1OLD' }], openings: [],
+  // One station that hears me: its line, and its spot's pool of light under the far end (which asks for the same slow frames by itself).
+  signal: { kp: 2, watch: 0, aurora: 0, spots: [{ ...spot(...HEARS_ME, '20m', 60), heardMe: true, call: 'TF1HM' }], decodes: [], openings: [] },
+  marks: { kp: 2, watch: 0, aurora: 0, spots: [{ ...spot(...FOLLOWED, '40m', 60), call: 'DL1RR' }, { ...spot(48.5, 1, '40m', 2400), call: 'F1OLD' }, { ...spot(...HEARS_ME, '20m', 60), heardMe: true, call: 'TF1HM' }], openings: [],
     decodes: [heard('DL1RR', ['JO62']), heard('K0AA', ORDINARY), heard('K0AB', ORDINARY), heard('K0AC', ORDINARY), heard('K4SEA', WATER, 'ultraRare'), heard('K7ISL', SLIVER, 'rare'), heard('VK6ISL', FAR, 'rare')] },
 }
 const STUB = `
@@ -194,12 +204,15 @@ const HOOK = `(() => {
       let hot = 0, brightest = 0
       for (let p = 0; p < all.lum.length; p++) if (all.lum[p] > T && bare.lum[p] <= T) { hot++; brightest = Math.max(brightest, all.lum[p]) }
       // One layer alone over the bare globe, so neither hides the other's light.
-      const alone = (re) => without(/^field:|^light:|^auroraEdge$/, () => { const os = []; __globe.scene.traverse((o) => { if (re.test(o.name) && o.__on) os.push(o) }); for (const o of os) o.visible = true; try { return frame() } finally { for (const o of os) o.visible = false } })
+      const alone = (re, off = /^field:|^light:|^auroraEdge$/) => without(off, () => { const os = []; __globe.scene.traverse((o) => { if (re.test(o.name) && o.__on) os.push(o) }); for (const o of os) o.visible = true; try { return frame() } finally { for (const o of os) o.visible = false } })
       __globe.scene.traverse((o) => { o.__on = o.visible })
       const heat = alone(HEAT), aurora = alone(AURORA), glow = alone(GLOW)
       const most = (f) => { let m = 0; for (let p = 0; p < f.lum.length; p++) m = Math.max(m, f.lum[p] - bare.lum[p]); return m }
+      // What the heat puts on the screen, with the signal lines over it as the operator has them: they were in this sum while the library
+      // drew them as arcs, and a line hides the heat under it.
+      const LINED = /^field:|^light:(?!lines$)|^auroraEdge$/, lined = alone(HEAT, LINED), ground = without(LINED, frame)
       let sum = 0
-      for (let p = 0; p < heat.lum.length; p++) sum += Math.min(1, heat.lum[p]) - Math.min(1, bare.lum[p])
+      for (let p = 0; p < lined.lum.length; p++) sum += Math.min(1, lined.lum[p]) - Math.min(1, ground.lum[p])
       // The light a layer puts on one place: the mean of 7 x 7 pixels there, as red, green and blue.
       const on = (f, [lat, lng]) => {
         const v = __globe.camera.position.clone().set(...at(lat, lng, 100)).project(__globe.camera), x0 = Math.round((v.x + 1) / 2 * f.w), y0 = Math.round((v.y + 1) / 2 * f.h), sum = [0, 0, 0]
@@ -255,6 +268,35 @@ const HOOK = `(() => {
         if (i >= 0) { there++; wide += run; most = Math.max(most, run); ink.push([0, 1, 2].map((c) => +table[all.px[i + c]].toFixed(2))) }
       }
       return { there: +(there / (xy.length - 1)).toFixed(2), wide: +(wide / (there || 1)).toFixed(2), most, ink: ink[ink.length >> 1] ?? null }
+    },
+    // The signal line that ends nearest far, as it is drawn with its light at the moment head (where along the way the swell stands, 0 at its
+    // sending end; null: as it is): how much of it between a fifth and nine tenths of the way has light (1 = whole), how wide it is there
+    // (pixels), its color (the middle one, as added light), and where along it (share of the way from me) the light is strongest.
+    signal(far, head = null, reach = 0.1) {
+      const m = named(/^light:lines$/)[0]
+      if (!m) return null
+      const g = m.geometry.attributes, per = 98, n = g.position.count / per, cam = __globe.camera, goal = at(far[0], far[1], 100), P = g.position.array
+      let k = 0, best = 1e9
+      for (let i = 0; i < n; i++) { const j = (i * per + per - 1) * 3, d = Math.hypot(P[j] - goal[0], P[j + 1] - goal[1], P[j + 2] - goal[2]); if (d < best) { best = d; k = i } }
+      const [phase, pace, way] = [0, 1, 2].map((c) => g.life.array[k * per * 4 + c]), u = m.material.uniforms, was = u.time.value
+      // The shader's own rule: the swell's head is at fract(time / pace + phase) * (1.6 + 4 reach) - 2 reach.
+      if (head != null) u.time.value = pace * ((((head + 2 * reach) / (1.6 + 4 * reach) - phase) % 1 + 1) % 1)
+      const all = frame(), off = without(/^light:lines$/, frame)
+      u.time.value = was
+      const xy = []
+      for (let i = 0; i < per; i += 2) { const j = (k * per + i) * 3, v = cam.position.clone().set(P[j], P[j + 1], P[j + 2]).project(cam); xy.push([(v.x + 1) / 2 * all.w, (v.y + 1) / 2 * all.h]) }
+      const added = (x, y) => { const i = (Math.floor(y) * all.w + Math.floor(x)) * 4; return [0, 1, 2].map((c) => table[all.px[i + c]] - table[off.px[i + c]]) }
+      let there = 0, steps = 0, wide = 0, peak = 0, where = 0; const ink = []
+      for (let s = 0.2 * 48; s <= 0.9 * 48; s += 0.25) {
+        const i = Math.min(47, Math.floor(s)), f = s - i, dx = xy[i + 1][0] - xy[i][0], dy = xy[i + 1][1] - xy[i][1], len = Math.hypot(dx, dy) || 1, x = xy[i][0] + dx * f, y = xy[i][1] + dy * f
+        let run = 0, most = 0, color = null
+        for (let t = -6; t <= 6; t += 0.25) { const c = added(x - dy / len * t, y + dx / len * t), d = Math.hypot(...c); if (d > 0.03) run += 0.25; if (Math.abs(t) <= 1 && d > most) { most = d; color = c } }
+        steps++
+        if (most > 0.03) { there++; wide += run; ink.push(color) }
+        if (most > peak) { peak = most; where = s / 48 }
+      }
+      ink.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))
+      return { lines: n, way, there: +(there / steps).toFixed(3), wide: +(wide / (there || 1)).toFixed(2), ink: ink.length ? ink[ink.length >> 1].map((v) => +v.toFixed(3)) : null, peak: +where.toFixed(2) }
     },
     // The pixels of the rare squares' two inks round a place on the canvas over the globe (or on all of it), drawn anew for the camera as it stands.
     ringed(place) {
@@ -384,6 +426,29 @@ async function marks(scale) {
   if (beside.there > 0.05) red(`BEAM ${tag}: a line where the rotator does not point`)
   for (const s of sides) if (s.there < 0.4 || s.there > 0.85 || s.wide < 1.2 * scale) red(`BEAM ${tag}: a side is not a dashed line of 1.5 px (${JSON.stringify(s)})`)
   if (await why()) red(`BEAM ${tag}: the row still says there is no heading`)
+  // THE SIGNAL LINES: one to the station that hears me, one to each I hear. Whole, fine, in their colors; the light runs the signal's way.
+  const sig = (far, head) => p.evaluate(`__glow.signal(${JSON.stringify(far)}, ${head}, ${REACH})`)
+  const tx = await sig(HEARS_ME, null), rx = await sig(SLIVER.slice(1), null)
+  say(`signal ${tag}: ${JSON.stringify({ tx, rx })}`)
+  if (!tx || !rx) red(`SIGNAL ${tag}: the signal lines are not the light's own fine lines (no line of light in the scene)`)
+  else {
+    for (const [name, l, way] of [['to the station that hears me', tx, 1], ['to a station I hear', rx, -1]]) {
+      if (l.there < 0.98) red(`SIGNAL ${tag}: the line ${name} is not whole: it has light on ${l.there} of its way (a dash, or a gap)`)
+      if (l.wide < 0.6 * scale || l.wide > 3 * scale) red(`SIGNAL ${tag}: the line ${name} is ${l.wide} px wide (a fine line: about ${scale} to ${2 * scale})`)
+      if (l.way !== way) red(`SIGNAL ${tag}: the line ${name} says the signal goes the wrong way (${l.way})`)
+    }
+    if (tx.ink && !(tx.ink[1] > 1.5 * tx.ink[0] && tx.ink[1] > 1.5 * tx.ink[2])) red(`SIGNAL ${tag}: the line to the station that hears me is not the key's green (${tx.ink})`)
+    if (rx.ink && !(rx.ink[2] > rx.ink[1] && rx.ink[1] > rx.ink[0])) red(`SIGNAL ${tag}: the line to a station I hear is not the key's pale blue (${rx.ink})`)
+    // The light's way: a moment with the swell a third along its way, and a later one with it two thirds along.
+    const [out1, out2, in1, in2] = [await sig(HEARS_ME, 0.35), await sig(HEARS_ME, 0.65), await sig(SLIVER.slice(1), 0.35), await sig(SLIVER.slice(1), 0.65)]
+    say(`signal ${tag}, the light's way: out ${out1.peak} then ${out2.peak}, in ${in1.peak} then ${in2.peak}`)
+    if (!(out2.peak > out1.peak + 0.15)) red(`SIGNAL ${tag}: on the line to the station that hears me the light does not run out from me (${out1.peak} then ${out2.peak})`)
+    if (!(in2.peak < in1.peak - 0.15)) red(`SIGNAL ${tag}: on the line to a station I hear the light does not run toward me (${in1.peak} then ${in2.peak})`)
+    const hot = await p.evaluate(`__glow.marks(/^light:lines$/)`)
+    say(`signal ${tag}, against the bloom: ${JSON.stringify(hot)}`)
+    if (hot.covers < 200) red(`SIGNAL ${tag}: there is nothing to judge (${JSON.stringify(hot)})`)
+    if (hot.hot > 0) red(`HOT ${tag}: ${hot.hot} pixels of the signal lines are over the bloom's threshold (up to ${hot.brightest})`)
+  }
   // THE PATH: click the station's spark, and its two ways round are drawn.
   await go(1.95, [48, -40])
   await p.evaluate(`(() => { const el = document.querySelector('.globe3d-spot'); if (!el) throw new Error('no spark'); el.click() })()`)
@@ -496,6 +561,18 @@ try {
     if (card === 500 && n > 3) red(`FRAMES: ${n} frames in 10 s, and the card needs half a second for each`)
     if (!reduced && card === 1 && (n < 5 || !moved)) red(`FRAMES: the aurora does not move (${n} frames in 10 s)`)
     if (reduced && moved) red('FRAMES: the aurora moves with reduced motion')
+    await p.close()
+  }
+  if (runs(7)) for (const [reduced, card] of [[false, 1], [true, 1], [false, 150]]) {
+    const p = await open('signal', { reduced, card })
+    const clock = () => p.evaluate(`__glow.named(/^light:lines$/)[0]?.material.uniforms.time.value ?? null`)
+    const from = await clock(), n = await frames(p, 10), to = await clock(), moved = to !== from
+    say(`a signal line and its station's pool${reduced ? ', reduced motion' : ''}, a card that needs ${card} ms a frame: ${n} frames in 10 s, its light ${moved ? 'moved' : 'stood still'}`)
+    if (from == null) red('SIGNAL: there is no line of light to the station that hears me')
+    if (reduced ? n > 0 : n > RATE * 10 + 2) red(`FRAMES: the signal line asks for ${n} frames in 10 s${reduced ? ' with reduced motion' : ''} (at most ${RATE} a second)`)
+    if (!reduced && card === 1 && (n < 5 || !moved)) red(`FRAMES: the light along the signal line does not move (${n} frames in 10 s)`)
+    if (reduced && moved) red('FRAMES: the light along the signal line moves with reduced motion')
+    if (card === 150 && moved) red('FRAMES: on a card that draws once a second the light along the signal line hops instead of standing still')
     await p.close()
   }
   if (runs(7)) {

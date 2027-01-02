@@ -13,7 +13,8 @@ import { t } from '../i18n'
 import type { NeedTag } from '../types'
 
 /** `reach`: the Reach from here rings are drawn, so the legend says what they are, and that they are modelled.
- *  `glow`: the 3-D globe's stations are soft light, not dots, so each color's sample is a small glow there.
+ *  `glow`: the 3-D globe's stations are soft light, not dots, so each color's sample is a small glow there, and its
+ *  two signal lines are whole, not dashed.
  *  `edge`: given on a light flat map, the dark edge of its marks: "heard" is a pale dot in it there, and the middle of
  *  "confirm" is as dark as on the map, so that the two are not both a ring round a pale middle. */
 export function MapLegend({ reach = false, glow = false, edge }: { reach?: boolean; glow?: boolean; edge?: string } = {}) {
@@ -58,13 +59,14 @@ export function MapLegend({ reach = false, glow = false, edge }: { reach?: boole
       </span>
       {/* TX/RX path lines. A new visual encoding with no key is the exact complaint that
           created this legend, and the dash pattern is half the encoding (CVD-safe), so the
-          swatches carry it rather than being two coloured bars. */}
+          swatches carry it rather than being two coloured bars. The globe draws both lines whole
+          (its second half is the way the light runs along them), so its samples are whole too. */}
       <span className="map-key">
-        <span className="map-legend-line tx" />
+        <span className={glow ? 'map-legend-line tx whole' : 'map-legend-line tx'} />
         <span>{t('map.legend.txPath')}</span>
       </span>
       <span className="map-key">
-        <span className="map-legend-line rx" />
+        <span className={glow ? 'map-legend-line rx whole' : 'map-legend-line rx'} />
         <span>{t('map.legend.rxPath')}</span>
       </span>
       {reach && (

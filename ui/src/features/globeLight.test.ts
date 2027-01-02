@@ -4,7 +4,7 @@
 // white, and a rate that gives way on a slow computer. (Its pixels on the real globe: ui/probe/globeglow-probe.mjs.)
 import { describe, it, expect, afterEach } from 'vitest'
 import * as THREE from 'three'
-import { AMBIENT_RATES, AMBIENT_SHARE, CURTAIN_TALL, ambientRate, curtainLines, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setLightClock, setPools } from './globeLight'
+import { AMBIENT_RATES, AMBIENT_SHARE, CURTAIN_TALL, LIGHT_RUN, ambientRate, curtainLines, curtainMesh, lightSeconds, lookCurtains, poolMesh, setCurtains, setLightClock, setPools } from './globeLight'
 import { GLOBE_BLOOM_THRESHOLD } from './globeBasemap'
 import type { AuroraPoint } from '../types'
 
@@ -126,6 +126,27 @@ describe('the clock the light moves by', () => {
     setLightClock(() => 7)
     expect(lightSeconds()).toBe(7)
     setLightClock(() => 1_798_000_000)
-    expect(lightSeconds()).toBeLessThan(3600)
+    expect(lightSeconds()).toBeLessThan(LIGHT_RUN)
+    expect(LIGHT_RUN, 'a shader counts in 32 bits').toBeLessThanOrEqual(36_000)
+  })
+  it('starts again without a jump: everything that drifts by it is then back where it began', () => {
+    // A curtain's shader is given three times the clock, and its waves repeat after a number of whole steps.
+    const mesh = curtainMesh()
+    lookCurtains(mesh, { hem: [0, 1, 0], low: [0, 1, 0], top: [0, 1, 0], tall: 0.1 }, 1)
+    const run = LIGHT_RUN * mesh.material.uniforms.time.value
+    const src = mesh.material.vertexShader + mesh.material.fragmentShader.replace('wave(fineAt,', `wave(${/float fineAt = (.*);/.exec(mesh.material.fragmentShader)![1]},`)
+    const waves = [...src.matchAll(/wave\([^()]*time \* ([\d.]+)[^(),]*, ([\d.]+)\)/g)].map(([, pace, period]) => [Number(pace), Number(period)])
+    // The pace each was picked at, in steps a second of the curtains' clock: the folds (two), how high the light
+    // reaches, where a curtain comes and goes, the rays (three).
+    const PICKED = [0.011, 0.019, 0.01, 0.006, 0.024, 0.031, 0.05]
+    expect(waves).toHaveLength(PICKED.length)
+    for (const [i, [pace, period]] of waves.entries()) {
+      expect(Math.abs(pace / PICKED[i] - 1), `wave ${i} drifts at ${pace}`).toBeLessThan(0.03)
+      const turns = (run * pace) / period
+      expect(Math.abs(turns - Math.round(turns)), `${turns} times round`).toBeLessThan(1e-3)
+    }
+    const breath = Number(/sin\(time \* ([\d.]+)/.exec(poolMesh('x', 0, 0).material.vertexShader)![1]) * LIGHT_RUN / (2 * Math.PI)
+    expect(Math.abs(breath - Math.round(breath)), `${breath} breaths`).toBeLessThan(1e-3)
+    expect(LIGHT_RUN / breath, 'seconds a breath').toBeCloseTo(14, 1)
   })
 })
