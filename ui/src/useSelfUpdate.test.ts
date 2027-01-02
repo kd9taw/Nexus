@@ -39,8 +39,8 @@ let driving: { phase: string; stationBuild?: string | null } | null = null
 /** What each `update_handoff` answers, in turn (a refusal, or null to go ahead); empty = go ahead. */
 let handoffs: (string | null)[] = []
 /** What each `install_beta_update` answers, in turn (the hand-off's refusal, or null once
- *  installed); empty = installed. */
-let betaInstall: (string | null)[] = []
+ *  installed), at once or when the promise resolves; empty = installed. */
+let betaInstall: (string | null | Promise<string | null>)[] = []
 const checkCalls: number[] = []
 /** Every `invoke(cmd)` the hook made through the api bridge, in order. */
 const invoked: string[] = []
@@ -481,6 +481,180 @@ describe('opt-in beta channel', () => {
     await settle()
     expect(result.current.phase).toBe('idle')
     expect(result.current.version).toBeNull()
+  })
+})
+
+// The banner must not contradict the switch: a beta still on offer after betas were switched off
+// named a version the operator had just refused, and its Install restarted Nexus and installed
+// nothing.
+describe('beta versions switched off while a beta is on offer', () => {
+  const BETA = '9.9.9-beta.1'
+  const TRANSMITTING = 'Transmitting — finish the over first'
+  const installs = () =>
+    invoked.filter((c) => ['install_beta_update', 'plugin:install', 'restart_app'].includes(c))
+  function stable(version: string) {
+    return () =>
+      Promise.resolve({
+        available: true,
+        version,
+        download: () => Promise.resolve(),
+        install: () => {
+          invoked.push('plugin:install')
+          return Promise.resolve()
+        },
+      })
+  }
+  async function press(result: { current: { install: () => void } }) {
+    act(() => result.current.install())
+    await settle()
+  }
+  async function hourLater() {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(HOUR + 1000)
+    })
+  }
+  /** The hook with a beta on offer, and the switch. `stableFirst`: betas were off at the start, so
+   *  a version on the stable list was downloaded before the beta took its place. */
+  async function betaOnOffer(stableFirst = false) {
+    betaInfo = { version: BETA, notes: null }
+    const { result, rerender } = renderHook(({ betas }) => useSelfUpdate(betas), {
+      initialProps: { betas: !stableFirst },
+    })
+    const betas = async (on: boolean) => {
+      rerender({ betas: on })
+      await settle()
+    }
+    await settle()
+    if (stableFirst) {
+      expect(result.current.version, 'control: the stable version waits').toBe('9.9.8')
+      await betas(true)
+    }
+    expect(result.current.phase, 'control: the beta is on offer').toBe('ready')
+    expect(result.current.version).toBe(BETA)
+    return { result, betas }
+  }
+
+  it('the offer goes at once, stays away, and Install has nothing to do', async () => {
+    nextCheck = () => Promise.resolve(null)
+    const { result, betas } = await betaOnOffer()
+    await betas(false)
+    expect(checkCalls, 'control: the stable list was read').toHaveLength(1)
+    expect(result.current.phase).toBe('idle')
+    expect(result.current.version).toBeNull()
+    await hourLater()
+    expect(result.current.phase).toBe('idle')
+    await press(result)
+    expect(installs()).toEqual([])
+  })
+
+  it('it goes with no connection too', async () => {
+    nextCheck = () => Promise.reject(new Error('offline'))
+    const { result, betas } = await betaOnOffer()
+    await betas(false)
+    expect(result.current.phase).toBe('idle')
+    expect(result.current.version).toBeNull()
+  })
+
+  it('a beta whose install failed goes as well', async () => {
+    nextCheck = () => Promise.resolve(null)
+    const { result, betas } = await betaOnOffer()
+    betaInstall = [Promise.reject(new Error('download failed'))]
+    await press(result)
+    expect(result.current.phase, 'control: the install failed').toBe('error')
+    await betas(false)
+    expect(result.current.phase).toBe('idle')
+  })
+
+  it('a newer stable version is offered in its place, and Install installs that one', async () => {
+    nextCheck = stable('9.9.8')
+    const { result, betas } = await betaOnOffer()
+    await betas(false)
+    expect(result.current.phase).toBe('ready')
+    expect(result.current.version).toBe('9.9.8')
+    await press(result)
+    expect(installs()).toEqual(['plugin:install', 'restart_app'])
+  })
+
+  it('a stable version that waited before the beta came is offered again', async () => {
+    nextCheck = stable('9.9.8')
+    const { result, betas } = await betaOnOffer(true)
+    await betas(false)
+    expect(result.current.phase).toBe('ready')
+    expect(result.current.version).toBe('9.9.8')
+    await press(result)
+    expect(installs()).toEqual(['plugin:install', 'restart_app'])
+  })
+
+  it('CONTROL: what came from the stable list stays, and is not downloaded again', async () => {
+    const download = vi.fn(() => Promise.resolve())
+    nextCheck = offering('9.9.8', download)
+    const { result, rerender } = renderHook(({ betas }) => useSelfUpdate(betas), {
+      initialProps: { betas: false },
+    })
+    await settle()
+    for (const betas of [true, false]) {
+      rerender({ betas }) // the beta list has nothing newer
+      await settle()
+      expect(result.current.phase).toBe('ready')
+      expect(result.current.version).toBe('9.9.8')
+    }
+    expect(download).toHaveBeenCalledTimes(1)
+  })
+
+  it('CONTROL: switched on again, the beta is offered again', async () => {
+    nextCheck = () => Promise.resolve(null)
+    const { result, betas } = await betaOnOffer()
+    await betas(false)
+    await betas(true)
+    expect(result.current.phase).toBe('ready')
+    expect(result.current.version).toBe(BETA)
+  })
+
+  it.each([
+    ['a stable version waits too', stable('9.9.8'), true],
+    ['there is no connection', () => Promise.reject(new Error('offline')), false],
+  ])('an install under way ends as it began, also when %s', async (_when, check, stableFirst) => {
+    nextCheck = check
+    const { result, betas } = await betaOnOffer(stableFirst)
+    let finish: (why: string | null) => void = () => {}
+    betaInstall = [new Promise((resolve) => (finish = resolve))]
+    await press(result)
+    expect(result.current.phase, 'control: the beta is being installed').toBe('installing')
+    await betas(false)
+    expect(result.current.phase).toBe('installing')
+    expect(result.current.version).toBe(BETA)
+    finish(null)
+    await settle()
+    expect(installs(), 'the beta alone, then the restart').toEqual(['install_beta_update', 'restart_app'])
+  })
+
+  it('an install refused after the switch went off restarts nothing, and the next check takes the beta away', async () => {
+    nextCheck = () => Promise.resolve(null)
+    const { result, betas } = await betaOnOffer()
+    let finish: (why: string | null) => void = () => {}
+    betaInstall = [new Promise((resolve) => (finish = resolve))]
+    await press(result)
+    await betas(false)
+    finish(TRANSMITTING)
+    await settle()
+    expect(result.current.phase).toBe('ready')
+    expect(invoked).not.toContain('restart_app')
+    await hourLater()
+    expect(result.current.phase).toBe('idle')
+    expect(result.current.version).toBeNull()
+  })
+
+  it('a beta already in place, waiting only for the restart, keeps its banner and is not installed twice', async () => {
+    nextCheck = stable('9.9.8')
+    const { result, betas } = await betaOnOffer()
+    handoffs = [TRANSMITTING] // the relaunch is refused, the files are in place
+    await press(result)
+    expect(installs(), 'control: in place, not restarted').toEqual(['install_beta_update'])
+    await betas(false)
+    expect(result.current.phase).toBe('ready')
+    expect(result.current.version).toBe(BETA)
+    await press(result)
+    expect(installs()).toEqual(['install_beta_update', 'restart_app'])
   })
 })
 
