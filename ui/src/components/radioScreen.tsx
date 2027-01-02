@@ -422,7 +422,7 @@ export function RadioVfo({ name, tags, sub = false, children }: { name: string; 
 
 /** The room between the transmit strip's foot and the dock's top, written on the log's box as `--radio-form-room`
  *  (layout px) while the form is open: the open form's greatest height. Measured, because CSS cannot read a
- *  sibling's box; re-read on every resize and every scroll of the frame. */
+ *  sibling's box; re-read on every resize of the frame or a part of it, and on every scroll. */
 function useFormRoom(ref: RefObject<HTMLDivElement>, open: boolean) {
   useLayoutEffect(() => {
     const el = ref.current
@@ -442,8 +442,9 @@ function useFormRoom(ref: RefObject<HTMLDivElement>, open: boolean) {
     frame.addEventListener('scroll', apply, { passive: true })
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(apply)
     ro?.observe(frame)
-    const canvas = frame.querySelector(':scope > .board-canvas')
-    if (canvas) ro?.observe(canvas)
+    // Every part of the frame: a head that grows moves the strip, and on a small window, where the frame scrolls,
+    // neither the frame nor the canvas changes its size with it.
+    for (const part of frame.children) ro?.observe(part)
     return () => {
       frame.removeEventListener('scroll', apply)
       ro?.disconnect()
