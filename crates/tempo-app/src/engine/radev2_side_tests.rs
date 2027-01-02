@@ -160,12 +160,13 @@ fn a_radio_that_is_not_on_usb_opens_nothing() {
 /// again. Every other voice is judged as before.
 #[test]
 fn a_mode_the_radio_did_not_say_opens_nothing() {
+    type Way = fn(&mut Engine);
     let two_radios = |e: &mut Engine| {
         let id = e.add_radio();
         e.set_active_radio(id);
         assert_eq!(e.settings.active_radio, id, "premise");
     };
-    let ways: [(&str, fn(&mut Engine)); 2] = [
+    let ways: [(&str, Way); 2] = [
         ("not said", Engine::mark_rig_mode_unread),
         ("another radio", two_radios),
     ];
