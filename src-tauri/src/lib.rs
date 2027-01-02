@@ -13697,8 +13697,9 @@ async fn get_path_regions(
 }
 
 /// The band advice of a served snapshot (fresh, or cached at any age), made for `now`: the
-/// advisor, the best band per region, the banners and the worldwide ranking, from the windows
-/// `get_propagation` gathered and from `wx`, the Kp and X-ray that may speak for now.
+/// shower near its peak, the advisor, the best band per region, the banners and the worldwide
+/// ranking, from the windows `get_propagation` gathered and from `wx`, the Kp and X-ray that may
+/// speak for now.
 fn advise_for_now(
     snap: &mut propagation::PropagationSnapshot,
     call: &str,
@@ -13708,6 +13709,8 @@ fn advise_for_now(
     wide: &[propagation::PathSpot],
     wx: &propagation::SpaceWx,
 ) {
+    // The band ladder names the shower of the hour it is read in, not of the fetch.
+    snap.shower = propagation::meteor::shower_near_peak(now);
     // Rebuild the band advisor on the ANCHORED (operator-reachable) window — "best
     // band FOR YOU", reflecting activity AROUND the operator, NOT the busiest band
     // worldwide. Rebuild whenever we have any anchored evidence (own-call MQTT,
@@ -13815,6 +13818,23 @@ mod served_advisory_tests {
             snap.advisory.bands.len(),
             propagation::model::Band::ALL.len()
         );
+    }
+
+    /// The shower is the one of the hour the snapshot is served in, not of the fetch: the Geminids
+    /// of 2027 (peak 14 December about 20 UTC) start to be named while a cached snapshot is served,
+    /// and stop.
+    #[test]
+    fn a_cached_snapshot_names_the_shower_of_now() {
+        let wx = propagation::SpaceWx::default();
+        let noon = 1_829_304_000; // 2027-12-20 12:00 UTC
+        let mut snap = cached(FETCHED);
+        for (days_before, name) in [(6, Some("Geminids")), (5, Some("Geminids")), (0, None)] {
+            let now = noon - days_before * 86_400;
+            advise_for_now(&mut snap, "KD9TAW", "EN52", now, &[], &[], &wx);
+            assert_eq!(snap.shower, name, "{days_before}");
+            let sent = serde_json::to_value(&snap).unwrap();
+            assert_eq!(sent.get("shower").and_then(|s| s.as_str()), name);
+        }
     }
 
     /// What a band nobody heard may not say once the model is gone: the model's reason ("open
@@ -24053,6 +24073,114 @@ mod contest_session_tests {
         }
     }
 
+    /// A backup restored on a computer, each of them as (beta versions on, the question about them
+    /// answered): the switch there afterwards, and whether the UI state it saves holds the answer.
+    /// `edit` is done to the backup first.
+    fn betas_after_a_restore(
+        tag: &str,
+        backup: (bool, bool),
+        here: (bool, bool),
+        afar: Option<&crate::command_dispatch::Afar>,
+        edit: impl Fn(&mut serde_json::Value),
+    ) -> (bool, Option<bool>) {
+        let (dir, engine) = super::durable_command_tests::engine_on_store(tag, 0);
+        let ui = |answered: bool| {
+            let mut ui = std::collections::BTreeMap::new();
+            ui.insert("nexus.watchlist".to_string(), "[]".to_string());
+            if answered {
+                ui.insert(super::BETAS_ANSWERED.to_string(), "1".to_string());
+            }
+            ui
+        };
+        engine_lock(&engine).set_beta_updates(backup.0);
+        let text = settings_bundle(&engine, ui(backup.1), afar).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["settings"]["mycall"] = serde_json::json!("W9REST");
+        edit(&mut v);
+        engine_lock(&engine).set_beta_updates(here.0);
+        let mut saved = None;
+        restore_settings_bundle(
+            &engine,
+            v.to_string(),
+            || ui(here.1),
+            |ui| {
+                saved = Some(ui);
+                true
+            },
+            no_key_change,
+        )
+        .unwrap();
+        let s = engine_lock(&engine).settings().clone();
+        assert_eq!(s.mycall, "W9REST", "CONTROL: {tag} was restored");
+        let _ = std::fs::remove_dir_all(&dir);
+        (
+            s.beta_updates,
+            saved.map(|ui| ui.contains_key(super::BETAS_ANSWERED)),
+        )
+    }
+
+    /// What a computer can be when a backup is restored on it, as (betas on, answered): a new one,
+    /// one that said No, one that said Yes, and one with betas on from before the question.
+    const BETAS_HERE: [(bool, bool); 4] =
+        [(false, false), (false, true), (true, true), (true, false)];
+
+    /// ⛔ A BACKUP THAT HOLDS NO ANSWER TO THE QUESTION ABOUT BETA VERSIONS LEAVES THE SWITCH AS IT
+    /// IS, either way: one of a version before the question, or of this one before it was answered.
+    #[test]
+    fn a_backup_without_the_beta_answer_leaves_the_switch() {
+        for app in ["1.26.4", "1.27.0-beta.3", env!("CARGO_PKG_VERSION")] {
+            for on in [false, true] {
+                for here in BETAS_HERE {
+                    let (now, answer) =
+                        betas_after_a_restore("betas-unanswered", (on, false), here, None, |v| {
+                            v["app"] = serde_json::json!(app)
+                        });
+                    assert_eq!(now, here.0, "{app}, betas {on}, restored on {here:?}");
+                    assert_eq!(answer, Some(false), "it brings no answer");
+                }
+            }
+        }
+    }
+
+    /// ★ A BACKUP THAT HOLDS THE ANSWER BRINGS THE ANSWER AND THE SWITCH: a tester's new computer
+    /// has betas on, a No stays a No there, and neither is asked again.
+    #[test]
+    fn a_backup_with_the_beta_answer_brings_answer_and_switch() {
+        for on in [false, true] {
+            for here in BETAS_HERE {
+                assert_eq!(
+                    betas_after_a_restore("betas-answered", (on, true), here, None, |_| {}),
+                    (on, Some(true)),
+                    "betas {on}, restored on {here:?}"
+                );
+            }
+        }
+    }
+
+    /// A backup made from afar holds the station's half of the UI state alone, so no answer: this
+    /// computer keeps its own, and its switch. So does one with no UI state at all.
+    #[test]
+    fn a_backup_from_afar_or_of_the_settings_alone_leaves_the_betas() {
+        for on in [false, true] {
+            for here in BETAS_HERE {
+                let afar = Some(&FROM_AFAR);
+                assert_eq!(
+                    betas_after_a_restore("betas-afar", (on, true), here, afar, |_| {}),
+                    (here.0, Some(here.1)),
+                    "from afar, betas {on}, restored on {here:?}"
+                );
+                let alone = |v: &mut serde_json::Value| {
+                    v.as_object_mut().unwrap().remove("uiState");
+                };
+                assert_eq!(
+                    betas_after_a_restore("betas-alone", (on, true), here, None, alone),
+                    (here.0, None),
+                    "settings alone, betas {on}, restored on {here:?}"
+                );
+            }
+        }
+    }
+
     /// ★ A BACKUP THAT CARRIES NO PATHS AT ALL leaves the station's as they are: a missing TQSL
     /// program or sound-file list is not an empty one.
     #[test]
@@ -27313,6 +27441,10 @@ const STATION_TX_SAFETY: [&str; 17] = [
 /// ([`keep_the_stations_paths`]).
 const STATION_PATHS_LEFT_OUT: &str = "stationPathsLeftOut";
 
+/// The UI state's key that says the question about beta versions was answered on this computer
+/// (`ui/src/shell/betaRule.ts`).
+const BETAS_ANSWERED: &str = "nexus.shell.betasAnswered";
+
 /// One settings object (the bundle's own, or a saved profile's) without the station's paths: each
 /// of [`STATION_PATHS`] left out, which a restore and a profile load read as "keep this station's",
 /// and each voice-keyer slot's recording blanked, as a slot is before one is recorded. A slot that
@@ -27781,6 +27913,11 @@ fn restore_settings_bundle(
     keep_the_stations_power_caps(&mut settings, &own);
     keep_the_stations_power_switches(&mut settings, &own);
     own_logbook::hold_back(&mut settings, &own);
+    // ⛔ The beta switch comes with the answer to the question about it, never alone: a backup that
+    // holds none leaves this computer's switch and answer as they are.
+    if v["uiState"].get(BETAS_ANSWERED).is_none() {
+        settings.beta_updates = own.beta_updates;
+    }
     // ⛔ Nothing of the Open Spotting Network that is off at this station is started by the backup
     // (`apply_restored_settings`).
     // Where uploads start is kept beside the log, never in the settings, so a restore leaves it as
@@ -39487,14 +39624,30 @@ fn set_logbook_filters(
 /// its own writes). Silently returning a beta tester to the stable channel produces no error,
 /// no toast and no log line — the betas simply stop arriving. `Engine::apply_settings` now
 /// keeps the live value, so this is the only thing that can change it.
+///
+/// A failed save is an error, not a log line: the station is back on the channel it was on, and the
+/// question about beta versions at startup is not counted as answered.
 #[tauri::command(async)]
 fn set_beta_updates(state: State<'_, SharedEngine>, on: bool) -> Result<AppSnapshot, String> {
-    let mut eng = engine_lock(&state);
-    let s = eng.set_beta_updates(on);
-    persist_settings(s.clone(), |e| {
-        eprintln!("tempo: failed to persist beta updates opt-in: {e}")
-    });
-    Ok(eng.snapshot())
+    keep_beta_updates(&state, on, |s| persist_settings(s, |_| {}))
+}
+
+fn keep_beta_updates(
+    engine: &SharedEngine,
+    on: bool,
+    save: impl FnOnce(Settings) -> tempo_app::settings::writer::Ticket,
+) -> Result<AppSnapshot, String> {
+    let (was, saved) = {
+        let mut eng = engine_lock(engine);
+        let was = eng.settings().beta_updates;
+        (was, save(eng.set_beta_updates(on).clone()))
+    };
+    // Waited for with the lock released.
+    if let Err(e) = saved.wait() {
+        engine_lock(engine).set_beta_updates(was);
+        return Err(format!("could not save the settings: {e}"));
+    }
+    Ok(engine_lock(engine).snapshot())
 }
 
 /// Start Nexus when the operator signs in to this computer — Settings ▸ Start at sign-in, and the
@@ -63170,6 +63323,7 @@ const LAUNCHER_PROBE: std::time::Duration = std::time::Duration::from_millis(400
 /// what the detached spawn was avoiding in the first place.
 #[cfg(target_os = "linux")]
 fn spawn_launcher(program: &str, args: &[&str], url: &str) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     let mut child = tempo_core::process::command(program)
         .args(args)
@@ -63177,6 +63331,8 @@ fn spawn_launcher(program: &str, args: &[&str], url: &str) -> Result<(), String>
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        // A signal meant for Nexus's terminal does not reach the browser.
+        .process_group(0)
         .spawn()
         .map_err(|e| format!("{program}: {e}"))?;
     let deadline = std::time::Instant::now() + LAUNCHER_PROBE;
@@ -63186,6 +63342,8 @@ fn spawn_launcher(program: &str, args: &[&str], url: &str) -> Result<(), String>
             Ok(Some(status)) => return Err(format!("{program} exited with {status}")),
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
+                    // Reaped when it does exit.
+                    std::thread::spawn(move || child.wait());
                     return Ok(());
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -63304,6 +63462,23 @@ fn open_url_checked(url: &str) -> Result<(), String> {
         }
     }
     Err(format!("no launcher opened it ({})", refusals.join("; ")))
+}
+
+/// Open a web page in the operator's browser, and say so when it did not open. On Linux the
+/// launcher's own verdict is read ([`open_url_checked`]), which takes up to [`LAUNCHER_PROBE`]:
+/// call it from an `async` command. Windows and macOS report a real error through the plugin.
+fn open_web_page(app: &tauri::AppHandle, url: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let result = {
+        let _ = app;
+        open_url_checked(&url)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let result = open_on_host(app, url);
+    if let Err(e) = &result {
+        tempo_core::applog::warn("browser", &format!("a web page did not open: {e}"));
+    }
+    result
 }
 
 /// Open the download page (GitHub Releases) in the operator's default browser: with the `version`
@@ -63489,10 +63664,10 @@ fn qrz_url(call: &str) -> Option<String> {
 
 /// Open a station's QRZ.com profile in the operator's default browser (the roster /
 /// logbook "who is this?" affordance).
-#[tauri::command]
+#[tauri::command(async)]
 fn open_qrz_page(app: tauri::AppHandle, call: String) -> Result<(), String> {
     let url = qrz_url(&call).ok_or("no callsign")?;
-    open_on_host(&app, url)
+    open_web_page(&app, url)
 }
 
 /// The native title bar's theme, from the operator's theme pick: `"light"`, `"dark"`, or
@@ -63537,10 +63712,10 @@ fn dxped_page_url(call: &str, url: Option<&str>) -> Option<String> {
 
 /// Open a DXpedition's webpage — the calendar's "tell me more about this
 /// operation" affordance.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_dxped_page(app: tauri::AppHandle, call: String, url: Option<String>) -> Result<(), String> {
     let target = dxped_page_url(&call, url.as_deref()).ok_or("no page to open")?;
-    open_on_host(&app, target)
+    open_web_page(&app, target)
 }
 
 /// Fire an OS notification (Pounce's "new one" alert). Routed through Rust — the
@@ -63582,7 +63757,7 @@ fn os_notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), S
 /// Rust commands, like [`open_qrz_page`], rather than widen the webview's ACL). The scheme
 /// is validated HERE, same principle as [`dxped_page_url`]: this is the trust boundary that
 /// hands a UI-supplied string (some of it third-party feed data) to the operator's browser.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
     if !(lower.starts_with("http://") || lower.starts_with("https://"))
@@ -63590,7 +63765,7 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     {
         return Err("not an http(s) URL".to_string());
     }
-    open_on_host(&app, url)
+    open_web_page(&app, url)
 }
 
 /// Open the system's own sound settings, for the button under the receive level: Nexus opens the
@@ -72468,6 +72643,33 @@ mod tests {
             super::spawn_launcher("nexus-no-such-launcher-exists", &[], url).is_err(),
             "a launcher that is not installed is not a success either"
         );
+    }
+
+    /// #835: a click on QRZ opened nothing and said nothing, because on Linux the launcher's
+    /// refusal was never read. Every command that opens a web page reads it. Source-scanned:
+    /// under test is which opener the commands call, and a real call would start a browser.
+    #[test]
+    fn every_command_that_opens_a_web_page_says_when_it_did_not() {
+        let src = include_str!("lib.rs");
+        for sig in [
+            "fn open_qrz_page(",
+            "fn open_dxped_page(",
+            "fn open_external_url(",
+        ] {
+            let at = src
+                .find(&format!("\n{sig}"))
+                .unwrap_or_else(|| panic!("{sig} is defined"));
+            let body = &src[at..at + src[at..].find("\n}\n").expect("its end")];
+            assert!(body.contains("open_web_page(&app, "), "{sig}");
+            // The verdict takes up to LAUNCHER_PROBE, which the window's own thread must not wait.
+            assert!(
+                src[..at].ends_with("#[tauri::command(async)]"),
+                "{sig} runs off the UI thread"
+            );
+        }
+        let at = src.find("\nfn open_web_page").expect("the opener");
+        let body = &src[at..at + src[at..].find("\n}\n").expect("its end")];
+        assert!(body.contains("open_url_checked("));
     }
 
     /// The roster's State-or-Province column and the log record's ADIF `STATE` both come from
@@ -81977,6 +82179,33 @@ mod tests {
             let off = super::notice_offers_betas(bundle.as_ref(), false);
             assert!(!off, "{bundle:?}, switch off");
         }
+    }
+
+    /// ⛔ A beta opt-in that did not reach the disk is an error, and the station stays on the channel
+    /// it was on: the caller says so, and the question at startup is not counted as answered.
+    #[test]
+    fn a_beta_opt_in_that_was_not_saved_is_an_error_and_is_not_on() {
+        use tempo_app::engine::{engine_lock, Engine};
+        use tempo_app::settings::{writer::SettingsWriter, Settings};
+        let dir = std::env::temp_dir().join(format!("nexus-beta-opt-in-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A folder that is a file: nothing can be written in it.
+        std::fs::write(dir.join("file"), "x").unwrap();
+        let engine: super::SharedEngine =
+            std::sync::Arc::new(std::sync::Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        let to = |path: std::path::PathBuf| {
+            move |s: Settings| SettingsWriter::of(&path).queue(s, |_| {})
+        };
+        let refused = super::keep_beta_updates(&engine, true, to(dir.join("file/settings.json")));
+        assert!(refused.is_err(), "it was not saved");
+        assert!(!engine_lock(&engine).settings().beta_updates);
+
+        // CONTROL: saved, it is on, here and in the file.
+        let file = dir.join("settings.json");
+        assert!(super::keep_beta_updates(&engine, true, to(file.clone())).is_ok());
+        assert!(engine_lock(&engine).settings().beta_updates);
+        assert!(Settings::load(&file).beta_updates);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The check reads the switch as it stands, not as it stood at launch.

@@ -126,7 +126,8 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
     () =>
       new Proxy({ getExtension: () => null } as Record<string | symbol, unknown>, {
-        get: (t, k) => (k in t ? t[k] : () => ({ addColorStop() {} })),
+        // `data`: the 2-D map puts its aurora on a canvas as pixels.
+        get: (t, k) => (k in t ? t[k] : () => ({ addColorStop() {}, data: { set() {} } })),
       }) as unknown as RenderingContext,
   )
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)

@@ -4,6 +4,8 @@
 // (no canvas, no DOM) so the layout is unit-testable; the caller measures text
 // widths and draws at the returned centers.
 
+import type { Box } from './ownStationTag'
+
 /** One label's anchor: x = left edge, w = measured width, y = CENTER line
  * (canvas textBaseline "middle"). */
 export interface LabelBox {
@@ -50,4 +52,16 @@ export function decollideLabels(
     }
   }
   return y
+}
+
+/** WHICH STATIONS' CALLS ARE WRITTEN where they would lie on one another: the lowest `rank` first (the strongest need),
+ *  each only if its box is clear of those already written; of two alike, the first by the alphabet, so the choice stays
+ *  as stations come and go. Under 0 is the selected station's, so it is always written. The rest come as zooming
+ *  in makes room. */
+export function placeCalls<T extends { text: string; rank: number; box: Box }>(calls: readonly T[]): T[] {
+  const kept: T[] = []
+  for (const c of [...calls].sort((a, b) => a.rank - b.rank || (a.text < b.text ? -1 : 1))) {
+    if (kept.every(({ box: b }) => c.box.x1 <= b.x0 || b.x1 <= c.box.x0 || c.box.y1 <= b.y0 || b.y1 <= c.box.y0)) kept.push(c)
+  }
+  return kept
 }

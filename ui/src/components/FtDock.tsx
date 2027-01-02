@@ -42,6 +42,7 @@
 import { useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import { openQrzPage } from '../api'
+import { withErrorToast } from '../toast'
 import type { QsoStatus } from '../types'
 import { formatReport } from '../txMessages'
 import { upperTyped } from '../typedInput'
@@ -299,7 +300,7 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
       <div className="ftdock-log-line">
         <span className="ftdock-log-label">{t('operate.dock.log')}</span>
         <span className="ftdock-lookup">{lookup}</span>
-        <button type="button" className="ftdock-qrz" disabled={!call} onClick={() => void openQrzPage(call).catch(() => {})} title={`${t('operate.dock.qrz.title')} · ${keyChord(['ctrl'], 'L')}`} aria-keyshortcuts="Control+L">
+        <button type="button" className="ftdock-qrz" disabled={!call} onClick={() => void withErrorToast(() => openQrzPage(call), t('callbook.qrzPage.failed', { call }))} title={`${t('operate.dock.qrz.title')} · ${keyChord(['ctrl'], 'L')}`} aria-keyshortcuts="Control+L">
           {QRZ}
         </button>
         <button

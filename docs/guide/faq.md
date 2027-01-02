@@ -397,6 +397,10 @@ and an altered installer is refused. Windows, macOS and the Linux AppImage updat
 place; the `.deb` packages, both Raspberry Pi ones included, are managed by your package
 system and notify you instead.
 
+Nexus asks you once whether you want beta versions, the first time you start 1.27 after an
+update or the third time you start a new install, and you can change your answer any time in
+**Settings ▸ Nexus itself ▸ App updates**.
+
 ### Why does eQSL not count toward DXCC here?
 
 ARRL's DXCC rules accept only LoTW, paper QSL, and approved bureau cards for award credit; eQSL

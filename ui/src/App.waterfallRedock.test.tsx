@@ -137,6 +137,7 @@ beforeEach(() => {
   __resetDurableForTest()
   __resetBoardHostForTests()
   pastTheSwitch()
+  localStorage.setItem('nexus.shell.betasAnswered', '1') // past the question about beta versions
   bridgeCalls.length = 0
   listeners.length = 0
   window.__TAURI_INTERNALS__ = {

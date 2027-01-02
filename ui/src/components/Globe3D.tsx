@@ -60,8 +60,8 @@ import {
 import { usePaletteKey } from '../usePaletteRoles'
 import { gridOnEarth, gridToLatLon } from '../grid'
 import { BEAM_LINE, beamLines, useBeamHeading } from '../features/beamHeading'
-import { drawRarityRing, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
-import { placeHoverCard, MARKER_HALO, markerScaleFor, needColor } from './MapView'
+import { NEED_ORDER, drawRarityRing, needColor, presenceFade, rarityInk, spotFade } from '../features/mapMarks'
+import { placeHoverCard, MARKER_HALO, markerScaleFor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
 import { bandColor, openingModeColor } from '../bandColors'
@@ -534,7 +534,6 @@ const NO_STATIONS: readonly Station[] = []
 /** A heard station's light where nothing is needed, and where all of them are worked. */
 const HEARD_RGB: RGB = [0.14, 0.36, 0.74]
 const WORKED_RGB: RGB = [0.13, 0.19, 0.3]
-const NEED_ORDER: readonly NeedTag[] = ['NewEntity', 'NewIota', 'NewZone', 'NewBand', 'NewMode', 'Confirm']
 
 /** The Connect globe. Reload, on a globe whose WebGL context was lost and never came back, mounts it
  *  afresh: the same path as picking 3D again (the layers come back from their store). */

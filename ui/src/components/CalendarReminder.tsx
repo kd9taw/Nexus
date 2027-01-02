@@ -37,7 +37,7 @@ export function CalendarReminder({ box, empty = null, onOpen }: { /** The class 
       // From the runs already begun to those of the next three hours; asked again each hour.
       contestCalendarBetween(at, at + 3 * HOUR)
         .then((a) => live && setAnswer(a))
-        .catch(() => {})
+        .catch(() => (asked = 0))
     }
     // The hour by the clock, not by a timer of its own: that one stands still while the computer sleeps.
     const tick = () => {

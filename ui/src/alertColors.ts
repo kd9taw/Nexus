@@ -62,6 +62,14 @@ const CURTAIN_INKS: readonly { hem: Ink; low: Ink; top: Ink }[] = [
   { hem: [130, 205, 160], low: [205, 45, 95], top: [150, 14, 64] },
 ]
 export const auroraCurtainInks = (g: number) => CURTAIN_INKS[Math.max(0, Math.min(5, Math.floor(g) || 0))]
+/** The same inks as the flat maps' light: on a light map (`pale`) the greens and the G2's rose are deeper, or the band is
+ *  lost on its ground. The crimsons are deep as they are. */
+export function auroraLightInks(g: number, pale: boolean): { hem: Ink; low: Ink; top: Ink } {
+  const inks = auroraCurtainInks(g)
+  if (!pale) return inks
+  const deeper = (ink: Ink) => ink.map((v) => Math.round(v * 0.75)) as unknown as Ink
+  return g >= 3 ? { ...inks, hem: deeper(inks.hem) } : { hem: deeper(inks.hem), low: deeper(inks.low), top: deeper(inks.top) }
+}
 /** Its edge line and the line's label: the crimsons are too dark to read on a dark map, so from G2 up the edge is
  * the rose, round an oval that says how strong the storm is. */
 export const auroraEdgeInk = (g: number): Ink => auroraInk(Math.min(g, 2))

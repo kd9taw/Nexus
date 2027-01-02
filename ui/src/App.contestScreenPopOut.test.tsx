@@ -225,6 +225,7 @@ function respond(cmd: string): unknown {
 beforeEach(() => {
   localStorage.clear()
   pastTheSwitch()
+  localStorage.setItem('nexus.shell.betasAnswered', '1') // past the question about beta versions
   bridgeCalls.length = 0
   listeners.length = 0
   fieldDay = ILQP

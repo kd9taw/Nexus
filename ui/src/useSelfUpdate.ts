@@ -210,7 +210,18 @@ export function useSelfUpdate(betaEnabled: boolean): SelfUpdate {
           return 'quiet'
         }
       }
-      isBeta.current = false
+      // Betas were switched off while one was on offer: the offer goes, and with it a stable version
+      // downloaded before the beta took its place, so the check below offers that one afresh. An
+      // install under way, or in place and waiting for its restart, ends as it began.
+      if (isBeta.current) {
+        if (pressed.current || installed.current != null) return 'answered'
+        isBeta.current = false
+        free(handle.current)
+        handle.current = null
+        fetched.current = null
+        setVersion(null)
+        setPhase('idle')
+      }
       let found = false
       let up: UpdaterHandle | null = null
       try {

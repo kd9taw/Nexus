@@ -12,6 +12,9 @@
 //       window and topmost at its centre; at its opening size the toolbar is one line.
 //   (c) THE LOGBOOK IN THE MAIN WINDOW at the comfort floor, in every language: Tools opens a tray with ⧉ Pop out in
 //       it, whole and topmost.
+//   (d) MEMORIES IN ITS OWN WINDOW BESIDE THE MAIN ONE, two real windows of one browser storage and one saved file, on a
+//       list from an earlier day: a channel added, renamed, moved and deleted in either is so in both and in the file,
+//       and neither window's next change puts back what the other's had changed.
 // THE CONTROLS, run every time: a sheet laid over Stop TX must be caught by (a)'s reading, and one laid over Log QSO by
 // (b)'s.
 //
@@ -35,6 +38,8 @@ export async function eqslSentMarkReview(): Promise<any> { return [] }
 export async function callbookUpdateStatus(): Promise<any> { return { running: false } }
 export async function callbookUpdateTakeEnd(): Promise<any> { return null }
 export async function sharedLogOverview(): Promise<any> { return { role: 'own' } }
+export async function uiStateLoad(): Promise<any> { return JSON.parse(localStorage.getItem('probe.file') ?? '{}') }
+export async function uiStateSave(state: any): Promise<any> { localStorage.setItem('probe.file', JSON.stringify(state)); return true }
 `
 const LANGS = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 // The Needed board opens its own window at launch unless told not to: off, so the only windows asked for are the probe's.
@@ -169,6 +174,71 @@ try {
     if (!m?.live || !m.whole) red(`(c) ${lang}: ⧉ Pop out is not whole and in reach in the Tools tray`)
     if (lang === 'en') await picture(p, 'logbook-main-tools-1366x768')
     await p.close()
+  }
+
+  {
+    console.log('(d) Memories in two windows')
+    const BANK = 'nexus.memory.bank.v2'
+    const channel = (id, rxMhz) => ({ id, name: id, kind: 'other', rxMhz, mode: 'FM', groups: [], favorite: false, source: 'user', offsetDir: 'minus', toneMode: 'tone', ctcssEncHz: 88.5 })
+    const bank = JSON.stringify({ version: 2, memories: [channel('Hill', 29.62), channel('Lake', 29.66)], groups: [] })
+    const main = await app.openPage('memories', FLOOR, { ...HOME, [BANK]: bank, 'probe.file': JSON.stringify({ [BANK]: bank }) })
+    const { browserContextId } = (await main.call('Target.getTargetInfo')).targetInfo
+    const { targetId } = await app.browser.call('Target.createTarget', { url: `${app.origin}/?panel=memories`, newWindow: true, browserContextId })
+    const { sessionId } = await app.browser.call('Target.attachToTarget', { targetId, flatten: true })
+    const call = (m, params) => app.browser.call(m, params, sessionId)
+    const popped = { call, evaluate: async (expression) => (await call('Runtime.evaluate', { expression, returnByValue: true })).result.value }
+    for (const w of [main, popped]) await w.call('Emulation.setFocusEmulationEnabled', { enabled: true })
+    const LIST = `(() => { const rows = [...document.querySelectorAll('.mv-row .mv-row-name')]; return rows.length ? rows.map((e) => e.textContent) : null })()`
+    const FILE = `JSON.parse(JSON.parse(localStorage.getItem('probe.file'))['${BANK}']).memories`
+    const same = async (when, want) => {
+      await sleep(700) // the change's own save, a quarter of a second after it
+      const got = { main: await app.settle(main, LIST), own: await app.settle(popped, LIST), file: (await main.evaluate(FILE)).map((m) => m.name) }
+      console.log(`  ${when}: ${want.join(', ')}`)
+      for (const [where, list] of Object.entries(got)) if (String(list) !== String(want)) red(`(d) ${when}: ${where} has ${list}, not ${want}`)
+    }
+    const press = async (w, what) => {
+      if (!(await w.evaluate(`(() => { const b = ${what}; b?.click(); return !!b })()`))) red(`(d) nothing to press: ${what}`)
+      await sleep(250)
+    }
+    const row = (name) => `[...document.querySelectorAll('.mv-row')].find((r) => r.querySelector('.mv-row-name').textContent === '${name}')`
+    /** Type a name over the one in the field that has the keyboard, and Enter. */
+    const type = async (w, field, name) => {
+      if (!(await w.evaluate(`(() => { const e = ${field}; e?.focus(); e?.select(); return !!e })()`))) return red(`(d) no field to type ${name} in`)
+      await w.call('Input.insertText', { text: name })
+      for (const type of ['keyDown', 'keyUp']) await w.call('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    }
+    const added = async (w, name) => {
+      await press(w, `[...document.querySelectorAll('.mv-tool')].find((b) => b.textContent.includes('New'))`)
+      await type(w, `document.querySelector('.mv-add input')`, name)
+    }
+    const renamed = async (w, name, to) => {
+      await press(w, `${row(name)}?.querySelector('.mv-row-edit')`)
+      await type(w, `${row(name)}?.querySelector('.mv-row-line ~ * input')`, to)
+      await press(w, `${row(to)}?.querySelector('.mv-row-edit')`)
+    }
+    await same('at the start', ['Hill', 'Lake'])
+    const were = JSON.stringify(await main.evaluate(FILE))
+    await added(popped, 'Ridge')
+    await same('added in its own window', ['Hill', 'Lake', 'Ridge'])
+    await added(main, 'Farm')
+    await same('then one in the main window', ['Hill', 'Lake', 'Ridge', 'Farm'])
+    await renamed(popped, 'Farm', 'Barn')
+    await same('renamed in its own window', ['Hill', 'Lake', 'Ridge', 'Barn'])
+    await renamed(main, 'Ridge', 'Crest')
+    await same('then one in the main window', ['Hill', 'Lake', 'Crest', 'Barn'])
+    await press(popped, `${row('Barn')}?.querySelector('.mv-row-move button')`)
+    await same('moved up in its own window', ['Hill', 'Lake', 'Barn', 'Crest'])
+    await press(main, `${row('Barn')}?.querySelector('.mv-row-move button')`)
+    await same('then in the main window', ['Hill', 'Barn', 'Lake', 'Crest'])
+    await press(popped, `${row('Crest')}?.querySelector('.mv-row-del')`)
+    await same('deleted in its own window', ['Hill', 'Barn', 'Lake'])
+    await press(main, `${row('Barn')}?.querySelector('.mv-row-del')`)
+    await same('then one in the main window', ['Hill', 'Lake'])
+    // The two channels of the earlier day, with their shift and tone, as they were.
+    const are = JSON.stringify(await main.evaluate(FILE))
+    if (are !== were) red(`(d) the two channels nobody changed are not as they were: ${are}`)
+    await app.browser.call('Target.closeTarget', { targetId })
+    await main.close()
   }
 } finally {
   await app.stop()

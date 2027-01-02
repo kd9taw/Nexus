@@ -34,6 +34,18 @@ it('FIX: shows entries another writer added while it was open', () => {
   expect(listed()).toEqual(['Bouvet', 'VP8*', '3Y0J'])
 })
 
+it('FIX: an entry added in another window of Nexus is shown, and the next edit keeps it', () => {
+  render(<WatchlistPanel />)
+  act(() => {
+    localStorage.setItem('nexus.watchlist', JSON.stringify([newWatchFilter('dxcc', 'Bouvet')]))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'nexus.watchlist' }))
+  })
+  expect(listed()).toEqual(['Bouvet'])
+  fireEvent.change(screen.getByRole('textbox', { name: t('watchlist.add.value.aria') }), { target: { value: 'K1ABC' } })
+  fireEvent.click(screen.getByRole('button', { name: t('watchlist.add.submit') }))
+  expect(loadWatchlist().map((f) => f.value)).toEqual(['Bouvet', 'K1ABC'])
+})
+
 it('FIX: its next edit keeps them', () => {
   render(<WatchlistPanel />)
   elsewhere(['VP8*'])

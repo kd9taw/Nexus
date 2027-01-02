@@ -11,6 +11,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MapView, NIGHT_INK } from './MapView'
 import { bandLabelForMhz } from '../band'
+import { HEARD_ON_LIGHT } from '../features/mapMarks'
 import { gridToLatLon } from '../grid'
 import type { OtaMapSpot, Station } from '../types'
 import type { StreetPack } from '../features/streetPack'
@@ -580,5 +581,18 @@ describe('MapView on Street — the night side', () => {
     act(() => streetProps().onCamera?.(camera(ME.lon, ME.lat, 4)))
     expect(laid(NIGHT_INK, 0.2), 'the standard night caps').toBeGreaterThan(0)
     expect(laid('rgb(0, 0, 0)', 0.3), 'a dark basemap’s night caps').toBe(0)
+  })
+
+  it('"heard" is the light maps’ pale dot under the light theme alone, whatever map style is picked', async () => {
+    for (const [theme, style, dots] of [['light', 'dusk', 1], ['light', null, 1], ['dark', 'atlas', 0], ['dark', null, 0]] as const) {
+      if (style) localStorage.setItem('nexus.map.style', style)
+      await mountStreet({ stations: [STATION], theme })
+      fills = []
+      act(() => streetProps().onCamera?.(camera(ME.lon, ME.lat, 6)))
+      expect(fills.length, 'CONTROL: it drew').toBeGreaterThan(0)
+      expect(fills.filter((f) => f.ink === HEARD_ON_LIGHT).length, `${theme}, ${style}`).toBe(dots)
+      cleanup()
+      localStorage.clear()
+    }
   })
 })

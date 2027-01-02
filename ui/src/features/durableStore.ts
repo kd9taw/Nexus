@@ -36,7 +36,20 @@
 // whatever they had written. So a flush reads the file again first and writes only the keys this
 // window changed since the file last matched it, each over what the file holds now: merged by
 // key. With no other writer the merge is the cache itself, byte for byte. A file that cannot be
-// read is written whole, as before, which is what repairs one.
+// read, or is gone, is written whole, as before, which is what repairs one.
+//
+// And a list changed in another window of this Nexus is this window's the moment it is heard
+// (`HEARD_KEYS`). A list is saved whole, so a window still holding the older one would put it back
+// with its next change: a memory saved in the Memories window was gone again after a save in the
+// main one.
+//
+// ── Another Nexus beside this one ───────────────────────────────────────────────────────────
+// A window for each radio (`--profile`) is a program of its own with a file of its own, but on
+// Windows they all share one `localStorage`. So its `storage` event does not say whose list it
+// carries, and in the app no list is taken from it: a window tells the others by an event of the
+// shell (programWindows.ts), which never leaves the program. Key and list are one message, so there
+// is no moment at which one program's list could pass for another's. A browser page (the Remote
+// page, the TV page) has no shell, and there the `storage` event is the one that is heard.
 //
 // ── Driving another station ─────────────────────────────────────────────────────────────────
 // On a computer that drives another station, the station's keys (`STATION_KEYS`) come from that
@@ -103,6 +116,9 @@ export const DURABLE_KEYS: readonly string[] = [
   // The contests starred for a reminder (features/calendar). On the computer the operator sits at: that is where
   // the reminder shows.
   'nexus.contests.starred',
+  // That the question about beta versions was answered (shell/betaRule): once per computer, so neither a lost browser
+  // store nor a restored backup brings it back.
+  'nexus.shell.betasAnswered',
 ]
 
 /** The MAIN window's pane layout is durable; a detached panel's is not.
@@ -141,6 +157,20 @@ export const STATION_KEYS: readonly string[] = [
   'nexus.watchlist',
 ]
 
+/** The lists an operator changes in more than one window: what another window of this Nexus writes to
+ *  them is taken over as it is heard (see "A second writer" above). The transponder kept for each satellite is
+ *  changed in two windows too and is NOT here: it decides what a pass tunes. */
+const HEARD_KEYS: ReadonlySet<string> = new Set([
+  'nexus.memory.bank.v2',
+  'nexus.watchlist',
+  'nexus.sats.chasing',
+  'nexus.sats.alarms',
+  'nexus.dxped.chasing',
+  'nexus.dxped.alarms',
+  'nexus.boards.library',
+  'nexus.contests.starred',
+])
+
 const durable = new Set(DURABLE_KEYS)
 const station = new Set(STATION_KEYS)
 
@@ -163,6 +193,72 @@ let flushing = false
  *  keeps its key here for the next one. */
 const dirty = new Map<string, number>()
 let changes = 0
+/** What another window of this Nexus wrote to a key last (`null` = removed), and when it was
+ *  heard. It reaches the file a moment after it is heard (`scheduleFlush`), so a flush of this
+ *  window in between reads the older one there: for `HEARD_MS` what was heard stands over it.
+ *  After that the file is right again, whoever wrote it (a paired computer saves only there). */
+const heard = new Map<string, { value: string | null; at: number }>()
+const HEARD_MS = 10_000
+
+/** What one window of the app tells the others of the same program: a list, whole. `from` is the
+ *  window, which hears its own words too. */
+export interface ListChange {
+  from: string
+  key: string
+  value: string | null
+}
+const thisWindow = Math.random().toString(36).slice(2)
+
+/** The windows of this program: to tell them a change, and to hear theirs. */
+export interface ProgramWindows {
+  tell: (change: ListChange) => void
+  hear: (told: (change: ListChange) => void) => Promise<void>
+}
+/** `null` in a browser page. */
+let program: ProgramWindows | null = null
+
+/** Handed in by the app's entry before anything awaits: this module is on a panel's graph, so it
+ *  never reads the window's backend object itself. */
+export function setProgramWindows(windows: ProgramWindows): void {
+  program = windows
+}
+
+/** Whether the readers have something new to read. Heard while the file is still being read, it waits
+ *  for the load. */
+function takeOver(key: string, value: string | null): boolean {
+  if (!HEARD_KEYS.has(key) || elsewhere(key)) return false
+  heard.set(key, { value, at: Date.now() })
+  if (cache) putHeard(cache)
+  return cache !== null
+}
+
+// Registered before any reader's own listener (they import this module), so a reader that reads
+// again on the same event gets the new value.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', ({ key, newValue }) => {
+    if (key !== null && !program) takeOver(key, newValue)
+  })
+}
+
+function hearChange({ from, key, value }: ListChange): void {
+  if (from === thisWindow || !takeOver(key, value)) return
+  // The readers read again on the browser's event, and its own may have come before the list did.
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }))
+}
+
+/** Tell the other windows of this program. As the browser does, not for a value that is the same. */
+function tellThisProgram(key: string, value: string | null): void {
+  if (program && HEARD_KEYS.has(key) && durableGet(key) !== value) program.tell({ from: thisWindow, key, value })
+}
+
+/** Put what was heard in the last `HEARD_MS` over `map`. */
+function putHeard(map: Record<string, string>): void {
+  for (const [key, { value, at }] of heard) {
+    if (Date.now() - at > HEARD_MS) heard.delete(key)
+    else if (value === null) delete map[key]
+    else map[key] = value
+  }
+}
 /** This computer drives another station ([`setRemoteStation`]). */
 let remote = false
 /** On such a computer: whether the station's keys have been loaded from it. Until they have, a
@@ -187,6 +283,7 @@ function elsewhere(key: string): boolean {
 }
 
 function markDirty(key: string): void {
+  heard.delete(key)
   dirty.set(key, ++changes)
 }
 
@@ -203,6 +300,8 @@ export function isDurable(key: string): boolean {
  * `localStorage`, which is exactly the pre-#28 behaviour and is safe.
  */
 export async function loadDurable(): Promise<void> {
+  // First of all, so that no list is read before its changes are heard.
+  await program?.hear(hearChange)
   let loaded: Record<string, string> = {}
   try {
     loaded = (await uiStateLoad()) ?? {}
@@ -247,6 +346,7 @@ export async function loadDurable(): Promise<void> {
       migrated = true
     }
   }
+  putHeard(loaded)
   // This-session writes that arrived before the load beat the file copy (see `preLoad`) —
   // applied AFTER the migration walk, so a pre-load remove also wins over a localStorage
   // copy the migration would otherwise adopt.
@@ -274,10 +374,12 @@ function safeLocalKeys(): string[] {
   }
 }
 
-/** Read a durable key: the store first, then `localStorage`. */
+/** Read a durable key: the store first, then `localStorage`. Not so for a list the loaded file does
+ *  not have: what `localStorage` held has been adopted, and what it holds since is another program's. */
 export function durableGet(key: string): string | null {
   if (cache && key in cache) return cache[key]
-  return elsewhere(key) ? null : safeLocalGet(key)
+  if (elsewhere(key) || (stationLoaded && HEARD_KEYS.has(key))) return null
+  return safeLocalGet(key)
 }
 
 /** Write a durable key to BOTH stores. `localStorage` stays current so it is a live fallback. */
@@ -286,6 +388,7 @@ export function durableSet(key: string, value: string): void {
     // The station's, never this computer's: kept only once the station's copy has loaded.
     if (!stationLoaded) return
   } else {
+    tellThisProgram(key, value)
     try {
       globalThis.localStorage.setItem(key, value)
     } catch {
@@ -313,6 +416,7 @@ export function durableRemove(key: string): void {
   if (elsewhere(key)) {
     if (!stationLoaded) return
   } else {
+    tellThisProgram(key, null)
     try {
       globalThis.localStorage.removeItem(key)
     } catch {
@@ -352,6 +456,8 @@ export async function flushDurable(): Promise<boolean> {
     } catch {
       fresh = null // the file does not read: written whole, as it always was
     }
+    // A file that is gone reads as an empty one. Nobody emptied every list: written whole too.
+    if (fresh && Object.keys(fresh).length === 0) fresh = null
     const merged: Record<string, string> = fresh ? { ...fresh } : { ...cache }
     if (fresh) {
       for (const key of mine.keys()) {
@@ -366,6 +472,7 @@ export async function flushDurable(): Promise<boolean> {
       const next: Record<string, string> = {}
       for (const [key, value] of Object.entries(merged)) if (!dirty.has(key)) next[key] = value
       for (const key of dirty.keys()) if (key in cache) next[key] = cache[key]
+      putHeard(next)
       cache = next
     }
     return landed
@@ -395,7 +502,9 @@ export function __resetDurableForTest(): void {
   flushTimer = null
   flushing = false
   dirty.clear()
+  heard.clear()
   changes = 0
   remote = false
   stationLoaded = false
+  program = null
 }

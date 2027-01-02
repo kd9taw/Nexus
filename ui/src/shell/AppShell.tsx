@@ -15,7 +15,7 @@
 //   · App is never rendered in a concurrent lane from here (no transition, deferred value, Suspense
 //     or lazy): the self-fed slices are correct only while App's renders always commit.
 //   · The transmit handlers pass through as props (`tx`), untouched.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isOnAir } from '../types'
 import { useShellChrome } from '../features/selfFed/shell'
 import { drivesAnotherStation } from '../features/durableStore'
@@ -23,6 +23,8 @@ import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
 import { AboutNexus } from '../components/AboutNexus'
 import { Welcome, type WelcomeChange } from './Welcome'
+import { BetaAsk } from './BetaAsk'
+import { BETAS_ANSWERED_KEY, betasAnswered, countStart, markBetasAnswered } from './betaRule'
 import { markWelcomeSeen, readWelcomeState, shouldOfferWelcome } from './welcomeRule'
 import { markOsnFiguresSeen, markOsnHeardSeen, markOsnSeen, osnIdentified, readOsnFiguresSeen, readOsnHeardSeen, readOsnSeen, shouldOfferOsnStep } from './osnRule'
 
@@ -55,6 +57,17 @@ export interface WelcomeHere {
     /** The decodes page, for an operator already sharing how their calls end, the same way: `due` is
      *  `askForHeard`, `used` that the decodes are shared now, `onUse` sharing them and nothing else. */
     heard?: { due: boolean | null; used: boolean; onUse: () => Promise<boolean> }
+  }
+  /** The question about beta versions (betaRule.ts). Absent: never asked here. */
+  betas?: {
+    /** Nexus was set up on this computer before this start; null while the settings that say so are unread. */
+    setUp: boolean | null
+    /** Beta versions are on. */
+    on: boolean
+    /** Something of the first run, Settings or a guide is open, or Nexus Remote watches the screen. */
+    held: boolean
+    /** Beta versions on; answers whether it was saved. */
+    onYes: () => Promise<boolean>
   }
 }
 
@@ -94,7 +107,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // THE WELCOME SCREEN (welcomeRule.ts): by itself once, at launch, for an operator who used Nexus
   // before this layout; never over a running contest or a transmission (it waits for the next launch).
   // From Help at any time. `auto` is "opened by itself": only that one is taken away by operating.
-  const [shown, setShown] = useState<'auto' | 'help' | 'osn' | 'figures' | 'heard' | null>(null)
+  const [shown, setShown] = useState<'auto' | 'help' | 'osn' | 'figures' | 'heard' | 'betas' | null>(null)
   const [asked, setAsked] = useState(false)
   /** Help ▸ About Nexus. */
   const [about, setAbout] = useState(false)
@@ -154,6 +167,25 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     markOsnHeardSeen()
     setHeardAnswered(true)
   }, [heardUsed])
+  // THE QUESTION ABOUT BETA VERSIONS (betaRule.ts): the last in the queue, and only at a start where no other page came or
+  // was due. This start is counted once, as soon as the settings say whether Nexus was set up before it.
+  const betas = welcome?.betas
+  const betasHeld = betas?.held === true
+  const [betasDue, setBetasDue] = useState<boolean | null>(null)
+  const [betasTried, setBetasTried] = useState(false)
+  const startCounted = useRef(false)
+  const setUpBefore = betas?.setUp ?? null
+  useEffect(() => {
+    if (setUpBefore == null || startCounted.current || drivesAnotherStation()) return
+    startCounted.current = true
+    setBetasDue(countStart(setUpBefore || readWelcomeState().usedBefore))
+  }, [setUpBefore])
+  const betasOn = betas?.on === true
+  useEffect(() => {
+    if (betasOn && !drivesAnotherStation()) markBetasAnswered()
+  }, [betasOn])
+  /** A launch dialog came at this start. */
+  const pageCame = useRef(false)
   useEffect(() => {
     if (!ready || asked) return
     // Never by itself on a computer driving another station (the Remote page among them): what it
@@ -179,14 +211,15 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // Operating that begins while the welcome stands by itself takes it away at once, unmarked: a dialog
   // nobody asked for must not stand over a transmission or a running contest, and the next launch
   // offers it again. Opened from Help it stays, over Stop TX until it is closed (Esc closes it).
-  // The step alone and the band figures page go the same way for a contest that is not entered yet.
+  // The step alone, the band figures page and the question about beta versions go the same way for a contest that is
+  // not entered yet.
   useEffect(() => {
-    const osnAlone = shown === 'osn' || shown === 'figures' || shown === 'heard'
-    if (shown == null || shown === 'help' || !(contestRunning || onAir || (osnAlone && osnPaused !== false))) return
+    const alone = shown === 'osn' || shown === 'figures' || shown === 'heard' || shown === 'betas'
+    if (shown == null || shown === 'help' || !(contestRunning || onAir || (alone && osnPaused !== false) || (shown === 'betas' && betasHeld))) return
     setShown(null)
     if (shown === 'auto') onWelcomeClose?.('taken')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, contestRunning, onAir, osnPaused])
+  }, [shown, contestRunning, onAir, osnPaused, betasHeld])
   // Inside a welcome that stays (opened from Help, or the contest not entered yet) the step's page alone
   // goes, unanswered.
   useEffect(() => {
@@ -223,7 +256,30 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // due and not yet tried at this launch (held by the first run or Settings, it is still to come), and the
   // band figures page the same, or while the settings that decide it are unread.
   const toCome = (osnDue && !osnTried) || figuresPending || (heardMay && heard.due !== false)
-  const launchQuiet = asked && shown == null && !(toCome && !drivesAnotherStation())
+  useEffect(() => {
+    if (shown != null) pageCame.current = true
+  }, [shown])
+  // Decided once, when nothing else is to come. Any other dialog on screen then (the radio picker, a question of its
+  // own) puts it off to the next start, as does a welcome that operating kept from opening.
+  useEffect(() => {
+    if (!asked || shown != null || betasTried || !betasDue || toCome || osnPaused == null) return
+    setBetasTried(true)
+    const welcomeOwed = !readWelcomeState().seen && readWelcomeState().usedBefore
+    if (pageCame.current || osnTried || figuresTried || heardTried || welcomeOwed || osnPaused || onAir || betasHeld || betasAnswered()) return
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+    setShown('betas')
+  }, [asked, shown, betasTried, betasDue, toCome, osnPaused, onAir, betasHeld, osnTried, figuresTried, heardTried])
+  // Answered in the other radio window while it is up here: gone.
+  useEffect(() => {
+    if (shown !== 'betas') return
+    const told = (e: StorageEvent) => {
+      if (e.key === BETAS_ANSWERED_KEY && e.newValue !== null) setShown(null)
+    }
+    window.addEventListener('storage', told)
+    return () => window.removeEventListener('storage', told)
+  }, [shown])
+  const betasToCome = betas != null && !betasTried && betasDue !== false
+  const launchQuiet = asked && shown == null && !((toCome || betasToCome) && !drivesAnotherStation())
   useEffect(() => {
     onLaunchQuiet?.(launchQuiet)
     // Told when it changes; the callback is App's setter.
@@ -251,6 +307,12 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     setOsnTried(true)
     const save = onFigures ? figures?.onUse() : onHeard ? heard?.onUse() : welcome?.osn?.onJoin(ticked)
     void save?.then((saved) => saved && answered())
+  }
+  /** No is an answer at once; a Yes is one only once it was saved (App says so where it was not). */
+  const answerBetas = (yes: boolean) => {
+    setShown(null)
+    if (!yes) return markBetasAnswered()
+    void betas?.onYes().then((saved) => saved && markBetasAnswered())
   }
   /** Help ▸ Welcome: the step leads it too while the step is still unanswered and no contest pauses it. */
   const openFromHelp = () => {
@@ -280,7 +342,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
       </div>
       {overlays}
       <Welcome
-        open={shown != null}
+        open={shown != null && shown !== 'betas'}
         byItself={shown === 'auto'}
         view={c?.view}
         changes={welcome?.changes ?? []}
@@ -290,9 +352,10 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
         onOpenGuide={() => c?.onOpenGuide()}
         onOpenWalk={c?.onOpenWalk}
         onOpenReport={c?.onOpenReport}
-        osn={shown == null ? null : shown === 'figures' || shown === 'heard' ? shown : osnPage}
+        osn={shown == null || shown === 'betas' ? null : shown === 'figures' || shown === 'heard' ? shown : osnPage}
         onOsnAnswer={answerOsn}
       />
+      <BetaAsk open={shown === 'betas'} onAnswer={answerBetas} />
       <AboutNexus open={about} onClose={() => setAbout(false)} />
     </div>
   )

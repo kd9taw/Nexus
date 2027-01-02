@@ -141,7 +141,9 @@ them work in opposite directions, which is the thing to learn:
   period again, and the stations of the contest count as worked once its log is merged into your
   logbook.
 - **Clear** wipes the chips, the privileges toggle, the continent filter and Hide worked. **It does not touch the search box**
-  — that is the one thing Clear leaves alone.
+  — nor the stations in countries you hide with
+  [**Spots too**](operate-digital.md) in Band Activity: a button in the header, such as
+  **12 in hidden countries**, counts those, and a press shows them here or hides them again.
 
 While any chip filter is set the drawer stays on screen — you can't end up
 looking at a short list with no visible sign of what is shortening it, and the Filter button

@@ -25,6 +25,8 @@ import { scoreFor, useOsnScores } from '../features/osnScores'
 import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
 import { HideCallsPicker } from './HideCallsPicker'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
+import { hasOverridingNeed, isHiddenByCountry, useCountryExclude } from '../features/countryExclude'
+import { baseCall, sameCall } from '../callsign'
 import { t } from '../i18n'
 import { useLocale } from '../i18n/useLocale'
 import { quietlyEqual } from '../keepAliveProps'
@@ -47,6 +49,9 @@ type SortKey = 'age' | 'call' | 'entity' | 'state' | 'band' | 'freq' | 'mode'
  * not prose: the same two letters in every language. The shared list — Band Activity's
  * hide-by-continent and the decode alert scope read the same one. */
 const CONTINENT_ORDER = CONTINENT_CODES
+
+/** What the board hides by country while "Spots too" is off: nothing. */
+const NO_COUNTRIES: ReadonlySet<string> = new Set()
 
 /** Compact age string from seconds-since-received (−1 = unknown). A number and its unit
  * letter, with no prose in it at all — a measurement, so it is not a catalog string. Connect's
@@ -130,6 +135,10 @@ export interface SpotsPanelProps {
    *  operator's own call per press, its comment "CQ <mode>"). App gives it to every host of the board;
    *  absent = no Spot me. */
   spotMe?: SpotMeStation
+  /** The operator's own call, and the station the sequencer or the contest is working (the Call Roster's
+   *  `workingCall`): their spots stay although their country is hidden. */
+  myCall?: string
+  workingCall?: string | null
   /** This board IS the window Pop out opened (DetachedPanel's `?panel=spots`): as it first mounts it takes
    *  the filters the view handed over with the press (`adoptPopOutFilters`). Absent, the board opens on its
    *  own copy, or the defaults, as every other host does. */
@@ -309,7 +318,7 @@ function workedRowIn(spots: SpotRow[], worked: SpotRow): SpotRow | null {
  */
 export const SpotsPanel = memo(SpotsPanelView, quietlyEqual)
 
-function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPopOut, myGrid = '', needAlerts, pane, fieldDay, spotMe, poppedOut, section }: SpotsPanelProps) {
+function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPopOut, myGrid = '', needAlerts, pane, fieldDay, spotMe, myCall = '', workingCall = null, poppedOut, section }: SpotsPanelProps) {
   // Drawn again when the language changes: a host's render no longer reaches it (the memo above).
   useLocale()
   const marker = useContestSpotMarker(fieldDay)
@@ -321,6 +330,10 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // What that menu's Hide puts away (#599): the FT lists' hide lists, read the same way — the call, and the
   // row's band where a hide names one. Display only; the Hide calls chip in the head is the way back.
   const hides = useHideCalls()
+  // The countries and continents hidden in Band Activity, here too while "Spots too" is ticked in that menu
+  // (features/countryExclude; operator, 2026-12-30).
+  const countries = useCountryExclude()
+  const hiddenCountries = countries.spotsToo ? countries.hidden : NO_COUNTRIES
   // The row-level Spot button (reuses SpotDialog, the same reviewable popup Operate/Phone open):
   // which row's call+freq is being spotted, or null when the popup is closed. A right-there spot
   // for a station already on the board is one click, then the confirm (it posts publicly from the
@@ -362,6 +375,8 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // My bands: a hidden band's rows leave the board (features/myBands `hiddenBandRows`) until its note is pressed.
   const my = useMyBands()
   const [showHiddenBands, setShowHiddenBands] = useSessionState('nexus.spots.hiddenBandRows', false, host)
+  // …and so for the rows in hidden countries: their note's press, for this run of the app.
+  const [showHiddenCountries, setShowHiddenCountries] = useSessionState('nexus.spots.hiddenCountryRows', false, host)
   // A pane FOLLOWS the radio's band until that band's chip is unticked (SpotsPane). `bands` is
   // then the operator's OTHER picks, and the filter is both. The view, and a pane with no band to
   // follow, keep no such switch.
@@ -508,7 +523,14 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // The Needed board's alerts by call, for the rescue in `neededHere`.
   const needsByCall = useMemo(() => alertsByCall(needAlerts ?? []), [needAlerts])
 
-  const { rows, onHidden, workedHidden, bandCounts } = useMemo(() => {
+  const lastWorked = useSyncExternalStore(subscribeWorkedSpot, () => workedSpot)
+  // The station being worked, which stays although its country is hidden: the one selected, the sequencer's or the
+  // contest's, and the spot last clicked (a click that changes band clears the selection). While this read of the
+  // feed is on the board, so do the ones before it: a click that takes up another station then moves no row, and the
+  // second press of a double click lands on the row of the first.
+  const working = useMemo(() => new Set<string>(), [spots]) // eslint-disable-line react-hooks/exhaustive-deps
+  for (const call of [selectedCall, workingCall, lastWorked?.call]) if (call) working.add(baseCall(call))
+  const { rows, onHidden, countryHidden, workedHidden, bandCounts } = useMemo(() => {
     // Terms still narrow (AND), which is right here: a spot row is call + entity + spotter
     // + mode + band + frequency flattened together, so "20m ft8" means both. What changed is
     // that a term may now carry `*`/`?` and be matched as a whole-word pattern — `PA*` finds
@@ -518,6 +540,23 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     // How many rows Hide worked is holding back RIGHT NOW — counted LAST, after everything else
     // the operator asked for, so the number on the chip is exactly what one click brings back.
     let worked = 0
+    // How many rows are in hidden countries, shown now or not: what every other filter lets through, My bands apart
+    // (its own note counts those, so a board both empty still says so).
+    let inHidden = 0
+    // Is the spotted station's country hidden? Band Activity's rule, never the spotter's country.
+    const countryOut = (s: SpotRow) =>
+      hiddenCountries.has(s.entity) &&
+      isHiddenByCountry(
+        {
+          entity: s.entity,
+          call: s.call,
+          qsoPartner: working.has(baseCall(s.call)) ? s.call : null,
+          addressedToMe: myCall !== '' && sameCall(s.call, myCall),
+          needed: hasOverridingNeed(alertsForSurface(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode).flatMap((a) => a.tags)),
+        },
+        hiddenCountries,
+        countries.hideNeeded,
+      )
     // The band chips' counts (BandFilterChips), FACETED: every filter here but the band one, so a
     // click on a chip shows exactly as many rows as it says.
     const facet = new Map<string, number>()
@@ -538,6 +577,7 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       if (spotterEntities.length > 0 && !(s.spotterEntities ?? []).some((e) => spotterEntities.includes(e))) return false
       if (search && !search([s.call, s.entity, s.spotter, s.mode, s.submode ?? '', s.band, s.freqMhz.toFixed(4)])) return false
       if (isCallHidden(s.call, hides.entries) || isCallHiddenScoped(s.call, s.band || null, hides.scoped, Date.now())) return false
+      const outByCountry = countryOut(s)
       // Worked LAST, and the rescue rides with it: a station you still need on THIS band and
       // mode stays whatever the log says, which is what makes hiding by callsign safe. So does
       // a station on your watch list — it counts as a need, worked or not (maintainer,
@@ -552,8 +592,12 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
         !watchOf({ call: s.call, entity: s.entity, grid: s.grid })
       ) {
         // Not one My bands would still hold back: the count is what one click brings back.
-        if (bandIn && (showHiddenBands || !onHiddenBand(s.band, keptBands, my))) worked++
+        if (bandIn && (!outByCountry || showHiddenCountries) && (showHiddenBands || !onHiddenBand(s.band, keptBands, my))) worked++
         return false
+      }
+      if (outByCountry) {
+        if (bandIn) inHidden++
+        if (!showHiddenCountries) return false
       }
       if (s.band) facet.set(s.band, (facet.get(s.band) ?? 0) + 1)
       return bandIn
@@ -589,11 +633,10 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       if (c === 0) c = a.ageSecs - b.ageSecs // tiebreak: newest first
       return c * dir
     })
-    return { rows: filtered, onHidden, workedHidden: worked, bandCounts: facet }
-  }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, cqZoneOnly, ituZoneOnly, hideWorked, workedWindow, needsByCall, watchOf, hides.entries, hides.scoped, keptBands, my, showHiddenBands])
+    return { rows: filtered, onHidden, countryHidden: inHidden, workedHidden: worked, bandCounts: facet }
+  }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, cqZoneOnly, ituZoneOnly, hideWorked, workedWindow, needsByCall, watchOf, hides.entries, hides.scoped, keptBands, my, showHiddenBands, hiddenCountries, countries.hideNeeded, showHiddenCountries, working, selectedCall, workingCall, myCall, lastWorked])
 
   // Looked for in the whole feed, not in the rows shown: while a filter hides the row, no other takes its mark.
-  const lastWorked = useSyncExternalStore(subscribeWorkedSpot, () => workedSpot)
   const workedRow = useMemo(() => lastWorked && workedRowIn(spots, lastWorked), [spots, lastWorked])
   // Until a row is clicked, the station selected elsewhere in the window (the map, a cockpit) is marked.
   const isMarked = (s: SpotRow) => (lastWorked ? s === workedRow : s.call === selectedCall)
@@ -659,6 +702,18 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       <span className="np-count np-count-about" title={t('spots.about')}>{rows.length}</span>
       {spots.length !== rows.length && <span className="np-count np-count-filtered">{t('spots.countFiltered', { count: spots.length })}</span>}
       <HiddenBandsNote count={onHidden} shown={showHiddenBands} onToggle={() => setShowHiddenBands((v) => !v)} chipClass="np-chip" />
+      {/* The rows in countries hidden in Band Activity, in the same form: how many, and the press that shows them. */}
+      {countryHidden > 0 && (
+        <button
+          type="button"
+          className={`np-chip hidden-bands-note hidden-countries-note${showHiddenCountries ? ' active' : ''}`}
+          aria-pressed={showHiddenCountries}
+          onClick={() => setShowHiddenCountries((v) => !v)}
+          title={showHiddenCountries ? t('spots.hiddenCountries.hide.title') : t('spots.hiddenCountries.show.title')}
+        >
+          {t('spots.hiddenCountries.note', { count: countryHidden })}
+        </button>
+      )}
       {/* Not in a pane: "every spot on the air" is untrue of a filtered pane. */}
       {!pane && <span className="np-hint">{t('spots.hint')}</span>}
       {!compact && searchBox}
@@ -889,11 +944,13 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
                 generate. */}
             {workedHidden > 0
               ? t('spots.empty.worked', { count: workedHidden })
-              : onHidden > 0
-                ? t('myBands.rows.empty')
-                : hasActiveFilters
-                  ? t('spots.empty.filtered')
-                  : t('spots.empty')}
+              : countryHidden > 0
+                ? t('spots.empty.countries')
+                : onHidden > 0
+                  ? t('myBands.rows.empty')
+                  : hasActiveFilters
+                    ? t('spots.empty.filtered')
+                    : t('spots.empty')}
           </div>
           {/* An empty board is where a new operator asks what it is for: what it lists, on a line of
               its own below whichever line says why it is empty (that line stays the whole of

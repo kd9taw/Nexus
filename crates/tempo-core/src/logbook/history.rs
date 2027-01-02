@@ -84,7 +84,7 @@
 //! recorded, and an undo made afterwards meets the contact as that build left it — which the
 //! field-by-field rule above already answers.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -831,6 +831,79 @@ pub(crate) fn touched_after(conn: &Connection, after_seq: i64) -> Result<HashMap
          WHERE seq > ?1 AND qso_id IN (SELECT id FROM qso) GROUP BY qso_id",
         [after_seq],
     )
+}
+
+/// The contacts any change after `after_seq` touched, one it deleted included, each with the latest
+/// such entry. Only the entries after it are read, however long the history is.
+pub(crate) fn changed_since(conn: &Connection, after_seq: i64) -> Result<HashMap<RecordId, i64>> {
+    ids_with_seq(
+        conn,
+        "SELECT qso_id, seq FROM qso_history WHERE seq > ?1 ORDER BY seq",
+        [after_seq],
+    )
+}
+
+/// The contact `id` as the log held it right after the change `after_seq`: `now`, the contact as
+/// the store holds it, with every later change taken back, the newest first. `None` where the log
+/// did not hold it then, and wherever that cannot be told for certain: a later change that is not
+/// `ours`, or of a kind this build does not know, or a field that no longer holds what the change
+/// left in it (a build that writes no history changed the contact since).
+pub(crate) fn stood_after(
+    conn: &Connection,
+    id: RecordId,
+    after_seq: i64,
+    now: Option<&QsoRecord>,
+    ours: &dyn Fn(&Entry) -> bool,
+) -> Result<Option<QsoRecord>> {
+    let of = |text: &str| -> BTreeMap<String, String> { fields(text).into_iter().collect() };
+    let mut then = now.map(|r| of(&history_adif(r)));
+    let later = entries(
+        conn,
+        &format!("{SELECT} WHERE h.qso_id = ?1 AND h.seq > ?2 ORDER BY h.seq DESC"),
+        params![id.to_string(), after_seq],
+    )?;
+    for e in &later {
+        if !ours(e) {
+            return Ok(None);
+        }
+        match e.kind {
+            Kind::Create => then = None,
+            Kind::Delete => then = e.before.as_deref().map(of),
+            Kind::Edit | Kind::Merge | Kind::Fill => {
+                let Some(held) = then.as_mut() else {
+                    return Ok(None);
+                };
+                for c in e.changes() {
+                    if held.get(&c.tag) != c.new.as_ref() {
+                        return Ok(None);
+                    }
+                    match c.old {
+                        Some(old) => held.insert(c.tag, old),
+                        None => held.remove(&c.tag),
+                    };
+                }
+            }
+            Kind::Unknown(_) => return Ok(None),
+        }
+    }
+    Ok(then.and_then(|held| {
+        let text: String = held.iter().map(|(t, v)| super::field(t, v)).collect();
+        rebuilt(&text)
+    }))
+}
+
+/// Whether `row`, as it was read from a `log.adi`, is the row Nexus writes there for `contact`:
+/// every field alike, in whatever order, upload stamps aside (they are not history, so what they
+/// were cannot be told).
+pub(crate) fn is_its_row(contact: &QsoRecord, row: &QsoRecord) -> bool {
+    let sorted = |r: &QsoRecord| {
+        let mut f = content_fields(r);
+        f.sort();
+        f
+    };
+    super::parse_adif(&super::adif_record_own_file(contact))
+        .first()
+        .is_some_and(|written| sorted(written) == sorted(row))
 }
 
 fn ids_with_seq(

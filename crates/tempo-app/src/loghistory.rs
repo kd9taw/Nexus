@@ -156,12 +156,10 @@ fn edit_kind(source: Source) -> Kind {
     }
 }
 
-/// A new run id, unique across every window and session sharing the store: a number drawn once
-/// per process, and a count.
-pub fn new_run() -> String {
+/// The number this process draws once, which begins every run id it makes.
+fn process() -> u64 {
     static PROCESS: OnceLock<u64> = OnceLock::new();
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let process = *PROCESS.get_or_init(|| {
+    *PROCESS.get_or_init(|| {
         use std::hash::{BuildHasher, Hasher};
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
         h.write_u128(
@@ -171,8 +169,23 @@ pub fn new_run() -> String {
         );
         h.write_u32(std::process::id());
         h.finish()
-    });
-    format!("{process:016x}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+    })
+}
+
+/// A new run id, unique across every window and session sharing the store: this process's number
+/// ([`process`]), and a count.
+pub fn new_run() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    format!(
+        "{:016x}-{}",
+        process(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// Whether this process made the change of the run `run`, and no other window sharing the store.
+pub(crate) fn made_here(run: &str) -> bool {
+    run.starts_with(&format!("{:016x}-", process()))
 }
 
 /// The note a change carries to the store: `origin` where its maker set one, else the source its

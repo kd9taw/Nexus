@@ -5,7 +5,7 @@
 // Then: every row and cell drawn in every state (its height never moves the strip's parked line), its form by the
 // frame's width class alone, the fold, Log QSO as the strip's, and no stop control of its own.
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
-import { render, cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { render, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { FtDock, dockForm, dockHasMeters } from './FtDock'
 import { TxPanel } from './TxPanel'
 import type { FtTxMachine } from './useFtTxMachine'
@@ -13,6 +13,8 @@ import { FrameInfoProvider } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import type { QsoStatus } from '../types'
 import { css, loadSheets } from '../cssCascade.testkit'
+import { openQrzPage } from '../api'
+import { subscribeToasts } from '../toast'
 
 vi.mock('../api', () => ({ openQrzPage: vi.fn(async () => {}) }))
 
@@ -328,5 +330,18 @@ describe('the dock’s sheet, computed', () => {
       </FrameInfoProvider>,
     ).container
     expect(css(c.querySelector('.ftdock-meters > .cq-telemetry')!, 'height')).toBe(three)
+  })
+})
+
+describe('the QRZ button (#835)', () => {
+  it('opens the DX station’s page, and says so on screen when the browser does not open', async () => {
+    const seen: string[] = []
+    const stop = subscribeToasts((ts) => seen.push(...ts.map((x) => x.message)))
+    vi.mocked(openQrzPage).mockClear().mockRejectedValueOnce(new Error('no launcher opened it'))
+    const { container } = render(<Dock tx={machine()} />)
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.ftdock-qrz')!)
+    expect(openQrzPage).toHaveBeenCalledWith('JA1XYZ')
+    await waitFor(() => expect(seen).toContain('Could not open JA1XYZ on QRZ: no launcher opened it'))
+    stop()
   })
 })
